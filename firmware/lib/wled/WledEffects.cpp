@@ -137,13 +137,13 @@ void fxColorloop(Ctx &c) { fill(c, palette(c, (uint8_t)(c.t / 24))); }
 
 void fxRainbow(Ctx &c) {
   const int stretch = 2 + c.ix / 32;
-  for (int y = 0; y < kHeight; ++y)
+  for (int y = 0; y < kRows; ++y)
     for (int x = 0; x < kWidth; ++x) put(c, x, y, palette(c, (uint8_t)((x + y) * stretch + (c.t >> 4))));
 }
 
 void fxTwinkle(Ctx &c) {
   const uint32_t life = 1400, threshold = 6 + c.ix / 5;
-  for (int y = 0; y < kHeight; ++y)
+  for (int y = 0; y < kRows; ++y)
     for (int x = 0; x < kWidth; ++x) {
       const uint32_t base = hash32(x, y), local = c.t + (base >> 8 & 1023), cycle = local / life, phase = local % life;
       const uint32_t h = hash32(x, y, cycle);
@@ -161,7 +161,7 @@ void fxSparkle(Ctx &c) {
   const int count = 2 + c.ix / 6;
   for (int i = 0; i < count; ++i) {
     const uint32_t h = hash32(i, c.frame, 7);
-    put(c, h & 63, (h >> 6) & 63, palette(c, (uint8_t)(h >> 12)));
+    put(c, h & 63, ((h >> 6) & 63) * kRows / 64, palette(c, (uint8_t)(h >> 12)));
   }
 }
 
@@ -177,7 +177,7 @@ void fxFireworks(Ctx &c) {
     if (phase < kRise) {
       for (int k = 0; k < 4; ++k) {  // the rocket and its fading tail
         const int past = phase > (uint32_t)k * 40 ? phase - k * 40 : 0;
-        put(c, cx, 63 - (63 - cy) * (int)past / (int)kRise, dim({255, 230, 180}, 255 - k * 60));
+        put(c, cx, (kRows - 1) - ((kRows - 1) - cy) * (int)past / (int)kRise, dim({255, 230, 180}, 255 - k * 60));
       }
       continue;
     }
@@ -190,7 +190,7 @@ void fxFireworks(Ctx &c) {
         const uint32_t a = age > (uint32_t)k * 70 ? age - k * 70 : 0;
         const int x = cx + ((int)cos8(angle) - 128) * speed * (int)a / 128000;
         const int y = cy + ((int)sin8(angle) - 128) * speed * (int)a / 128000 + (int)(a * a / 300000);
-        if (x < 0 || x >= kWidth || y < 0 || y >= kHeight) continue;
+        if (x < 0 || x >= kWidth || y < 0 || y >= kRows) continue;
         const int left = (int)(kBurst - age), level = (left > 1000 ? 255 : left * 255 / 1000) >> k;
         put(c, x, y, dim(c.pal == 2 ? c.col[0] : palette(c, hue + p * 3), level));
       }
@@ -204,9 +204,9 @@ void fxStreaks(Ctx &c, int density, int minLength, int spread, bool head) {
     const uint32_t h = hash32(x, 77);
     const bool active = (int)(h & 255) < density;
     const int length = minLength + (int)((h >> 8) & 255) * spread / 255, speed = 18 + (h >> 16 & 31);  // px/s
-    const int span = kHeight + length;
+    const int span = kRows + length;
     const int headY = (int)(((uint64_t)c.t * speed / 1000 + (h >> 20)) % span);
-    for (int y = 0; y < kHeight; ++y) {
+    for (int y = 0; y < kRows; ++y) {
       const int d = headY - y;
       Rgb v = c.col[1];
       if (active && d >= 0 && d < length) {
@@ -222,8 +222,8 @@ void fxMatrix(Ctx &c) { fxStreaks(c, 140 + c.ix / 3, 8 + c.ix / 20, 22, true); }
 
 void fxFire(Ctx &c) {
   const uint32_t xs = 30 + c.ix / 5, ys = xs / 3;  // flames are tall: the noise changes slowly along y
-  for (int y = 0; y < kHeight; ++y) {
-    const uint32_t base = (uint32_t)y * 255 / (kHeight - 1), weight = (base * base * 3 >> 10) + 24;
+  for (int y = 0; y < kRows; ++y) {
+    const uint32_t base = (uint32_t)y * 255 / (kRows - 1), weight = (base * base * 3 >> 10) + 24;
     for (int x = 0; x < kWidth; ++x) {
       const int n1 = noise8(x * xs, y * ys + (c.t >> 1)), n2 = noise8(x * xs * 2 + 5000, y * ys * 2 + (c.t * 3 >> 2));
       int n = (n1 * 3 + n2) / 4;
@@ -236,7 +236,7 @@ void fxFire(Ctx &c) {
 }
 
 void fxColorwaves(Ctx &c) {
-  for (int y = 0; y < kHeight; ++y)
+  for (int y = 0; y < kRows; ++y)
     for (int x = 0; x < kWidth; ++x) {
       const int v = (sin8((uint8_t)(x * 6 + c.t / 5)) + sin8((uint8_t)(y * 5 - c.t / 7)) + sin8((uint8_t)((x + y) * 3 + c.t / 9))) / 3;
       put(c, x, y, palette(c, (uint8_t)(v + (c.t >> 5))));
@@ -245,13 +245,13 @@ void fxColorwaves(Ctx &c) {
 
 void fxNoise(Ctx &c) {
   const uint32_t scale = 14 + c.ix / 5;
-  for (int y = 0; y < kHeight; ++y)
+  for (int y = 0; y < kRows; ++y)
     for (int x = 0; x < kWidth; ++x) put(c, x, y, palette(c, noise8(x * scale + (c.t >> 2), y * scale - (c.t >> 3))));
 }
 
 void fxMeteor(Ctx &c) {
   const int density = 70 + c.ix / 2, length = 14;
-  for (int y = 0; y < kHeight; ++y)
+  for (int y = 0; y < kRows; ++y)
     for (int x = 0; x < kWidth; ++x) {
       const int lane = (x - y) & 63;
       const uint32_t h = hash32(lane, 5);
@@ -269,7 +269,7 @@ void fxMeteor(Ctx &c) {
 }
 
 void fxPlasma(Ctx &c) {
-  for (int y = 0; y < kHeight; ++y)
+  for (int y = 0; y < kRows; ++y)
     for (int x = 0; x < kWidth; ++x) {
       const int dx = x - 32, dy = y - 32;
       const int v = (sin8((uint8_t)(x * 5 + c.t / 16)) + sin8((uint8_t)(y * 5 + c.t / 20)) + sin8((uint8_t)((x + y) * 3 + c.t / 12)) +
@@ -280,7 +280,7 @@ void fxPlasma(Ctx &c) {
 
 void fxRotozoom(Ctx &c) {
   const int ca = (int)cos8((uint8_t)(c.t / 24)) - 128, sa = (int)sin8((uint8_t)(c.t / 24)) - 128, zoom = 5 + (sin8((uint8_t)(c.t / 30)) >> 5);
-  for (int y = 0; y < kHeight; ++y)
+  for (int y = 0; y < kRows; ++y)
     for (int x = 0; x < kWidth; ++x) {
       const int u = ((x - 32) * ca - (y - 32) * sa) * zoom / 16, v = ((x - 32) * sa + (y - 32) * ca) * zoom / 16;
       put(c, x, y, palette(c, (uint8_t)((sin8((uint8_t)u) + sin8((uint8_t)v)) / 2 + (c.t >> 6))));
@@ -293,7 +293,7 @@ void fxBlobs(Ctx &c) {
     bx[k] = 32 + ((int)sin8((uint8_t)(c.t / (17 + 4 * k) + k * 60)) - 128) * 22 / 128;
     by[k] = 32 + ((int)cos8((uint8_t)(c.t / (23 + 3 * k) + k * 90)) - 128) * 22 / 128;
   }
-  for (int y = 0; y < kHeight; ++y)
+  for (int y = 0; y < kRows; ++y)
     for (int x = 0; x < kWidth; ++x) {
       int field = 0;
       for (int k = 0; k < 4; ++k) {
@@ -305,7 +305,7 @@ void fxBlobs(Ctx &c) {
 }
 
 void fxWaves(Ctx &c) {
-  for (int y = 0; y < kHeight; ++y)
+  for (int y = 0; y < kRows; ++y)
     for (int x = 0; x < kWidth; ++x) {
       const uint8_t a = sin8((uint8_t)(y * 6 + c.t / 5)) / 3, b = sin8((uint8_t)(x * 5 - c.t / 6)) / 3;
       put(c, x, y, palette(c, sin8((uint8_t)(x * 4 + a)) / 2 + sin8((uint8_t)(y * 4 + b)) / 2 + (c.t >> 6)));
@@ -313,13 +313,13 @@ void fxWaves(Ctx &c) {
 }
 
 void fxHiphotic(Ctx &c) {
-  for (int y = 0; y < kHeight; ++y)
+  for (int y = 0; y < kRows; ++y)
     for (int x = 0; x < kWidth; ++x)
       put(c, x, y, palette(c, sin8((uint8_t)(cos8((uint8_t)(x * 5 + c.t / 6)) + sin8((uint8_t)(y * 5 + c.t / 8)) + c.t / 3))));
 }
 
 void fxSwirl(Ctx &c) {
-  for (int y = 0; y < kHeight; ++y)
+  for (int y = 0; y < kRows; ++y)
     for (int x = 0; x < kWidth; ++x) {
       const float dx = x - 31.5f, dy = y - 31.5f;
       const float r = sqrtf(dx * dx + dy * dy), a = atan2f(dy, dx) * 40.74f;
@@ -330,7 +330,7 @@ void fxSwirl(Ctx &c) {
 
 void fxDna(Ctx &c) {
   fill(c, c.col[1]);
-  for (int y = 0; y < kHeight; ++y) {
+  for (int y = 0; y < kRows; ++y) {
     const uint8_t phase = (uint8_t)(y * 6 + c.t / 8);
     const int x1 = 32 + ((int)sin8(phase) - 128) * 22 / 128, x2 = 32 + ((int)sin8(phase + 128) - 128) * 22 / 128;
     if (y % 5 == 0)
@@ -345,7 +345,7 @@ void fxDna(Ctx &c) {
 void fxPolarLights(Ctx &c) {
   for (int x = 0; x < kWidth; ++x) {
     const uint8_t curtain = noise8(x * 18 + (c.t >> 3), c.t >> 4);
-    for (int y = 0; y < kHeight; ++y) {
+    for (int y = 0; y < kRows; ++y) {
       const uint8_t shimmer = noise8(x * 40 + (c.t >> 2), y * 22 + (c.t >> 1));
       const int level = (curtain * 3 / 2 - 90) * (y > 40 ? 255 - (y - 40) * 8 : 255) / 255;
       const uint8_t v = level < 0 ? 0 : level > 255 ? 255 : level;
@@ -355,7 +355,7 @@ void fxPolarLights(Ctx &c) {
 }
 
 void fxPride(Ctx &c) {
-  for (int y = 0; y < kHeight; ++y)
+  for (int y = 0; y < kRows; ++y)
     for (int x = 0; x < kWidth; ++x) {
       const uint8_t bri = 90 + sin8((uint8_t)(x * 4 + y * 3 + c.t / 8)) * 165 / 255;
       put(c, x, y, dim(palette(c, (uint8_t)((c.t >> 5) + x * 3 + (sin8((uint8_t)(y * 6 + c.t / 10)) >> 2))), bri));
@@ -363,7 +363,7 @@ void fxPride(Ctx &c) {
 }
 
 void fxPacifica(Ctx &c) {
-  for (int y = 0; y < kHeight; ++y)
+  for (int y = 0; y < kRows; ++y)
     for (int x = 0; x < kWidth; ++x) {
       const int v = (sin8((uint8_t)(x * 3 + c.t / 9)) + sin8((uint8_t)(y * 4 - c.t / 11)) + sin8((uint8_t)((x + y) * 2 + c.t / 7))) / 3;
       Rgb p = palette(c, (uint8_t)(v / 2 + 20));
@@ -374,14 +374,14 @@ void fxPacifica(Ctx &c) {
 
 // Conway's Game of Life on a torus: a row is one 64-bit word
 struct Life {
-  uint64_t rows[kHeight];
+  uint64_t rows[kRows];
   uint32_t stepAt, history[8], stuck;
   uint8_t slot;
 };
 Life *life = nullptr;
 
 void lifeSeed(Life &l, uint8_t density, uint32_t seed) {
-  for (int y = 0; y < kHeight; ++y) {
+  for (int y = 0; y < kRows; ++y) {
     l.rows[y] = 0;
     for (int x = 0; x < kWidth; ++x) if ((hash32(x, y, seed) & 255) < density) l.rows[y] |= 1ULL << x;
   }
@@ -400,11 +400,11 @@ void fxLife(Ctx &c) {
   const uint32_t interval = 60 + (255 - c.sx) * 2;
   if (c.real - l.stepAt >= interval) {
     l.stepAt = c.real;
-    uint64_t next[kHeight];
+    uint64_t next[kRows];
     uint32_t sum = 0;
     int population = 0;
-    for (int y = 0; y < kHeight; ++y) {
-      const uint64_t above = l.rows[(y + kHeight - 1) % kHeight], here = l.rows[y], below = l.rows[(y + 1) % kHeight];
+    for (int y = 0; y < kRows; ++y) {
+      const uint64_t above = l.rows[(y + kRows - 1) % kRows], here = l.rows[y], below = l.rows[(y + 1) % kRows];
       uint64_t out = 0;
       for (int x = 0; x < kWidth; ++x) {
         const int xl = (x + kWidth - 1) % kWidth, xr = (x + 1) % kWidth;
@@ -423,7 +423,7 @@ void fxLife(Ctx &c) {
     l.stuck = repeat ? l.stuck + 1 : 0;
     if (l.stuck > 8) lifeSeed(l, 70 + c.ix / 4, c.real);  // a dead or looping world starts over
   }
-  for (int y = 0; y < kHeight; ++y)
+  for (int y = 0; y < kRows; ++y)
     for (int x = 0; x < kWidth; ++x)
       put(c, x, y, (l.rows[y] >> x) & 1 ? palette(c, (uint8_t)(hash32(x, y) + (c.t >> 5))) : c.col[1]);
 }
@@ -437,7 +437,7 @@ void fxText(Ctx &c) {
   const State &s = state();
   const char *text = s.name[0] ? s.name : "ULTIMATRIX";
   const int size = 1 + (c.c3 >= 192 ? 3 : c.c3 / 64), cell = 6 * size, length = (int)strlen(text), span = length * cell + kWidth;
-  const int x = kWidth - (int)((uint64_t)c.t * 32 / 1000 % span), y = c.ix * (kHeight - 7 * size) / 255;
+  const int x = kWidth - (int)((uint64_t)c.t * 32 / 1000 % span), y = c.ix * (kRows - 7 * size) / 255;
   c.d->setTextSize(size);
   c.d->setTextWrap(false);
   for (int i = 0; i < length; ++i) {
@@ -452,25 +452,25 @@ void fxText(Ctx &c) {
 void fxAnalog(Ctx &c) {
   fill(c, c.col[1]);
   const ClockNow n = clockNow();
-  const float cx = 31.5f, cy = 31.5f;
+  const float sc = kRows / 64.0f, cx = 31.5f, cy = kRows / 2 - 0.5f;
   auto hand = [&](float turns, float length, Rgb v) {
     const float a = turns * 6.2831853f;
     c.d->drawLine((int)(cx + 0.5f), (int)(cy + 0.5f), (int)(cx + sinf(a) * length + 0.5f), (int)(cy - cosf(a) * length + 0.5f), color565(v, c.scale));
   };
   for (int k = 0; k < 12; ++k) {
-    const float a = k * 0.5235988f, r2 = k % 3 == 0 ? 22.0f : 26.0f;
-    c.d->drawLine((int)(cx + sinf(a) * 29 + 0.5f), (int)(cy - cosf(a) * 29 + 0.5f), (int)(cx + sinf(a) * r2 + 0.5f), (int)(cy - cosf(a) * r2 + 0.5f), color565(dim(palette(c, (uint8_t)(k * 21)), 150), c.scale));
+    const float a = k * 0.5235988f, r2 = (k % 3 == 0 ? 22.0f : 26.0f) * sc;
+    c.d->drawLine((int)(cx + sinf(a) * 29 * sc + 0.5f), (int)(cy - cosf(a) * 29 * sc + 0.5f), (int)(cx + sinf(a) * r2 + 0.5f), (int)(cy - cosf(a) * r2 + 0.5f), color565(dim(palette(c, (uint8_t)(k * 21)), 150), c.scale));
   }
-  hand((n.hour % 12 + n.minute / 60.0f) / 12.0f, 15, palette(c, 0));
-  hand((n.minute + n.second / 60.0f) / 60.0f, 24, palette(c, 0));
-  hand(n.second / 60.0f, 27, c.pal == 2 ? Rgb{255, 40, 40} : palette(c, 128));
+  hand((n.hour % 12 + n.minute / 60.0f) / 12.0f, 15 * sc, palette(c, 0));
+  hand((n.minute + n.second / 60.0f) / 60.0f, 24 * sc, palette(c, 0));
+  hand(n.second / 60.0f, 27 * sc, c.pal == 2 ? Rgb{255, 40, 40} : palette(c, 128));
 }
 
 void fxDigital(Ctx &c) {
   fill(c, c.col[1]);
   const ClockNow n = clockNow();
   const int w = 11, h = 24, gap = 2, colon = 8, stroke = (w + 2) / 4, total = 4 * w + 2 * gap + colon;
-  const int left = (kWidth - total) / 2, top = (kHeight - h) / 2;
+  const int left = (kWidth - total) / 2, top = (kRows - h) / 2;
   const Rgb v = palette(c, 0);
   auto digit = [&](int value, int x0) {
     for (int y = 0; y < h; ++y)
@@ -493,18 +493,18 @@ void fxPaint(Ctx &c) {
   canvas::tick(c.real);
   const uint8_t *indexes = nullptr, *palette = nullptr;
   if (canvas::indexedFrame(indexes, palette)) {
-    for (int y = 0; y < kHeight; ++y)
+    for (int y = 0; y < kRows; ++y)
       for (int x = 0; x < kWidth; ++x) {
-        const uint8_t *rgb = palette + indexes[y * kWidth + x] * 3;
+        const uint8_t *rgb = palette + indexes[(y + kPaintTop) * kWidth + x] * 3;
         put(c, x, y, {rgb[0], rgb[1], rgb[2]});
       }
     return;
   }
   const uint16_t *b = canvas::buffer(true);
   if (!b) { fill(c, {0, 0, 0}); return; }
-  for (int y = 0; y < kHeight; ++y)
+  for (int y = 0; y < kRows; ++y)
     for (int x = 0; x < kWidth; ++x) {
-      const uint16_t v = b[y * kWidth + x];
+      const uint16_t v = b[(y + kPaintTop) * kWidth + x];
       const uint8_t r = (v >> 8) & 0xF8, g = (v >> 3) & 0xFC, bl = (v << 3) & 0xF8;
       put(c, x, y, {(uint8_t)(r | r >> 5), (uint8_t)(g | g >> 6), (uint8_t)(bl | bl >> 5)});
     }
@@ -521,7 +521,7 @@ void fxSunrise(Ctx &c) {
 
 // ---- More 2D effects ----
 void fxWavingCell(Ctx &c) {
-  for (int y = 0; y < kHeight; ++y)
+  for (int y = 0; y < kRows; ++y)
     for (int x = 0; x < kWidth; ++x) {
       const int v = (sin8((uint8_t)(x * 8 + sin8((uint8_t)(y * 6 + c.t / 7)) / 2)) + sin8((uint8_t)(y * 8 + sin8((uint8_t)(x * 6 - c.t / 9)) / 2))) / 2;
       put(c, x, y, palette(c, (uint8_t)(v + c.t / 50)));
@@ -529,9 +529,9 @@ void fxWavingCell(Ctx &c) {
 }
 
 void fxSquaredSwirl(Ctx &c) {
-  for (int y = 0; y < kHeight; ++y)
+  for (int y = 0; y < kRows; ++y)
     for (int x = 0; x < kWidth; ++x) {
-      const int dx = abs(x * 2 - 63), dy = abs(y * 2 - 63), r = (dx > dy ? dx : dy) / 2;
+      const int dx = abs(x * 2 - 63), dy = abs(y * 2 - (kRows - 1)), r = (dx > dy ? dx : dy) / 2;
       put(c, x, y, palette(c, (uint8_t)(r * 6 - c.t / 8 + sin8((uint8_t)(c.t / 12 + r * 4)) / 3)));
     }
 }
@@ -541,7 +541,7 @@ void fxSindots(Ctx &c) {
   for (int k = 0; k < 5; ++k)
     for (int m = 0; m < 10; ++m) {
       const uint32_t tt = c.t > (uint32_t)m * 80 ? c.t - m * 80 : 0;
-      const int x = 32 + ((int)sin8((uint8_t)(tt / (9 + 3 * k) + k * 40)) - 128) * 28 / 128, y = 32 + ((int)sin8((uint8_t)(tt / (11 + 2 * k) + k * 70 + 64)) - 128) * 28 / 128;
+      const int x = 32 + ((int)sin8((uint8_t)(tt / (9 + 3 * k) + k * 40)) - 128) * 28 / 128, y = kRows / 2 + ((int)sin8((uint8_t)(tt / (11 + 2 * k) + k * 70 + 64)) - 128) * (kRows * 7 / 16) / 128;
       put(c, x, y, dim(palette(c, (uint8_t)(k * 50 + m * 4)), 255 - m * 24));
     }
 }
@@ -551,9 +551,9 @@ void fxBursts(Ctx &c) {
   fill(c, c.col[1]);
   for (int b = 0; b < 3; ++b) {
     const uint32_t tb = c.t + b * (kPeriod / 3), cycle = tb / kPeriod, age = tb % kPeriod, seed = hash32(cycle, b + 11);
-    const int cx = 8 + seed % 48, cy = 8 + (seed >> 8) % 48, r = (int)(age * 36 / 1000), r2 = r * r, band = r * 2 + 3;
+    const int cx = 8 + seed % 48, cy = 8 + (seed >> 8) % (kRows - 16), r = (int)(age * 36 / 1000), r2 = r * r, band = r * 2 + 3;
     const uint8_t fade = 255 - age * 255 / kPeriod, hue = seed >> 16;
-    for (int y = (cy - r - 3 < 0 ? 0 : cy - r - 3); y < kHeight && y <= cy + r + 3; ++y)
+    for (int y = (cy - r - 3 < 0 ? 0 : cy - r - 3); y < kRows && y <= cy + r + 3; ++y)
       for (int x = (cx - r - 3 < 0 ? 0 : cx - r - 3); x < kWidth && x <= cx + r + 3; ++x) {
         const int d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy), diff = abs(d2 - r2);
         if (diff < band) put(c, x, y, dim(palette(c, hue + (uint8_t)(diff * 4)), (uint8_t)((band - diff) * fade / band)));
@@ -565,12 +565,12 @@ void fxLissajous(Ctx &c) {
   fill(c, c.col[1]);
   for (int m = 0; m < 80; ++m) {
     const uint32_t tt = c.t > (uint32_t)m * 20 ? c.t - m * 20 : 0;
-    put(c, 3 + sin8((uint8_t)(tt * 3 / 16)) * 58 / 255, 3 + sin8((uint8_t)(tt * 2 / 16 + 64)) * 58 / 255, dim(palette(c, (uint8_t)(m * 3 + c.t / 20)), 255 - m * 3));
+    put(c, 3 + sin8((uint8_t)(tt * 3 / 16)) * 58 / 255, 3 + sin8((uint8_t)(tt * 2 / 16 + 64)) * (kRows - 6) / 255, dim(palette(c, (uint8_t)(m * 3 + c.t / 20)), 255 - m * 3));
   }
 }
 
 void fxTartan(Ctx &c) {
-  for (int y = 0; y < kHeight; ++y)
+  for (int y = 0; y < kRows; ++y)
     for (int x = 0; x < kWidth; ++x) {
       const int a = sin8((uint8_t)(x * 8 + c.t / 20)), b = sin8((uint8_t)(y * 8 - c.t / 25));
       put(c, x, y, dim(palette(c, (uint8_t)(a / 2 + b / 2 + (c.t >> 6))), 80 + (a * b >> 9)));

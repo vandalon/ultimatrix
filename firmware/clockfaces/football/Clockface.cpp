@@ -141,6 +141,7 @@ static bool stepAnimation(MatrixPanel_I2S_DMA *display, unsigned long now) {
   return true;
 }
 
+#include "CompactClock.h"
 void Clockface::update() {
   if (snapshotReleased) {
     if (!prepareSnapshot()) return;  // retry once WLED has returned enough heap
@@ -184,6 +185,11 @@ void Clockface::update() {
 
   // A goal: the net cam animation with GOAL! and the new score, then the clock again
   FootballTicker::Goal goal;
+#if UM_PANEL_ROWS < 64
+  FootballTicker::Incident incident;
+  while (footballTicker->nextGoal(goal)) {}  // the net cam and card animations are drawn for 64 rows: only drain them
+  while (footballTicker->nextIncident(incident)) {}
+#else
   if (footballTicker->nextGoal(goal)) {
     if (animation.goal.begin(_display, goal.home.c_str(), goal.away.c_str(), goal.homeScore, goal.awayScore, goal.homeScored,
                              goal.homeKit, goal.awayKit)) {
@@ -209,6 +215,7 @@ void Clockface::update() {
     haveFrame = false;
     return;
   }
+#endif
 
   screens.finish();
 
@@ -218,6 +225,16 @@ void Clockface::update() {
   lastFrame = frame;
   haveFrame = true;
 
+#if UM_PANEL_ROWS < 64
+  static bool onClock = false;
+  if (screens.view == View::Clock) { compactclock::draw(*_display, _dateTime, !onClock); onClock = true; return; }
+  onClock = false;
+  _display->fillScreen(0);
+  if (screens.view == View::Live && screens.index < overview.live.size()) drawLiveShort(_display, overview.live[screens.index]);
+  else drawListShort(_display, _dateTime, frame.turn);
+  _display->flipDMABuffer();
+  return;
+#endif
   _display->fillScreen(0);
   switch (screens.view) {
     case View::Live:

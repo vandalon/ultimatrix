@@ -98,7 +98,7 @@ The current target is a classic ESP32 Dev Module with 4 MiB of flash and one 64�
 
 You can change the display orientation and swap blue and green in settings. Automatic brightness needs a light sensor; its default pin is GPIO 35.
 
-64×32 panels and other ESP32 variants are not current build targets.
+A single 64×32 panel works with a separate build of every face (see [Hardware](docs/HARDWARE.md)); the released images are for 64×64. Other ESP32 variants are not current build targets.
 
 ## Install
 

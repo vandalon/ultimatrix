@@ -2,6 +2,7 @@
 // Required Notice: Copyright 2026 Joris Vandalon (https://github.com/vandalon/clockwizer)
 // See LICENSE_SCOPE.md; upstream and third-party portions retain their licences.
 #include "NbaRenderer.h"
+#include <CompactBoard.h>
 
 #include <BoldFont.h>
 #include <FaceKit.h>
@@ -481,7 +482,11 @@ uint32_t pageLength(const nba::Snapshot &snap, ClockTime *time, uint32_t groupMs
   return std::min<uint32_t>(65000, std::max<uint32_t>(std::max<uint32_t>(column, rankPagesTotal(snap) * groupMs), groupMs));
 }
 
+#if UM_PANEL_ROWS < 64
+uint16_t upcomingMs(const nba::Snapshot &snap, ClockTime *, uint16_t pageMs) { return (uint16_t)std::min<uint32_t>(65000, std::max<uint32_t>(1, (std::min<int>(snap.nextCount, kFixtureCap) + 2) / 3) * pageMs); }  // three games at a time
+#else
 uint16_t upcomingMs(const nba::Snapshot &snap, ClockTime *time, uint16_t pageMs) { return (uint16_t)pageLength(snap, time, pageMs); }
+#endif
 
 int standingsPages(const nba::Table &table) { return table.count ? (table.count + kStandingsPerPage - 1) / kStandingsPerPage : 0; }
 
@@ -1075,5 +1080,92 @@ void drawBasket(MatrixPanel_I2S_DMA &d, const nba::Game &g, bool home, int point
   snprintf(other, sizeof(other), "%s %d", home ? g.away : g.home, otherScore);
   tramText(d, other, 4, 55, kDim);
 }
+
+#if UM_PANEL_ROWS < 64
+// ---- the 32-row pages ----
+void drawGameShort(MatrixPanel_I2S_DMA &d, const nba::Game &g, ClockTime *time, bool flashAway, bool flashHome, bool favourite) {
+  char text[32];
+  uint16_t colour;
+  status(g, time, text, sizeof(text), colour, true);
+  compactboard::title(d, "NBA", kOrange, text, colour);
+  const bool started = g.state != nba::Pre;
+  const bool awayLeads = g.awayScore > g.homeScore, homeLeads = g.homeScore > g.awayScore;
+  char score[8];
+  snprintf(score, sizeof(score), "%d", g.awayScore);
+  if (started) compactboard::teamRow(d, 9, g.away, g.awayColor, score, flashAway ? kLive : awayLeads || g.state == nba::Live ? kText : kMid, favourite, kFav);
+  else compactboard::teamRow(d, 9, g.away, g.awayColor, g.awayRecord, kDim, favourite, kFav);
+  snprintf(score, sizeof(score), "%d", g.homeScore);
+  if (started) compactboard::teamRow(d, 18, g.home, g.homeColor, score, flashHome ? kLive : homeLeads || g.state == nba::Live ? kText : kMid, favourite, kFav);
+  else compactboard::teamRow(d, 18, g.home, g.homeColor, g.homeRecord, kDim, favourite, kFav);
+  if (g.state != nba::Pre) compactboard::bar(d, gameProgress(g) / 4.0f, g.state == nba::Live ? kLive : kDim, dim(kDim, 90));
+}
+
+void drawQuartersShort(MatrixPanel_I2S_DMA &d, const nba::Game &g, ClockTime *time) {
+  char text[32];
+  uint16_t colour;
+  status(g, time, text, sizeof(text), colour, true);
+  compactboard::title(d, "NBA", kOrange, text, colour);
+  const int periods = std::max<int>(4, std::min<int>(g.period, nba::kPeriods)), first = periods > 4 ? periods - 4 : 0;  // the last four periods fit
+  for (int team = 0; team < 2; team++) {
+    const int y = 9 + team * 9;
+    tramText(d, team ? g.home : g.away, 2, y, team ? g.homeColor : g.awayColor);
+    for (int p = first; p < periods; p++) {
+      char one[6];
+      snprintf(one, sizeof(one), "%d", team ? g.homeQ[p] : g.awayQ[p]);
+      miniText(d, one, W - 3 - (periods - 1 - p) * 9 - miniWidth(one) + 1, y + 1, p < g.period || g.state == nba::Final ? kMid : kDim);  // the mini font: two digits fit the 9 px pitch
+    }
+  }
+}
+
+void drawTodayShort(MatrixPanel_I2S_DMA &d, const nba::Snapshot &snap, const int *order, int count, const char *favourites, int page, ClockTime *time) {
+  const int pages = gamePages(count);
+  char text[32] = "";
+  if (pages > 1) snprintf(text, sizeof(text), "%d/%d", page + 1, pages);
+  compactboard::title(d, "TODAY", kOrange, text, kDim);
+  for (int row = 0; row < kGamesPerPage && page * kGamesPerPage + row < count; row++) {
+    const nba::Game &g = snap.games[order[page * kGamesPerPage + row]];
+    char teams[24], right[24];
+    uint16_t colour;
+    snprintf(teams, sizeof(teams), "%.3s %.3s", g.away, g.home);
+    if (g.state == nba::Pre) status(g, time, right, sizeof(right), colour, true);
+    else snprintf(right, sizeof(right), "%d-%d", g.awayScore, g.homeScore);
+    compactboard::listRow(d, row, teams, g.state == nba::Live ? kLive : kText, right, g.state == nba::Final ? kMid : kText, hasFavourite(favourites, g), kFav);
+  }
+}
+
+void drawUpcomingShort(MatrixPanel_I2S_DMA &d, const nba::Snapshot &snap, const char *favourites, ClockTime *time, uint32_t elapsed, uint32_t groupMs) {
+  const int n = std::min<int>(snap.nextCount, kFixtureCap), groups = (n + compactboard::kRows - 1) / compactboard::kRows;
+  if (!groups) { compactboard::title(d, "NBA", kOrange, "NO GAMES", kDim); return; }
+  const int first = (int)(elapsed / groupMs) % groups * compactboard::kRows;
+  static const char *const days[7] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+  struct tm local;
+  time_t t = time->utcToLocal((time_t)snap.next[first].start);
+  gmtime_r(&t, &local);
+  compactboard::title(d, days[local.tm_wday], kPastel, "NEXT", kDim);
+  for (int row = 0; row < compactboard::kRows && first + row < n; row++) {
+    const nba::Fixture &f = snap.next[first + row];
+    char teams[24], when[16];
+    snprintf(teams, sizeof(teams), "%.3s %.3s", f.away, f.home);
+    tipOff(time, (int64_t)f.start, when, sizeof(when));
+    const bool fav = isFavourite(favourites, f.away) || isFavourite(favourites, f.home);
+    compactboard::listRow(d, row, teams, kText, when, kMid, fav, kFav);
+  }
+}
+
+void drawStandingsShort(MatrixPanel_I2S_DMA &d, const nba::Table &table, bool east, const char *favourites, int page) {
+  char text[32] = "";
+  const int pages = standingsPages(table);
+  if (pages > 1) snprintf(text, sizeof(text), "%d/%d", page + 1, pages);
+  compactboard::title(d, east ? "EAST" : "WEST", kPastel, text, kDim);
+  for (int row = 0; row < kStandingsPerPage && page * kStandingsPerPage + row < table.count; row++) {
+    const int rank = page * kStandingsPerPage + row;
+    const nba::Standing &s = table.rows[rank];
+    char left[24], record[24];
+    snprintf(left, sizeof(left), "%d %s", rank + 1, s.abbr);
+    snprintf(record, sizeof(record), "%d-%d", s.wins, s.losses);
+    compactboard::listRow(d, row, left, rank < 6 ? kText : rank < 10 ? kMid : kDim, record, kMid, isFavourite(favourites, s.abbr), kFav);
+  }
+}
+#endif
 
 }  // namespace nbaview

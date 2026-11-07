@@ -11,14 +11,16 @@
 #include <Settings.h>
 #include <PacmanColors.h>
 #include <NumericFont.h>
+#include <PanelLayout.h>
 #include <math.h>
 
 using namespace facekit;
 
 namespace {
 
-const int COURT_TOP = 13, COURT_BOTTOM = 63;                // the walls are the rows above and under this range
-const int PAD_H = 9, PAD_W = 2, LEFT_X = 0, RIGHT_X = 62;   // paddles: left at x 0..1, right at x 62..63
+const bool kShort = layout::height < 64;                     // a 32-row panel: a 7 row score, a 21 row court, 7 px paddles
+const int COURT_TOP = kShort ? 10 : 13, COURT_BOTTOM = layout::height - 1;                // the walls are the rows above and under this range
+const int PAD_H = kShort ? 7 : 9, PAD_W = 2, LEFT_X = 0, RIGHT_X = 62;   // paddles: left at x 0..1, right at x 62..63
 const int BALL = 2, MATCH_POINTS = 7;
 const float START_SPEED = 46.0f, MAX_SPEED = 104.0f;        // pixels per second
 const float CLOCK_PAD_SPEED = 96.0f, HUMAN_PAD_SPEED = 88.0f;
@@ -354,6 +356,12 @@ void boldCentred(MatrixPanel_I2S_DMA &d, const char *text, int centreY, uint16_t
 }
 
 void bigDigit(MatrixPanel_I2S_DMA &d, int value, int x, int y, uint16_t colour) {   // the score: the same block font, 6 x 10 with 2 px strokes
+  if (kShort) {  // 4 x 7
+    for (int row = 0; row < 7; row++)
+      for (int col = 0; col < 4; col++)
+        if (numericfont::smallPixel(value, col, row)) put(d, x + col, y + row, colour);
+    return;
+  }
   for (int row = 0; row < 10; row++)
     for (int col = 0; col < 6; col++)
       if (numericfont::pixel(value, col, row, 6, 10) || (value == 1 && col == 0 && row >= 8)) put(d, x + col, y + row, colour);   // the 1's foot reaches 2 px left of the stem, like the right
@@ -365,7 +373,7 @@ void drawBackdrop(MatrixPanel_I2S_DMA &d, int hour, int minute, bool twelve) {
   const int level = LEVELS[Settings::getInstance()->pongBackdrop > 5 ? 3 : Settings::getInstance()->pongBackdrop];
   if (level == 0) return;
   const uint16_t hc = kLeft, mc = kRight;
-  const int x0 = 3, y0 = 28;   // hours 3..27, minutes 36..60: 4 px either side of the centreline, 3 px at the edges
+  const int x0 = 3, y0 = kShort ? COURT_TOP : 28;   // hours 3..27, minutes 36..60: 4 px either side of the centreline, 3 px at the edges
   // the block digits of the alternative number font (football, F1), one pixel thicker: 12 x 22. Built once into row bitmasks, then drawn as runs
   static uint16_t rows[10][22];
   static bool ready = false;
@@ -418,7 +426,7 @@ void drawDate(MatrixPanel_I2S_DMA &d, ClockTime *time) {
   const int level = backdrop < 80 ? 80 : backdrop;   // readable even when the big clock is dim or off
   const int weekday = time->getWeekday(), month = time->getMonth();
   char text[16];
-  const int ABOVE_Y = 21, BELOW_Y = 52;
+  const int ABOVE_Y = kShort ? 12 : 21, BELOW_Y = kShort ? 25 : 52;
   if (Settings::getInstance()->pongDay)
     miniText(d, DAYS[weekday >= 0 && weekday < 7 ? weekday : 0], 3, Settings::getInstance()->pongDay == 2 ? BELOW_Y : ABOVE_Y, dim(kLeft, level));
   if (Settings::getInstance()->pongDate) {
@@ -441,7 +449,7 @@ void drawFrame(MatrixPanel_I2S_DMA &d, ClockTime *time) {
   // the score on top: your match, or the points of the two computer players (the time is the backdrop)
   const int scoreDim = manual() ? 255 : 170;   // dimmer while the computers play, like the paddles
   const uint16_t lc = dim(now < scoreFlashLeft && (now / 90) % 2 ? kWhite : kLeft, scoreDim), rc = dim(now < scoreFlashRight && (now / 90) % 2 ? kWhite : kRight, scoreDim);
-  drawScore(d, inMatch ? matchLeft : tallyLeft, 23, false, lc);
+  drawScore(d, inMatch ? matchLeft : tallyLeft, kShort ? 25 : 23, false, lc);
   drawScore(d, inMatch ? matchRight : tallyRight, 35, false, rc);
 
   // paddles
@@ -466,14 +474,14 @@ void drawFrame(MatrixPanel_I2S_DMA &d, ClockTime *time) {
       put(d, (int)particles[i].x, (int)particles[i].y, dim(particles[i].colour, (int)(clampf(life, 0, 1) * 255)));
     }
   if (inMatch && manual() && phase != MATCH_OVER) {   // you are playing, not the computers
-    boldText(d, "YOU", 1, 4, kLeft);
-    boldText(d, "CMP", 63 - boldWidth("CMP"), 4, kRight);
+    boldText(d, "YOU", 1, kShort ? 1 : 4, kLeft);
+    boldText(d, "CMP", 63 - boldWidth("CMP"), kShort ? 1 : 4, kRight);
   }
   if (!manual()) {   // the computers play each other
-    boldText(d, "P1", 1, 4, dim(kLeft, autoDim));
-    boldText(d, "P2", 63 - boldWidth("P2"), 4, dim(kRight, autoDim));
+    boldText(d, "P1", 1, kShort ? 1 : 4, dim(kLeft, autoDim));
+    boldText(d, "P2", 63 - boldWidth("P2"), kShort ? 1 : 4, dim(kRight, autoDim));
   }
-  if (phase == MATCH_OVER) boldCentred(d, overText, 38, kWhite);
+  if (phase == MATCH_OVER) boldCentred(d, overText, (COURT_TOP + COURT_BOTTOM) / 2, kWhite);
 }
 
 void moveParticles(float dt) {

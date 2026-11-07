@@ -40,7 +40,7 @@ static bool loadingDotVisible(const char *at, const char *dots) {
 unsigned long pageMs() { return max(3, (int)Settings::getInstance()->matchSecs) * 1000UL; }
 // How long the whole classification stays after a session, in seconds; 0 = until midnight (the football setting)
 uint32_t resultWindowSecs() { return Settings::getInstance()->resultMins * 60UL; }
-bool shortPanel() { return Settings::getInstance()->displayHeight == 32; }
+bool shortPanel() { return layout::height < 64 || Settings::getInstance()->displayHeight == 32; }
 
 // A neutral RGB565 colour at the lowest visible level in the driver's CIE table for this colour depth.
 #if defined(UM_PIXEL_DEPTH_BITS) && UM_PIXEL_DEPTH_BITS <= 5
@@ -1420,7 +1420,7 @@ static void drawRaceWeekend(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int x, 
   time_t nowUtc = ultime::now();
   for (int i = 0; i < snap.upcomingCount; i++) {
     if (!snap.upcoming[i].city[0] || (ultime::timeStatus() == timeSet && snap.upcoming[i].start <= nowUtc)) continue;
-    char when[12];
+    char when[16];
     whenText(dateTime, snap.upcoming[i].start, when, sizeof(when));
     int room = right - timeWidth(when) - 2;
     const F1Ticker::Race &race = snap.upcoming[i];

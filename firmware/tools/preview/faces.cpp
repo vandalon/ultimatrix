@@ -24,8 +24,8 @@ static void capture() {
   snprintf(name, sizeof(name), "frame-%05u.ppm", frameNumber++);
   FILE *f = fopen((outDir + "/" + name).c_str(), "wb");
   if (!f) { perror(name); exit(1); }
-  fprintf(f, "P6\n64 64\n255\n");
-  for (int y = 0; y < 64; y++)
+  fprintf(f, "P6\n64 %d\n255\n", UM_PANEL_ROWS);
+  for (int y = 0; y < UM_PANEL_ROWS; y++)
     for (int x = 0; x < 64; x++) {
       uint16_t c = display.getPixel(x, y);
       unsigned char rgb[] = {(unsigned char)((c >> 11) * 255 / 31), (unsigned char)(((c >> 5) & 63) * 255 / 63),

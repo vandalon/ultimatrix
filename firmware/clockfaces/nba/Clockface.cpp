@@ -12,6 +12,7 @@
 #include "NbaRenderer.h"
 #include "NbaTicker.h"
 #include <FaceKit.h>
+#include <CompactClock.h>
 #include <Locator.h>
 #include <Settings.h>
 #include <string.h>
@@ -110,6 +111,36 @@ const Item &current(uint32_t now) {
 bool sameItem(const Item &a, const Item &b) { return a.kind == b.kind && a.index == b.index && a.page == b.page; }
 
 void render(MatrixPanel_I2S_DMA &d, const Item &item, ClockTime *time, uint32_t now, const char *favourites) {
+#if UM_PANEL_ROWS < 64
+  switch (item.kind) {  // 32 rows: the compact pages
+    case GamePage:
+      if (item.index < snap->count) {
+        const nba::Game &g = snap->games[item.index];
+        drawGameShort(d, g, time, now < flashUntil[item.index][0], now < flashUntil[item.index][1], hasFavourite(favourites, g));
+        return;
+      }
+      break;
+    case QuartersPage:
+      if (item.index < snap->count) drawQuartersShort(d, snap->games[item.index], time);
+      return;
+    case TodayPage: {
+      int order[nba::kMaxGames];
+      const int count = orderGames(*snap, favourites, order);
+      drawTodayShort(d, *snap, order, count, favourites, item.page, time);
+      return;
+    }
+    case UpcomingPage: {
+      const Settings &settings = *Settings::getInstance();
+      const uint16_t seconds = settings.matchSecs < 3 ? 3 : settings.matchSecs > 60 ? 60 : settings.matchSecs;
+      drawUpcomingShort(d, *snap, favourites, time, itemElapsed, seconds * 1000);
+      return;
+    }
+    case EastPage: drawStandingsShort(d, snap->east, true, favourites, item.page); return;
+    case WestPage: drawStandingsShort(d, snap->west, false, favourites, item.page); return;
+    default: break;
+  }
+  return;  // the clock page is drawn by update()
+#endif
   switch (item.kind) {
     case GamePage: {
       if (item.index >= snap->count) { drawClock(d, time, now, nullptr); break; }
@@ -271,6 +302,12 @@ void Clockface::update() {
 
   haveFrame = true;
   drawnAt = now;
+#if UM_PANEL_ROWS < 64
+  static bool onClock = false;
+  basket.active = false;  // the net animation is drawn for 64 rows
+  if (!cycleCount || current(now).kind == ClockPage) { compactclock::draw(*_display, _dateTime, !onClock); onClock = true; return; }
+  onClock = false;
+#endif
   _display->fillScreen(0);
   if (basket.active) {
     if (now - basket.start < kBasketMs) {

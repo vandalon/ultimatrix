@@ -6,12 +6,13 @@
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include <ClockTime.h>
 #include "NflTypes.h"
+#include <PanelLayout.h>
 
 // The pages of the NFL face. Everything is drawn through the facekit put/box helpers, so the face can slide one page
 // over another; the same code renders the native previews.
 namespace nflview {
 
-constexpr int kStandingsPerPage = 6;
+constexpr int kStandingsPerPage = layout::height < 64 ? 3 : 6;  // a 32-row panel shows three rows
 constexpr uint32_t kScoreMs = 4200;
 
 // What is behind a page. A page draws its own unless the face asked otherwise (backgroundDrawnByFace) and drew it itself: two pages that share a
@@ -41,5 +42,13 @@ void drawStandings(MatrixPanel_I2S_DMA &d, const nfl::Table &table, bool afc, co
 void drawClock(MatrixPanel_I2S_DMA &d, ClockTime *time, uint32_t ms, const nfl::Fixture *next, uint8_t hoursColour = 10, uint8_t minutesColour = 3);
 // A score: touchdown, field goal, extra point or safety, as the text flash (ms since it began, 0 to kScoreMs)
 void drawScore(MatrixPanel_I2S_DMA &d, const nfl::Game &game, bool home, int points, uint32_t ms);
+
+#if UM_PANEL_ROWS < 64
+// The 32-row pages (TramDot and mini text, see CompactBoard.h): title row, then two team rows or four list rows
+void drawGameShort(MatrixPanel_I2S_DMA &d, const nfl::Game &game, ClockTime *time, bool flashAway, bool flashHome, bool favourite);
+void drawLineScoreShort(MatrixPanel_I2S_DMA &d, const nfl::Game &game, ClockTime *time);
+void drawUpcomingShort(MatrixPanel_I2S_DMA &d, const nfl::Snapshot &snap, const char *favourites, ClockTime *time, uint32_t elapsed, uint32_t groupMs);
+void drawStandingsShort(MatrixPanel_I2S_DMA &d, const nfl::Table &table, bool afc, const char *favourites, int page);
+#endif
 
 }  // namespace nflview

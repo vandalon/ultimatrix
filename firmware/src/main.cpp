@@ -1236,7 +1236,7 @@ static void mqttSettingsChanged(const Settings &previous) {
 }
 
 static bool mqttScreenRow(int16_t y, uint8_t *rgb) {
-  return display && display->width() == 64 && display->height() == 64 && display->readDisplayRow(y, rgb);
+  return display && display->width() == layout::width && display->height() == layout::height && display->readDisplayRow(y, rgb);
 }
 static int mqttLightLevel() { return displayControl.lightReading(); }
 static void mqttRestart() { restartAt = millis() + 500; }
@@ -1996,26 +1996,26 @@ static void sendDimColour() {
 // Web requests run on the drawing task, so a submitted frame stays stable while streamed.
 static void screenPreview() {
   if (playing(millis())) { server.send(503, "text/plain", "Paused while a game is being played."); return; }
-  if (!display || display->width() != 64 || display->height() != 64) {
+  if (!display || display->width() != layout::width || display->height() != layout::height) {
     server.send(503, "text/plain", "Display preview is not ready."); return;
   }
-  uint8_t row[64 * 3];
-  if (!display->readDisplayRow(63, row)) {
+  uint8_t row[layout::width * 3];
+  if (!display->readDisplayRow(layout::height - 1, row)) {
     server.send(503, "text/plain", "Display preview is not ready."); return;
   }
   // Uncompressed 24-bit BMP: 54-byte header followed by bottom-up BGR rows.
   uint8_t header[54] = {'B', 'M'};
   auto put32 = [&](int at, uint32_t value) { for (int i = 0; i < 4; ++i) header[at + i] = value >> (i * 8); };
-  put32(2, sizeof(header) + 64 * 64 * 3); put32(10, sizeof(header)); put32(14, 40);
-  put32(18, 64); put32(22, 64); header[26] = 1; header[28] = 24; put32(34, 64 * 64 * 3);
+  put32(2, sizeof(header) + layout::width * layout::height * 3); put32(10, sizeof(header)); put32(14, 40);
+  put32(18, layout::width); put32(22, layout::height); header[26] = 1; header[28] = 24; put32(34, layout::width * layout::height * 3);
   server.sendHeader("Cache-Control", "no-store");
-  server.setContentLength(sizeof(header) + 64 * 64 * 3);
+  server.setContentLength(sizeof(header) + layout::width * layout::height * 3);
   server.send(200, "image/bmp", "");
   server.sendContent(reinterpret_cast<const char *>(header), sizeof(header));
-  uint8_t batch[64 * 3 * 4]; size_t used = 0;
-  for (int y = 63; y >= 0 && server.client().connected(); --y) {
-    if (y != 63) display->readDisplayRow(y, row);
-    for (int x = 0; x < 64; ++x) std::swap(row[x * 3], row[x * 3 + 2]);
+  uint8_t batch[layout::width * 3 * 4]; size_t used = 0;
+  for (int y = layout::height - 1; y >= 0 && server.client().connected(); --y) {
+    if (y != layout::height - 1) display->readDisplayRow(y, row);
+    for (int x = 0; x < layout::width; ++x) std::swap(row[x * 3], row[x * 3 + 2]);
     memcpy(batch + used, row, sizeof(row)); used += sizeof(row);
     if (used == sizeof(batch)) { server.sendContent(reinterpret_cast<const char *>(batch), used); used = 0; }
   }
@@ -2761,7 +2761,7 @@ void loop() {
         // the wide grid: red, vermilion, orange, amber, yellow, lime, green, spring, cyan, sky, blue, violet, magenta, pink, white, warm white
         static const uint8_t kWide[16][3] = {{255, 0, 0}, {255, 64, 0}, {255, 120, 0}, {255, 193, 7}, {255, 255, 0}, {128, 255, 0}, {0, 255, 0}, {0, 255, 128}, {0, 255, 255}, {0, 128, 255}, {0, 0, 255}, {128, 0, 255}, {255, 0, 255}, {255, 105, 180}, {255, 255, 255}, {255, 214, 170}};
         static const uint8_t kSteps[8] = {100, 70, 50, 35, 25, 18, 12, 8};
-        const int rows = hueTest.wide ? 16 : 8, rowH = 64 / rows;
+        const int rows = hueTest.wide ? 16 : 8, rowH = layout::height / rows;
         for (int row = 0; row < rows; row++)
           for (int col = 0; col < 8; col++) {
             const uint8_t *hue = hueTest.wide ? kWide[row] : kHue[row];

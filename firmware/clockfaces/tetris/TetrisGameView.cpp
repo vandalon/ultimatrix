@@ -2,6 +2,7 @@
 // Required Notice: Copyright 2026 Joris Vandalon (https://github.com/vandalon/clockwizer)
 // See LICENSE_SCOPE.md; upstream and third-party portions retain their licences.
 #include "TetrisGameView.h"
+#include <PanelLayout.h>
 
 namespace tetrisgame {
 
@@ -60,7 +61,65 @@ struct Painter {
 
 }  // namespace
 
+namespace {
+
+// A 32-row panel: the board at one pixel a cell on the left (10 x 21 and its frame), the time, date, score, level and next piece beside it
+void drawShort(MatrixPanel_I2S_DMA &display, const Game &game, const Clock &clock) {
+  Painter p{display};
+  display.fillScreen(0);
+  const uint16_t frame = p.rgb(40, 40, 60);
+  display.drawFastVLine(0, 0, kRows + 1, frame);
+  display.drawFastVLine(11, 0, kRows + 1, frame);
+  display.drawFastHLine(0, kRows, 12, frame);
+
+  const bool over = game.phase == Over;
+  const bool dimmed = over && (game.phaseMs / 200) % 2 == 0;
+  auto cell = [&](int cx, int cy, uint16_t colour) { if (cy >= 0) display.drawPixel(1 + cx, cy, colour); };
+  for (int row = 0; row < kRows; row++) {
+    bool clearing = false;
+    if (game.phase == Clearing)
+      for (uint8_t i = 0; i < game.clearCount; i++) clearing = clearing || game.clearRows[i] == row;
+    for (int col = 0; col < kCols; col++) {
+      const uint8_t v = game.board[row][col];
+      if (!v) continue;
+      float k = 1.0f;
+      if (clearing && !game.flashLit()) k = 0.15f;
+      if (dimmed) k = 0.35f;
+      cell(col, row, over ? p.rgb(200, 60, 60, k) : p.piece(v, k));
+    }
+  }
+  if (game.phase == Falling) {
+    int8_t c[4][2];
+    Game::cells(game.type, game.rot, c);
+    const int ly = game.landingY(game.type, game.rot, game.x, game.y);
+    for (auto &q : c) cell(game.x + q[0], ly + q[1], p.piece(game.type + 1, 0.28f));
+    for (auto &q : c) cell(game.x + q[0], game.y + q[1], p.piece(game.type + 1));
+  }
+
+  char buf[8];
+  snprintf(buf, sizeof(buf), "%d", clock.hour);
+  p.text(buf, 15 + (clock.hour < 10 ? 7 : 0), 1, 2, p.rgb(210, 215, 255));
+  snprintf(buf, sizeof(buf), "%02d", clock.minute);
+  p.text(buf, 31, 1, 2, p.rgb(255, 165, 70));
+  const uint16_t dateColour = p.rgb(120, 200, 170);
+  const int dayLen = clock.day > 9 ? 2 : 1;
+  snprintf(buf, sizeof(buf), "%d", clock.day);
+  p.text(buf, 15, 14, 1, dateColour);
+  p.text(kMonths[(clock.month + 11) % 12], 15 + dayLen * 4 + 3, 14, 1, dateColour);
+  snprintf(buf, sizeof(buf), "%05lu", (unsigned long)(game.score > 99999 ? 99999 : game.score));
+  p.text(buf, 15, 21, 1, p.rgb(240, 240, 240));
+  snprintf(buf, sizeof(buf), "%02d", game.level > 99 ? 99 : game.level);
+  p.glyph('L', 15, 27, 1, p.rgb(150, 150, 200));
+  p.text(buf, 20, 27, 1, p.rgb(150, 150, 200));
+  int8_t n[4][2];
+  Game::cells(game.next, 0, n);
+  for (auto &q : n) display.fillRect(48 + q[0] * 3, 15 + q[1] * 3, 3, 3, p.piece(game.next + 1));
+}
+
+}  // namespace
+
 void draw(MatrixPanel_I2S_DMA &display, const Game &game, const Clock &clock) {
+  if (layout::height < 64) { drawShort(display, game, clock); return; }
   Painter p{display};
   display.fillScreen(0);
 

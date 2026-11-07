@@ -4,6 +4,7 @@
 #include "Clockface.h"
 #include <Settings.h>
 #include <FaceKit.h>
+#include <PanelLayout.h>
 #include "WordFont.h"
 #include "WordLanguages.h"
 
@@ -13,7 +14,8 @@ namespace {
 
 const int kMaxLines = 10;
 const int kMaxWidth = 62;           // widest line
-const int kAreaTop = 3, kAreaHeight = 50;
+const int PH = layout::height;  // 64, or 32 on a 64x32 panel: the words take the rows above the minute line, no date line
+const int kAreaTop = 3, kAreaHeight = PH >= 64 ? 50 : PH - 2;
 const int kOutMs = 380, kInMs = 650, kInDelayMs = 240;
 const int kLetterStaggerMs = 180, kLineStaggerMs = 35;
 const int kTransitionMs = kInDelayMs + kLetterStaggerMs + 7 * kLineStaggerMs + kInMs;
@@ -154,7 +156,7 @@ void place(Layout &l, int top, int height, int squeeze = 0) {
 
 // The time alone has the area above the date line; with the date in words (`tall`) the words have the whole panel
 void layOut(Layout &l, const WordPhrase &phrase, bool tall = false) {
-  const int top = tall ? 1 : kAreaTop, height = tall ? 61 : kAreaHeight;
+  const int top = tall ? 1 : kAreaTop, height = tall ? PH - 3 : kAreaHeight;
   build(l, phrase, 2);
   place(l, top, height);
   bool mixed = false;  // the big words of one phrase all have the same size
@@ -261,7 +263,7 @@ void transitionPixel(MatrixPanel_I2S_DMA &d, int x, int y, uint16_t color, void 
     if (!ink.shadow && edge < 110) color = mix(color, rgb(245, 255, 245), (110 - edge) * 160 / 110);
   }
   y += ink.offsetY;
-  if ((unsigned)x < W && y >= 1 && y < 63) d.drawPixel(x, y, color);
+  if ((unsigned)x < W && y >= 1 && y < PH - 1) d.drawPixel(x, y, color);
 }
 
 void drawLine(MatrixPanel_I2S_DMA &d, const Line &line, const Theme &theme, wordfont::Plot plot = nullptr, Ink *ink = nullptr) {
@@ -428,14 +430,14 @@ void Clockface::update() {
   const Theme theme = themeAt(minuteOfDay(_dateTime));
   d.fillScreen(0);
   // A faint glow behind the words that follows the hour colour
-  for (int y = 0; y < 56; y++) {
-    const int edge = abs(y - 28);
-    if (edge < 28) box(d, 0, y, W, 1, mix(0, dim(theme.big, 40), (28 - edge) * 28 / 28 * 255 / 255 / 4));
+  for (int y = 0; y < PH - 8; y++) {
+    const int edge = abs(y - (PH - 8) / 2);
+    if (edge < (PH - 8) / 2) box(d, 0, y, W, 1, mix(0, dim(theme.big, 40), ((PH - 8) / 2 - edge) * 28 / ((PH - 8) / 2) / 4));
   }
   drawWords(d, theme, changing ? (int)age : 0);
 
   // The date, small: the weekday and the day and month in the order of the language (not when it is in words or hidden)
-  if (dateMode == 0) {
+  if (dateMode == 0 && PH >= 64) {
     const WordLanguage &lang = WORD_LANGUAGES[language];
     char date[24], numbers[12];
     snprintf(numbers, sizeof(numbers), lang.dateFormat, lang.monthFirst ? month : day, lang.monthFirst ? day : month);
@@ -446,9 +448,9 @@ void Clockface::update() {
 
   // The minute as a thin line along the bottom
   const int filled = ms * W / 60000;
-  box(d, 0, 63, W, 1, rgb(10, 12, 24));
-  box(d, 0, 63, filled, 1, dim(theme.small, 120));
-  put(d, filled, 63, dim(theme.small, 255));
+  box(d, 0, PH - 1, W, 1, rgb(10, 12, 24));
+  box(d, 0, PH - 1, filled, 1, dim(theme.small, 120));
+  put(d, filled, PH - 1, dim(theme.small, 255));
 
   d.flipDMABuffer();
 }

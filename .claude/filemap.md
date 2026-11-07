@@ -47,6 +47,9 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 14 clock fa
 - FirmwareUpdate.cpp/.h, UpdateTrust.h: OTA update + trust/verification
 - TimeService, ClockTime, NightClock, SunTimes: time, timezone, night mode, sunrise/sunset
 - PanelTier.h: the panel colour quality (8 bit, 20 MHz, 100 Hz; a light one for the update-only boot); no levels or fall-back
+- CompactClock.h: 32-row big clock (thin seven-stroke digits) + date: the idle page of the sports faces on 32 rows (UM_PANEL_ROWS=32, set by ULTIMATRIX_PANEL_ROWS in CMake / UM_PANEL_ROWS=32 for tools/idf.sh, build/<mode>-r32); every face has a 32-row layout of its own (kShort / layout::height branches; f1 uses its older shortPanel() pages, pacman a time-over-chase-strip); WLED effects fill layout::height rows (wled::kRows). PanelLayout.h holds width/height/imageTop
+- CompactBoard.h: the 32-row pages of the NBA, MLB, NFL (and Football) faces: TramDot title row (y 1), two team rows, three mini-font list rows (1 px clear top and bottom), progress bar
+- CompactDigit.h: the 32-row big digits (seven strokes of one thickness, outer corners cut) and colon; used by CompactClock.h and the Pac-Man strip
 - DisplayControl, PanelLayout, BootScreen, ScreenTimer, FlipDigits, NumericFont, LapFonts: display/panel helpers, fonts
 - TelnetConsole.cpp/.h, Console.h: remote logging console
 - ScreenPng.h: bounded 192x192 indexed PNG encoder (kScale 3) from 64x64 display rows; square LED gaps, fixed DEFLATE runs/repeated cells/rows, no large framebuffer or zlib window
@@ -109,6 +112,7 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 14 clock fa
 - gzip_asset.py: gzip -9 (fixed timestamp) of one web asset for embedding
 - gen_icons.py: renders BootScreen's U logo into web app icons
 - gen_tzdb.py, zones.csv: generate the build-time timezone table from zone rules
+- preview/compact.cpp: the 32-row stand-in clock as a contact sheet; UM_PANEL_ROWS=32 also works for faces.py/showcase.py/nba.py/mlb.py (shim height follows it; nba/mlb render the drawGameShort etc. pages)
 - preview/faces.cpp, preview/faces.py, preview/faces-scenarios.h: native pixel-art face runner, GIF generation and scenarios
 - preview/boot.cpp, preview/showcase.cpp, preview/showcase.py, preview/showcase-data.json: native boot/sports/Tetris previews and sample snapshots
 - preview/birthday.cpp, preview/birthday.py: native birthday-screen render to GIF

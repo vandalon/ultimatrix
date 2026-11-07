@@ -11,6 +11,7 @@
 #include "Clockface.h"
 #include "NflRenderer.h"
 #include "NflTicker.h"
+#include <CompactClock.h>
 #include <FaceKit.h>
 #include <Locator.h>
 #include <Settings.h>
@@ -109,6 +110,28 @@ const Item &current(uint32_t now) {
 bool sameItem(const Item &a, const Item &b) { return a.kind == b.kind && a.index == b.index && (a.kind == ClockPage || a.page == b.page); }  // the clock's scenes follow each other without a slide
 
 void render(MatrixPanel_I2S_DMA &d, const Item &item, ClockTime *time, uint32_t now, const char *favourites) {
+#if UM_PANEL_ROWS < 64
+  switch (item.kind) {  // 32 rows: the compact pages
+    case GamePage:
+      if (item.index < snap->count) {
+        const nfl::Game &g = snap->games[item.index];
+        drawGameShort(d, g, time, now < flashUntil[item.index][0], now < flashUntil[item.index][1], hasFavourite(favourites, g));
+      }
+      return;
+    case LinePage:
+      if (item.index < snap->count) drawLineScoreShort(d, snap->games[item.index], time);
+      return;
+    case UpcomingPage: {
+      const Settings &settings = *Settings::getInstance();
+      const uint16_t seconds = settings.matchSecs < 3 ? 3 : settings.matchSecs > 60 ? 60 : settings.matchSecs;
+      drawUpcomingShort(d, *snap, favourites, time, itemElapsed, seconds * 1000);
+      return;
+    }
+    case AfcPage: drawStandingsShort(d, snap->afc, true, favourites, item.page); return;
+    case NfcPage: drawStandingsShort(d, snap->nfc, false, favourites, item.page); return;
+    default: return;  // the clock page is drawn by update()
+  }
+#endif
   switch (item.kind) {
     case GamePage: {
       if (item.index >= snap->count) { drawClock(d, time, now, nullptr, Settings::getInstance()->nflHours, Settings::getInstance()->nflMinutes); break; }
@@ -276,6 +299,12 @@ void Clockface::update() {
 
   haveFrame = true;
   drawnAt = now;
+#if UM_PANEL_ROWS < 64
+  static bool onClock = false;
+  scored.active = false;  // the touchdown animation is drawn for 64 rows
+  if (!cycleCount || current(now).kind == ClockPage) { compactclock::draw(*_display, _dateTime, !onClock); onClock = true; return; }
+  onClock = false;
+#endif
   _display->fillScreen(0);
   if (scored.active) {
     if (now - scored.start < kScoreMs) {

@@ -22,6 +22,8 @@ def render(face, work, extra):
     output = work / face
     output.mkdir(exist_ok=True)
     command = [os.environ.get("CXX", "c++"), "-std=c++17", "-O2", "-DARDUINO=100", "-w", f"-DFACE_{face.upper()}"]
+    if os.environ.get("UM_PANEL_ROWS"):  # UM_PANEL_ROWS=32 renders the 64x32 layouts
+        command.append(f"-DUM_PANEL_ROWS={os.environ['UM_PANEL_ROWS']}")
     if face in ("mario", "luigi"):
         command.append("-DFACE_NIGHT_AWARE")
     for include in (HERE / "shim", HERE, gfx, folder, FIRMWARE / "lib/faces", FIRMWARE / "lib/core"):

@@ -5,6 +5,9 @@ project_root=$(cd "$firmware_root/.." && pwd)
 mode=${1:-football}
 case "$mode" in football|f1|motogp|tetris|word|mario|luigi|pacman|invaders|pong|nba|mlb|nfl|home|bridge|scanner) ;; *) echo "Usage: $0 {football|f1|motogp|tetris|word|mario|luigi|pacman|invaders|pong|nba|mlb|nfl|home|bridge|scanner} [idf.py actions/options]" >&2; exit 2 ;; esac
 if [ $# -gt 0 ]; then shift; fi
+# UM_PANEL_ROWS=32 builds for a 64x32 panel into build/<mode>-r32 (default 64 rows, build/<mode>)
+panel_rows=${UM_PANEL_ROWS:-64}
+case "$panel_rows" in 64) build_name=$mode ;; 32) build_name=$mode-r32 ;; *) echo "UM_PANEL_ROWS must be 32 or 64" >&2; exit 2 ;; esac
 if [ $# -eq 0 ]; then set -- build; fi
 export IDF_CCACHE_ENABLE=1
 export IDF_TOOLS_PATH="${IDF_TOOLS_PATH:-$project_root/.tools/espressif}"
@@ -24,7 +27,7 @@ source "$IDF_PATH/export.sh" >/dev/null
 # equivalent cached path through CMake itself, retaining SDK settings and build
 # outputs. A genuinely different interpreter still gets IDF's normal diagnostic.
 build_python=$(python -c 'import sys; print(sys.executable)')
-if python - "$firmware_root/build/$mode/CMakeCache.txt" "$build_python" <<'PYTHON'
+if python - "$firmware_root/build/$build_name/CMakeCache.txt" "$build_python" <<'PYTHON'
 import os
 from pathlib import Path
 import sys
@@ -39,12 +42,12 @@ if cache.is_file():
 sys.exit(1)
 PYTHON
 then
-  cmake -S "$firmware_root" -B "$firmware_root/build/$mode" \
-    "-DPYTHON=$build_python" "-DULTIMATRIX_MODE=$mode"
+  cmake -S "$firmware_root" -B "$firmware_root/build/$build_name" \
+    "-DPYTHON=$build_python" "-DULTIMATRIX_MODE=$mode" "-DULTIMATRIX_PANEL_ROWS=$panel_rows"
 fi
 # An older build directory keeps its saved SDK config, which ignores later changes to sdkconfig.defaults. A saved config
 # that is older than sdkconfig.defaults (or lacks the TLS options the updater and feeds need) is dropped and regenerated.
-saved_config="$firmware_root/build/$mode/sdkconfig"
+saved_config="$firmware_root/build/$build_name/sdkconfig"
 if [ -f "$saved_config" ] && { [ "$firmware_root/sdkconfig.defaults" -nt "$saved_config" ] || [ "$firmware_root/sdkconfig.bt" -nt "$saved_config" ] || ! grep -q '^CONFIG_ESP_TLS_INSECURE=y' "$saved_config"; }; then
   echo "Regenerating $saved_config: it predates sdkconfig.defaults." >&2
   rm -f "$saved_config"
@@ -60,4 +63,4 @@ for arg in "$@"; do
 done
 set -- ${actions[@]+"${actions[@]}"}
 exec "$build_python" "$IDF_PATH/tools/idf.py" -C "$firmware_root" \
-  -B "$firmware_root/build/$mode" "-DULTIMATRIX_MODE=$mode" "$@"
+  -B "$firmware_root/build/$build_name" "-DULTIMATRIX_MODE=$mode" "-DULTIMATRIX_PANEL_ROWS=$panel_rows" "$@"

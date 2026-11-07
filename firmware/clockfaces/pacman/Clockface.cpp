@@ -4,6 +4,7 @@
 // Grew out of the Pac-Man clockface of Clockwise (MIT, see THIRD_PARTY_NOTICES.md) as extended in clockwizer.
 #include "Clockface.h"
 #include <FaceKit.h>
+#include <CompactDigit.h>
 #include <MiniFont.h>
 #include <Settings.h>
 
@@ -1102,7 +1103,78 @@ void Clockface::setup(ClockTime *dateTime) {
   lastDimStep = millis();
 }
 
+#if UM_PANEL_ROWS < 64
+// The maze needs 64 rows. A 32-row panel shows the time in segment digits over a lane where Pac-Man eats his way to the power
+// pill with the ghosts behind him, then turns and eats the ghosts; it repeats, a pure function of the time of day.
+void drawStrip(MatrixPanel_I2S_DMA &d, ClockTime *time) {
+  static unsigned long lastDraw = 0;
+  const unsigned long now = millis();
+  if (now - lastDraw < 40) return;
+  lastDraw = now;
+  refreshColours();
+  d.fillScreen(0);
+  const int hour = time->getHour(), minute = time->getMinute();
+  const int shown[4] = {time->is24hFormat() || hour > 9 ? hour / 10 : -1, hour % 10, minute / 10, minute % 10};
+  const int left = 4, w = 10, h = 15, y = 2;
+  const int xs[4] = {left, left + w + 2, left + 2 * w + 2 + 8, left + 3 * w + 4 + 8};   // the colon sits in the middle
+  for (int i = 0; i < 4; i++)
+    if (shown[i] >= 0) compactdigit::draw(d, shown[i], xs[i], y, w, h, 2, i < 2 ? hoursColour : minutesColour);
+  if (time->getSecond() & 1) compactdigit::colon(d, left + 2 * w + 2 + 3, y, h, 2, hoursColour);
+  box(d, 0, 19, 64, 2, wallColour);   // the lane: a wall above and below, the sprites 5 px tall between
+  box(d, 0, 28, 64, 2, wallColour);
+  const int laneY = 22;
+  const float speedA = 7.4f, speedB = 14.0f, pellet = 57.0f;
+  const unsigned long phaseA = 8500, phaseB = 4600, cycle = phaseA + phaseB + 500;
+  const unsigned long t0 = now % cycle;
+  const bool chase = t0 >= phaseA;   // false: Pac-Man runs right with the ghosts behind; true: he has the pill and runs left
+  const float seconds = (chase ? t0 - phaseA : t0) / 1000.0f;
+  const float pacX = chase ? pellet - speedB * seconds : -6.0f + speedA * seconds;
+  const bool mouth = (now / 120) % 2;
+  // the dots he has not reached yet, and the pill
+  if (!chase) {
+    for (int i = 0; i < 10; i++) {
+      const int dx = 3 + i * 6;
+      if (dx > pacX + 4) box(d, dx, laneY + 2, 1, 1, dotColour);
+    }
+    if (pacX < pellet - 2 && (now / 250) % 2) box(d, 57, laneY + 1, 3, 3, dotColour);
+  }
+  // the ghosts
+  for (int k = 0; k < 4; k++) {
+    const float start = pellet - 9 - 7 * k;
+    float gx;
+    bool afraid = false, eyes = false;
+    if (!chase) gx = pacX - 9 - 7 * k;
+    else {
+      const float eatAt = (9 + 7 * k) / (speedB - speedA);   // seconds into the chase when he reaches this ghost
+      afraid = true;
+      if (seconds < eatAt) gx = start - speedA * seconds;
+      else { eyes = true; gx = start - speedA * eatAt - 25.0f * (seconds - eatAt); }
+    }
+    const int x0 = (int)gx;
+    if (x0 < -5 || x0 > 63) continue;
+    for (int q = 0; q < 25; q++) {
+      const int c = q % 5, r = q / 5;
+      if (!GHOST_SHAPE[q] || (eyes && GHOST_SHAPE[q] == 1)) continue;
+      uint16_t colour = GHOST_SHAPE[q] == 2 ? 0xFFFF : afraid ? 0x001F : ghostColours[k];
+      if (GHOST_SHAPE[q] == 2 && afraid && !eyes) colour = 0xFFFF;
+      if (x0 + c >= 0 && x0 + c < 64) d.drawPixel(x0 + c, laneY + r, colour);
+    }
+  }
+  const int px0 = (int)pacX;
+  for (int r = 0; r < 5; r++)
+    for (int c = 0; c < 5; c++) {
+      if (!PAC_SHAPE[mouth ? 1 : 0][r * 5 + (chase ? 4 - c : c)]) continue;
+      if (px0 + c >= 0 && px0 + c < 64) d.drawPixel(px0 + c, laneY + r, kYellow);
+    }
+  d.flipDMABuffer();
+}
+#endif
+
 void Clockface::update() {
+#if UM_PANEL_ROWS < 64
+  drawStrip(*_display, _dateTime);
+  return;
+#endif
   MatrixPanel_I2S_DMA &d = *_display;
   refreshColours();
 

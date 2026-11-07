@@ -14,7 +14,7 @@ How to connect an ESP32 to a 64×64 HUB75 LED panel and power it. For flashing t
 | USB data cable | For the first flash. Charge-only cables do not work. |
 | Optional: LDR and 10 kΩ resistor | For automatic brightness. |
 
-Not supported: 64×32 panels, ESP32-S2, S3, C3 and C6 boards (the driver uses the classic ESP32's I2S peripheral), and boards with PSRAM modules (WROVER, see [Pin conflicts](#pin-conflicts)).
+Not supported: ESP32-S2, S3, C3 and C6 boards (the driver uses the classic ESP32's I2S peripheral), and boards with PSRAM modules (WROVER, see [Pin conflicts](#pin-conflicts)).
 
 ## Default wiring
 
@@ -212,4 +212,18 @@ If the board refuses to boot only with the panel plugged in, disconnect the HUB7
 
 ## Chaining and other sizes
 
-The firmware supports a single 64×64 panel. Chains of several panels and 64×32 panels are not supported.
+The firmware supports a single 64×64 panel. Chains of several panels are not supported.
+
+A single 64×32 panel (64 columns, 32 rows, 1/16 scan, no E line) is supported in a separate build: `UM_PANEL_ROWS=32 firmware/tools/idf.sh <face> build` (output in `build/<face>-r32`; CMake option `ULTIMATRIX_PANEL_ROWS`). The default stays 64 rows.
+
+What a 32-row build shows:
+
+- **Own 32-row layout:** every face. Time in Words, Tetris (clock and game), Pong, Invaders (two rows of invaders, no shields), the migration bridge, the boot screens and the WLED effects were redrawn for 32 rows; Home, Football, F1, MotoGP, NBA, MLB, NFL, Pac-Man, Mario and Luigi are trimmed:
+  - **Mario, Luigi:** the same world on a shorter ground; the question blocks are smaller, there is no coin counter, and play yourself works as before.
+  - **Pac-Man:** the maze needs 64 rows. The time is in thin seven-stroke digits over a lane where Pac-Man eats his way to the power pill with the ghosts behind him and then eats the ghosts. Play yourself and the game controller have no effect on this panel.
+  - **Home:** the header, a divider, then two or four tiles (two plus up to four state icons when one is lit), with one clear row under the divider and above the bottom edge (when state icons are lit the tiles show only their value, so nothing touches); Energy shows two rows and the tariff strip but no bars; Now playing, Devices, Status and the alerts have compact versions (the cover is shown at a quarter of its brightness).
+  - **Football:** a live match or result as two team rows with a progress bar, then results and coming matches three to a page; goal and card animations are left out.
+  - **F1, MotoGP:** the existing short-panel pages (a row of text per driver).
+  - **NBA, MLB, NFL:** a title row and then two team rows (game page), the quarter or inning scores, three games or fixtures to a page, and three teams of a table to a page; the idle page is the big clock (thin seven-stroke digits with the date). The basket, home-run and touchdown animations are left out.
+- Pictures from Home Assistant (notifications, DLNA, MQTT pixels) and the drawing/GIF editor stay 64×64; the panel shows their middle 32 rows.
+- The Wi-Fi setup QR code does not fit 32 rows, so the setup screen names the network (UM-SETUP) and the address (192.168.4.1) instead.

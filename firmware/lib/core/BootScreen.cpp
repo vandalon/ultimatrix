@@ -4,6 +4,7 @@
 #include "BootScreen.h"
 #include <Fonts/Picopixel.h>
 #include "NumericFont.h"
+#include "PanelLayout.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -86,6 +87,32 @@ unsigned backdropLevel(int x, int y, unsigned glow = 0) {
 
 Plot888 plot888 = nullptr;
 
+// A 32-row panel shows a band of the 64-row screens: the drawing code below is unchanged and draws into this virtual
+// 64x64 canvas, which passes the rows from bandTop on to the panel
+#if UM_PANEL_ROWS < 64
+Adafruit_GFX *bandInner = nullptr;
+int bandTop = 0;
+class Band : public Adafruit_GFX {
+public:
+  Band(Adafruit_GFX &inner, int top) : Adafruit_GFX(kSize, kSize), inner_(inner) { if (layout::height < kSize) { bandInner = &inner; bandTop = top; } }
+  ~Band() { bandInner = nullptr; }
+  void drawPixel(int16_t x, int16_t y, uint16_t colour) override {
+    y -= bandTop;
+    if (y >= 0 && y < layout::height) inner_.drawPixel(x, y, colour);
+  }
+  void fillScreen(uint16_t colour) override { inner_.fillScreen(colour); }
+private:
+  Adafruit_GFX &inner_;
+};
+void plot(Adafruit_GFX &gfx, int x, int y, uint16_t r, uint16_t g, uint16_t b, bool fine) {
+  if (!bandInner) { plot888(gfx, x, y, r, g, b, fine); return; }
+  y -= bandTop;
+  if (y >= 0 && y < layout::height) plot888(*bandInner, x, y, r, g, b, fine);
+}
+#else
+void plot(Adafruit_GFX &gfx, int x, int y, uint16_t r, uint16_t g, uint16_t b, bool fine) { plot888(gfx, x, y, r, g, b, fine); }
+#endif
+
 void backdrop(Adafruit_GFX &gfx, unsigned glow = 0, unsigned fade = 255) {  // fade 0..255: the logo's fade-in, a wipe down from the top
   for (int y = 1; y < kSize; y += 2) {
     int edge = (int)(fade * 13 / 10) - y * 255 / kSize;  // the wipe's soft edge is 76 (0.3 of the height) wide
@@ -95,7 +122,7 @@ void backdrop(Adafruit_GFX &gfx, unsigned glow = 0, unsigned fade = 255) {  // f
       Rgb c{(uint8_t)(kCyan.r + (kBlue.r - kCyan.r) * t / 255), (uint8_t)(kCyan.g + (kBlue.g - kCyan.g) * t / 255),
             (uint8_t)(kCyan.b + (kBlue.b - kCyan.b) * t / 255)};
       unsigned level = backdropLevel(x, y, glow) * rowFade / 255;
-      if (plot888) plot888(gfx, x, y, c.r * level, c.g * level, c.b * level, false);
+      if (plot888) plot(gfx, x, y, c.r * level, c.g * level, c.b * level, false);
       else gfx.drawPixel(x, y, shade(c, level));
     }
   }
@@ -241,7 +268,7 @@ void drawIcon(Adafruit_GFX &gfx, IconCache &cache, Icon icon, Rgb c, unsigned le
       uint32_t r = ((uint32_t)(kCyan.r * 256 * back / 255) * (65025 - w) + (uint32_t)g.r * w) / 65025;
       uint32_t gr = ((uint32_t)(kCyan.g * 256 * back / 255) * (65025 - w) + (uint32_t)g.g * w) / 65025;
       uint32_t b = ((uint32_t)(kCyan.b * 256 * back / 255) * (65025 - w) + (uint32_t)g.b * w) / 65025;
-      if (plot888) plot888(gfx, x, y, (uint16_t)r, (uint16_t)gr, (uint16_t)b, true);  // every pixel dithers on its own, the icons are solid
+      if (plot888) plot(gfx, x, y, (uint16_t)r, (uint16_t)gr, (uint16_t)b, true);  // every pixel dithers on its own, the icons are solid
       else gfx.drawPixel(x, y, pack(r >> 8, gr >> 8, b >> 8));
     }
   }
@@ -330,7 +357,7 @@ void Screen::setSettingsUrl(const char *url) {
   drawn_ = false;
 }
 
-bool Screen::update(Adafruit_GFX &gfx, Kind kind, uint32_t since, const char *text) {
+bool Screen::update(Adafruit_GFX &out, Kind kind, uint32_t since, const char *text) {
   // One pulse clock runs across Connecting/Syncing/Error, so the next screen carries on from the phase
   bool pulsing = kind == Kind::Connecting || kind == Kind::Syncing || kind == Kind::Error;
   bool wasPulsing = lastKind_ == Kind::Connecting || lastKind_ == Kind::Syncing || lastKind_ == Kind::Error;
@@ -398,6 +425,14 @@ bool Screen::update(Adafruit_GFX &gfx, Kind kind, uint32_t since, const char *te
   drawn_ = true;
 
   unsigned level = now.level * 255 / 31;
+  // 32-row panel: which 32 rows of the screen show. Icons alone sit in rows 12..43; with a label or address below, rows 28..59; the welcome text rows 20..51
+  const int top = layout::height >= 64 ? 0 : kind == Kind::Logo || kind == Kind::Connecting || kind == Kind::Setup ? 12 : kind == Kind::Welcome ? 20 : 28;
+#if UM_PANEL_ROWS < 64
+  Band band(out, top);
+  Adafruit_GFX &gfx = band;
+#else
+  Adafruit_GFX &gfx = out;
+#endif
   gfx.fillScreen(0);
   gfx.setTextWrap(false);
   gfx.setTextSize(1);
@@ -471,30 +506,38 @@ bool Screen::update(Adafruit_GFX &gfx, Kind kind, uint32_t since, const char *te
         }
         break;
       }
-      int size = qrcodegen_getSize(urlQr_), scale = kSize / size;  // full screen, like the setup code: the largest whole-pixel module size
+      int size = qrcodegen_getSize(urlQr_), scale = layout::height / size;  // full screen, like the setup code: the largest whole-pixel module size
       if (scale < 1) scale = 1;
-      int margin = (kSize - size * scale) / 2;
+      int margin = (kSize - size * scale) / 2, marginY = top + (layout::height - size * scale) / 2;
       bool inverted = now.page == 2;
       uint16_t white = shade(kWhite, 255), background = inverted ? white : 0, module = inverted ? 0 : white;
       gfx.fillScreen(background);
       for (int y = 0; y < size; ++y)
         for (int x = 0; x < size; ++x)
-          if (qrcodegen_getModule(urlQr_, x, y)) gfx.fillRect(margin + x * scale, margin + y * scale, scale, scale, module);
+          if (qrcodegen_getModule(urlQr_, x, y)) gfx.fillRect(margin + x * scale, marginY + y * scale, scale, scale, module);
       break;
     }
     case Kind::Setup: {
       int size = qrReady_ ? qrcodegen_getSize(qr_) : 0;
+#if UM_PANEL_ROWS < 64
+      if (size && size > layout::height) {  // a 32-row panel cannot show the code at one pixel a module: the network and the address in words
+        centredSmall(gfx, "JOIN WI-FI", top + 8, shade(kWhite, 255));
+        centredSmall(gfx, ssid_, top + 15, shade(kCyan, 255));
+        centredSmall(gfx, "THEN OPEN", top + 22, shade(kWhite, 255));
+        centredSmall(gfx, "192.168.4.1", top + 29, shade(kCyan, 255));
+      } else
+#endif
       if (size) {
         // The largest whole-pixel module size that fits (3 px for the smallest code, 63 px); the rest is the border
-        int scale = kSize / size;
+        int scale = layout::height / size;
         if (scale < 1) scale = 1;
-        int margin = (kSize - size * scale) / 2;
+        int margin = (kSize - size * scale) / 2, marginY = top + (layout::height - size * scale) / 2;
         uint16_t white = shade(kWhite, 255), background = now.page ? white : 0, module = now.page ? 0 : white;  // page 0: white on black
         gfx.fillScreen(background);
         for (int y = 0; y < size; ++y)
           for (int x = 0; x < size; ++x)
             if (qrcodegen_getModule(qr_, x, y))
-              gfx.fillRect(margin + x * scale, margin + y * scale, scale, scale, module);
+              gfx.fillRect(margin + x * scale, marginY + y * scale, scale, scale, module);
       } else {
         backdrop(gfx, 255);  // no code to show: the logo
       }

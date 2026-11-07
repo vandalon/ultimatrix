@@ -94,7 +94,8 @@ also still creates some short-lived `String` values.
    reconnects, and longer peak-heap/stack measurement under active feeds.
 6. Restore automatic brightness, night scheduling, notifications, and update
    delivery as deliberate new modules. Tetris 12-hour/date options and the
-   64×32 sports ticker remain unimplemented.
+   a 64×32 sports ticker remain unimplemented (the 64×32 build has its own
+   page layouts, see HARDWARE.md).
 
 ## Hardware baseline
 

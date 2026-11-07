@@ -3,6 +3,8 @@
 // See LICENSE_SCOPE.md; upstream and third-party portions retain their licences.
 #include "HomeRenderer.h"
 
+#include <PanelLayout.h>
+#include <algorithm>
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +20,8 @@
 using namespace facekit;
 
 namespace home {
+
+constexpr bool kShort = layout::height < 64;  // a 32-row panel: the trimmed pages (home: two or four tiles, energy: two rows without the bars, ...)
 
 uint16_t tone(uint8_t t) {
   switch (t) {
@@ -610,7 +614,59 @@ void tileValue(MatrixPanel_I2S_DMA &d, const char *text, int x, int y, uint16_t 
   else homeText(d, "-", x, y + 2, color);  // never spill into the adjacent tile or silently truncate a unit
 }
 
+// 32 rows: the header, then up to four tiles in two rows; with state icons lit they take the second row and two tiles remain
+void homeScreenShort(MatrixPanel_I2S_DMA &d, const Frame &f) {
+  header(d, f);
+  box(d, 0, 9, 64, 1, kDivider);
+  int lit[4], m = 0;
+  for (int i = 0; i < 6 && m < 4; i++)
+    if (f.icon[i] != SI_NONE) lit[m++] = i;
+  int shown[6], n = 0;
+  for (int i = 0; i < 6; i++)
+    if (f.tileIcon[i] != TI_NONE || f.tileText[i][0]) shown[n++] = i;
+  if (n > (m ? 2 : 4)) n = m ? 2 : 4;
+  const int perRow = n == 1 ? 1 : 2, rows = (n + perRow - 1) / perRow;
+  const int top = m ? 10 : 11 + (22 - 11 * rows) / 2;   // one clear row under the divider; with state icons the tiles are values only (the icons below take the rest, nothing touches)
+  for (int k = 0; k < n; k++) {
+    const int i = shown[k], row = k / perRow, inRow = k % perRow, y = top + row * 11;
+    if (m) {  // the value alone, centred in its half
+      const char *text = f.tileText[i];
+      const int width = !text[0] ? 0 : textWidth(text) <= 18 ? textWidth(text) : homeWidth(text) <= 18 ? homeWidth(text) : homeWidth("-");
+      tileValue(d, text, (perRow == 1 ? 32 : 16 + 32 * inRow) - width / 2, y + 2, tone(T_WHITE));
+      continue;
+    }
+    const bool alone = perRow == 1 || (row == rows - 1 && n % 2 == 1);
+    const bool mirrored = !alone && inRow;
+    const int x = alone ? (64 - (13 + textWidth(f.tileText[i]))) / 2 : mirrored ? 53 : 0;
+    int first, last, shift = 0;
+    iconSpan(f.tileIcon[i], f.weather[i], first, last);
+    if (!alone) shift = (10 - (first + last)) / 2;
+    if (f.tileIcon[i] == TI_WEATHER) weatherIcon(d, f.weather[i], x + shift, y - 1);
+    else tileIcon(d, f.tileIcon[i], x + shift, y, tone(T_MUTE));
+    int valueX = x + 13;
+    if (mirrored) {
+      const char *text = f.tileText[i];
+      const int width = textWidth(text) <= 18 ? textWidth(text) : homeWidth(text) <= 18 ? homeWidth(text) : homeWidth("-");
+      valueX = x - 2 - width;
+    }
+    tileValue(d, f.tileText[i], valueX, y + 2, tone(T_WHITE));
+  }
+  for (int k = 0; k < m; k++) {  // each state icon with its count beside it, four in a row
+    const int i = lit[k], x = (64 - 16 * m) / 2 + k * 16;
+    if (f.icon[i] == SI_BULB) {
+      const char *const bulb[] = {"...###...", "..#...#..", ".#.....#.", ".#.....#.", "..#...#..", "...#.#...", "...###...", ".........", "...###..."};
+      bitmap(d, bulb, x, 22, tone(f.iconTone[i]));
+    } else smallIcon(d, f.icon[i], x + 1, 23, tone(f.iconTone[i]));
+    char count[4];
+    if (!(f.iconOk >> i & 1)) strlcpy(count, "-", sizeof(count));
+    else if (f.iconCount[i] > 99) strlcpy(count, "99", sizeof(count));
+    else snprintf(count, sizeof(count), "%u", (unsigned)f.iconCount[i]);
+    countText(d, count, x + 10, 25, tone(f.iconTone[i]));
+  }
+}
+
 void homeScreen(MatrixPanel_I2S_DMA &d, const Frame &f) {
+  if (kShort) { homeScreenShort(d, f); return; }
   header(d, f);
   box(d, 0, 9, 64, 1, kDivider);
   // The tiles that are on, spread over the middle: one or two per row, rows of 11 px spread evenly (a lone tile in a row is centred)
@@ -836,7 +892,7 @@ bool scaleLabel(MatrixPanel_I2S_DMA &d, const Frame &f, int top, int strip, cons
 void energyScreen(MatrixPanel_I2S_DMA &d, const Frame &f) {
   header(d, f);
   box(d, 0, 9, 64, 1, kDivider);
-  const int rows = f.rowCount;
+  const int rows = kShort ? std::min<int>(f.rowCount, 2) : f.rowCount;  // 32 rows: two rows of numbers, no bars
   // Three blocks side by side: the power (lined up on the end of its unit), the icons and today's energy (lined up on the decimal point,
   // the unit of the total after it). The room left over goes to the gaps around the icon
   int widest = 0, first = 99, last = -99;
@@ -867,10 +923,17 @@ void energyScreen(MatrixPanel_I2S_DMA &d, const Frame &f) {
   }
   const int divider = 9 * rows + 11;  // no line any more: the first bar row, 2 clear rows under the numbers
   const int base = f.baseY ? f.baseY : 61;
-  const int strip = f.negRows ? base + 2 : 63;  // the tariff strip: along the bottom, or the divider between the bars and what was sent out, one clear row on each side
+  const int strip = kShort ? 30 : f.negRows ? base + 2 : 63;  // the tariff strip: along the bottom, or the divider between the bars and what was sent out, one clear row on each side
   for (int i = 0; i < kBars; i++) {  // the bars fill the room under the numbers (barRoom), starting 2 clear rows below them
     const int x = barX(i, !f.narrowStart), w = barW(i, !f.narrowStart);
     const bool now = i == f.nowCol;
+    if (kShort) {  // only the tariff strip
+      if (f.priceBand[i]) {
+        const uint16_t band = tone(f.priceBand[i] == 1 ? T_GREEN : f.priceBand[i] == 2 ? T_AMBER : f.priceBand[i] == 4 ? T_MUTE : T_RED);
+        box(d, x, strip, w, 2, i >= f.nowCol ? band : dim(band, 115));
+      }
+      continue;
+    }
     if (i >= f.nowCol) {  // the expected usage (the hour in progress too, with the measured bars drawn over it) as a dim bar, the expected solar as a green dot above it
       const int e = f.expectBars[i], s = f.forecastBars[i];
       if (e) { box(d, x, base - e + 1, w, e, dim(tone(T_AMBER), 70)); }
@@ -899,11 +962,17 @@ void energyScreen(MatrixPanel_I2S_DMA &d, const Frame &f) {
       box(d, x, strip, w, 1, i >= f.nowCol ? band : dim(band, 115));
     }
   }
-  scaleLabel(d, f, divider, strip, nullptr, 0, false);
+  if (!kShort) scaleLabel(d, f, divider, strip, nullptr, 0, false);
 }
 
 void statusScreen(MatrixPanel_I2S_DMA &d, const Frame &f) {
   header(d, f);
+  if (kShort) {  // the house at the left, the two lines beside it
+    smallIcon(d, SI_HOUSE, 3, 15, tone(T_BLUE));
+    homeText(d, f.line1, 14, 12, tone(T_WHITE));
+    homeText(d, f.line2, 14, 21, tone(T_MUTE));
+    return;
+  }
   smallIcon(d, SI_HOUSE, 28, 20, tone(T_BLUE));
   homeCentered(d, f.line1, 33, tone(T_WHITE));
   homeCentered(d, f.line2, 41, tone(T_MUTE));
@@ -963,7 +1032,8 @@ void sourceLine(MatrixPanel_I2S_DMA &d, const char *s, size_t n, const home::sou
 }
 void sourceScreen(MatrixPanel_I2S_DMA &d, const Frame &f) {
   header(d, f);  // the rest of the panel stays black
-  const int top = 9, room = 55;
+  const int top = 9, room = layout::height - 9;
+  if (kShort && f.sourceIcon != SRC_TEXT) return;  // the pictures are taller than the room: the name stays out too, as it is the picture's
   if (f.sourceIcon != SRC_TEXT) {
     const home::sourceart::Icon &icon = home::sourceart::kIcons[f.sourceIcon - 1];
     const int x0 = (W - icon.w) / 2, y0 = top + (room - icon.h) / 2;
@@ -996,6 +1066,24 @@ void sourceScreen(MatrixPanel_I2S_DMA &d, const Frame &f) {
 
 void mediaScreen(MatrixPanel_I2S_DMA &d, const Frame &f) {
   if (f.sourceIcon) { sourceScreen(d, f); return; }
+  if (kShort) {  // the middle band of the cover at a quarter of its brightness, the lines over it
+    if (f.art && sliding && f.backdrop) {
+    } else if (f.art) {
+      for (int y = 0; y < layout::height; y++)
+        for (int x = 0; x < kArt; x++) put(d, x, y, (f.art[(y + layout::imageTop) * kArt + x] >> 2) & 0x39E7);
+    } else {
+      bitmap(d, kNote, (W - 11) / 2, 12, tone(T_DIM));
+    }
+    header(d, f);
+    if (f.stationOnly) playingLine(d, f.station, 21, tone(T_PASTEL), f.scrollTick);
+    else {
+      playingLine(d, f.title, 15, tone(T_WHITE), f.scrollTick);
+      playingLine(d, f.showStation ? f.station : f.artist, 24, tone(T_MUTE), f.scrollTick);
+    }
+    if (f.progress)
+      for (int x = 0; x < W; x++) put(d, x, layout::height - 1, x < f.progress - 1 ? tone(T_BLUE) : tone(T_DIM));
+    return;
+  }
   if (f.art && sliding && f.backdrop) {
     // the dimmed cover is already behind the slide; only the dimmed bands (as dark as the art under them) are drawn here
   } else if (f.art) {
@@ -1060,6 +1148,25 @@ void alertScreen(MatrixPanel_I2S_DMA &d, const Frame &f) {
   if (lit) box(d, 0, 0, 64, 64, alertColour(f.alert));
   auto ink = [&](uint16_t colour) -> uint16_t { return lit ? 0 : colour; };
   header(d, f, lit ? 0 : -1);
+  if (kShort) {  // the picture at the left, the two lines beside it
+    const int iy = 11;
+    switch (f.alert) {
+      case ALERT_BELL: bitmap(d, kBell, 3 + (phase ? 1 : -1), iy, ink(tone(T_AMBER))); break;
+      case ALERT_WASHER: bitmap(d, kBigWasher, 3, iy, ink(phase ? tone(T_BLUE) : rgb(79, 195, 247))); break;
+      case ALERT_GARAGE: bitmap(d, kBigGarage, 3, iy, ink(phase ? tone(T_ORANGE) : rgb(122, 74, 0))); break;
+      case ALERT_ALARM: bitmap(d, kWarning, 3, iy, ink(phase ? tone(T_WHITE) : tone(T_RED))); break;
+      default: bitmap(d, kWarning, 3, iy, ink(phase ? tone(T_ORANGE) : rgb(122, 74, 0))); break;
+    }
+    const uint16_t second = f.alert == ALERT_WASHER ? tone(T_GREEN) : f.alert == ALERT_BELL ? tone(T_MUTE)
+                            : f.alert == ALERT_ALARM ? (phase ? tone(T_WHITE) : tone(T_RED)) : tone(T_ORANGE);
+    auto line = [&](const char *text, int at, uint16_t colour) {
+      if (tramWidth(text) <= 40) tramText(d, text, 22, at - 1, colour);
+      else homeText(d, text, 22, at, colour);
+    };
+    line(f.line1, 13, ink(tone(T_WHITE)));
+    line(f.line2, 22, ink(second));
+    return;
+  }
   int y = 15;
   switch (f.alert) {
     case ALERT_BELL: bitmap(d, kBell, 24 + (phase ? 1 : -1), y, ink(tone(T_AMBER))); break;
@@ -1107,8 +1214,8 @@ void drawPage(MatrixPanel_I2S_DMA &d, const Frame &f) {
 // The cover of what plays, at a quarter of its brightness, behind a page
 void backdrop(MatrixPanel_I2S_DMA &d, const Frame &f) {
   if (!f.backdrop || !f.art) return;
-  for (int y = 0; y < kArt; y++)
-    for (int x = 0; x < kArt; x++) put(d, x, y, (f.art[y * kArt + x] >> 2) & 0x39E7);
+  for (int y = 0; y < layout::height; y++)
+    for (int x = 0; x < kArt; x++) put(d, x, y, (f.art[(y + layout::imageTop) * kArt + x] >> 2) & 0x39E7);
 }
 
 bool scrolls(const Frame &f) { return needsScroll(f); }

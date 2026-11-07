@@ -11,6 +11,7 @@
 #include <functional>
 #include <new>
 #include <TramDot.h>
+#include <CompactBoard.h>
 
 namespace fbview {
 
@@ -1398,5 +1399,63 @@ void drawIncidentFrame(MatrixPanel_I2S_DMA *d, const FootballTicker::Incident &i
   if (in.kind == 's') drawSubstitutionFrame(d, in, frame * INCIDENT_FRAME_MS);
   else drawCardFrame(d, in, frame * INCIDENT_FRAME_MS);
 }
+
+#if UM_PANEL_ROWS < 64
+// ---- the 32-row pages ----
+namespace {
+// A kit colour that shows on the LEDs: the shirt, else the second colour, else white
+uint16_t inkOf(const TeamKit &kit) {
+  auto bright = [](uint16_t c) { return ((c >> 11) << 3) + (((c >> 5) & 63) << 2) + ((c & 31) << 3) > 150; };
+  return bright(kit.shirt) ? kit.shirt : kit.second && bright(kit.second) ? kit.second : 0xFFFF;
+}
+
+void kickoffText(ClockTime *dateTime, time_t utc, char *out, size_t size, const char **day) {
+  static const char *const names[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+  struct tm local;
+  time_t t = dateTime->utcToLocal(utc);
+  gmtime_r(&t, &local);
+  if (dateTime->is24hFormat()) snprintf(out, size, "%02d:%02d", local.tm_hour, local.tm_min);
+  else snprintf(out, size, "%d:%02d%c", local.tm_hour % 12 ? local.tm_hour % 12 : 12, local.tm_min, local.tm_hour < 12 ? 'A' : 'P');
+  *day = names[local.tm_wday];
+}
+}  // namespace
+
+void drawLiveShort(MatrixPanel_I2S_DMA *d, const MatchRow &m) {
+  compactboard::title(*d, m.competition, m.scoreColor, m.live ? m.detail : "FT", m.live ? rgb(60, 220, 90) : rgb(160, 160, 170));
+  char score[16];
+  snprintf(score, sizeof(score), "%d", (int)m.homeScore);
+  compactboard::teamRow(*d, 9, m.home, inkOf(m.homeKit), score, 0xFFFF, m.favourite, rgb(255, 205, 40));
+  snprintf(score, sizeof(score), "%d", (int)m.awayScore);
+  compactboard::teamRow(*d, 18, m.away, inkOf(m.awayKit), score, 0xFFFF, m.favourite, rgb(255, 205, 40));
+  compactboard::bar(*d, m.progress, m.live ? rgb(60, 220, 90) : rgb(100, 100, 112), rgb(30, 30, 36));
+}
+
+void drawListShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, unsigned long turn) {
+  const int results = (int)finishedCount(), fixtures = (int)std::min<size_t>(upcomingCount(), 16), total = results + fixtures;
+  if (!total) return;
+  const int pages = (total + compactboard::kRows - 1) / compactboard::kRows, first = (int)(turn % pages) * compactboard::kRows;
+  const char *day = "";
+  char when[16];
+  if (first >= results) kickoffText(dateTime, snap().fixtures[first - results].kickoff, when, sizeof(when), &day);
+  if (first < results) compactboard::title(*d, "RESULTS", rgb(60, 220, 90), "", 0);
+  else compactboard::title(*d, day, rgb(150, 225, 165), "NEXT", rgb(100, 100, 112));
+  for (int row = 0; row < compactboard::kRows && first + row < total; row++) {
+    const int i = first + row;
+    char teams[24], right[24];
+    if (i < results) {
+      MatchRow m;
+      readResult(i, m);
+      snprintf(teams, sizeof(teams), "%.3s %.3s", m.home, m.away);
+      snprintf(right, sizeof(right), "%d-%d", (int)m.homeScore, (int)m.awayScore);
+      compactboard::listRow(*d, row, teams, 0xFFFF, right, rgb(160, 160, 170), m.favourite, rgb(255, 205, 40));
+    } else {
+      const football::FixtureRow &f = snap().fixtures[i - results];
+      snprintf(teams, sizeof(teams), "%.3s %.3s", f.home.code, f.away.code);
+      kickoffText(dateTime, f.kickoff, right, sizeof(right), &day);
+      compactboard::listRow(*d, row, teams, 0xFFFF, right, rgb(160, 160, 170));
+    }
+  }
+}
+#endif
 
 }  // namespace fbview

@@ -241,6 +241,25 @@ int main(int argc, char **argv) {
     }
     return 0;
   }
+#if UM_PANEL_ROWS < 64
+  {  // 32 rows: the compact pages
+    int order[nba::kMaxGames];
+    const int n = nbaview::orderGames(snap, "GSW", order);
+    auto shot = [&](const char *name) { capture(name); display.fillScreen(0); };
+    display.fillScreen(0);
+    nbaview::drawGameShort(display, snap.games[0], &clockTime, false, false, false); shot("Live game");
+    nbaview::drawGameShort(display, snap.games[1], &clockTime, false, true, true); shot("Live game, home just scored, favourite");
+    nbaview::drawGameShort(display, snap.games[2], &clockTime, false, false, false); shot("Game to come");
+    nbaview::drawGameShort(display, snap.games[3], &clockTime, false, false, false); shot("Final");
+    nbaview::drawQuartersShort(display, snap.games[0], &clockTime); shot("Quarters, live");
+    nbaview::drawQuartersShort(display, snap.games[3], &clockTime); shot("Quarters, final");
+    nbaview::drawTodayShort(display, snap, order, n, "GSW", 0, &clockTime); shot("Today's games");
+    nbaview::drawUpcomingShort(display, snap, "NYK", &clockTime, 0, 8000); shot("Coming games");
+    nbaview::drawStandingsShort(display, snap.east, true, "BOS", 0); shot("East table");
+    nbaview::drawStandingsShort(display, snap.west, false, "LAL", 1); shot("West table, page 2");
+    return 0;
+  }
+#endif
   if (argc > 2) { if (std::string(argv[2]) == "night") night(snap); else demo(snap); return 0; }
   display.fillScreen(0);
   nbaview::drawGame(display, snap.games[0], &clockTime, 0, false, false, false, 0, 2);

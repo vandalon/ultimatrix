@@ -3,6 +3,7 @@
 // See LICENSE_SCOPE.md; upstream and third-party portions retain their licences.
 #include "DlnaRenderer.h"
 #include "DlnaDescriptions.h"
+#include "PanelLayout.h"
 #include "NoticeImage.h"
 #include "NetworkBudget.h"
 #include "Console.h"
@@ -267,7 +268,7 @@ void hidden() { if (st) st->painted = false; }
 void draw(MatrixPanel_I2S_DMA &gfx) {
   if (!active() || st->painted) return;
   int lit = 0;
-  for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) { const uint16_t c = st->image->pixels[y * 64 + x]; lit += c != 0; gfx.drawPixel(x, y, c); }
+  for (int y = 0; y < layout::height; y++) for (int x = 0; x < 64; x++) { const uint16_t c = st->image->pixels[(y + layout::imageTop) * 64 + x]; lit += c != 0; gfx.drawPixel(x, y, c); }
   consoleLog("[DLNA] Picture drawn, %d of 4096 pixels not black\n", lit);
   gfx.flipDMABuffer(); st->painted = true;
 }

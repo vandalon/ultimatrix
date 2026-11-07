@@ -4,6 +4,10 @@ set_property(CACHE ULTIMATRIX_MODE PROPERTY STRINGS football f1 motogp tetris wo
 if(NOT ULTIMATRIX_MODE MATCHES "^(football|f1|motogp|tetris|word|mario|luigi|pacman|invaders|pong|nba|mlb|nfl|home|bridge|scanner)$")
     message(FATAL_ERROR "ULTIMATRIX_MODE must be football, f1, motogp, tetris, word, mario, luigi, pacman, invaders, pong, nba, mlb, nfl, home, bridge or scanner")
 endif()
+set(ULTIMATRIX_PANEL_ROWS 64 CACHE STRING "Panel rows: 64 (64x64 panel) or 32 (64x32 panel)")
+if(NOT ULTIMATRIX_PANEL_ROWS MATCHES "^(32|64)$")
+    message(FATAL_ERROR "ULTIMATRIX_PANEL_ROWS must be 32 or 64")
+endif()
 set(SDKCONFIG "${CMAKE_BINARY_DIR}/sdkconfig")
 # Only the Pac-Man face carries the Bluetooth stack (a game controller); its extra settings come after the shared ones.
 option(ULTIMATRIX_BLUETOOTH "Compile the Bluetooth game controller into the Pac-Man face" ON)

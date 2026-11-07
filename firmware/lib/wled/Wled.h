@@ -7,6 +7,7 @@
 #include <WebServer.h>
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include <freertos/FreeRTOS.h>
+#include "PanelLayout.h"
 #include <freertos/semphr.h>
 
 // WLED overlay: a WLED-compatible 64x64 matrix light that takes the panel from any face while something asks for it
@@ -17,7 +18,9 @@ namespace wled {
 #ifndef UM_WLED_DEFAULT_ON
 #define UM_WLED_DEFAULT_ON 1
 #endif
-constexpr int kWidth = 64, kHeight = 64, kPixels = kWidth * kHeight;
+constexpr int kWidth = 64, kHeight = 64, kPixels = kWidth * kHeight;  // the drawing buffer (canvas, GIFs) is always 64x64
+constexpr int kRows = layout::height;                                // the rows of the panel: effects fill these, a drawing shows its middle band
+constexpr int kPaintTop = (kHeight - kRows) / 2;
 constexpr int kPresets = 16;       // preset ids 1..16
 constexpr int kNameLength = 16;
 constexpr int kTextLength = 64;     // the segment name is the text of the scrolling text effect

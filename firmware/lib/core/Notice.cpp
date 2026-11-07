@@ -182,8 +182,8 @@ void draw(MatrixPanel_I2S_DMA &gfx, uint32_t now) {
   const uint16_t background = lit ? color : 0, ink = lit ? 0 : color, text = lit ? 0 : kWhite;
   gfx.fillScreen(background);
   if (imagePage) {
-    for (int y = 0; y < 64; y++)
-      for (int x = 0; x < 64; x++) gfx.drawPixel(x, y, n.image->pixels[y * 64 + x]);
+    for (int y = 0; y < layout::height; y++)
+      for (int x = 0; x < 64; x++) gfx.drawPixel(x, y, n.image->pixels[(y + layout::imageTop) * 64 + x]);
     gfx.flipDMABuffer();
     return;
   }

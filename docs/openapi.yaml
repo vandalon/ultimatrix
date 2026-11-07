@@ -146,7 +146,7 @@ paths:
       tags: [Display]
       summary: Current picture on the panel
       description: |
-        A 64x64, 24-bit BMP of the framebuffer, read back from the output after the driver's brightness
+        A 64x64 (64x32 on a 32-row build), 24-bit BMP of the framebuffer, read back from the output after the driver's brightness
         rounding. Answers `503` while a game is being played or before the display is ready.
       responses:
         '200':

@@ -185,7 +185,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     add_dependencies(${COMPONENT_LIB} tzdb_header)
 endif()
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
-    ${mode_definitions} UM_MODE_ID="${ULTIMATRIX_MODE}" DOUBLE_BUFFER_ON UM_FOOTBALL_SIM)
+    ${mode_definitions} UM_MODE_ID="${ULTIMATRIX_MODE}" UM_PANEL_ROWS=${ULTIMATRIX_PANEL_ROWS} DOUBLE_BUFFER_ON UM_FOOTBALL_SIM)
 
 # Serve the setup assets directly from flash rather than assembling a page on the heap. The text assets are gzip-compressed
 # at build time and sent with Content-Encoding: gzip (see lib/core/GzipAsset.h).
