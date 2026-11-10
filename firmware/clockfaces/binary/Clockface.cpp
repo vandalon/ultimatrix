@@ -14,9 +14,9 @@ using namespace facekit;
 namespace {
 
 // Two panel sizes (the last three numbers are the rows layout): the 64 x 64 panel (7 px dots, date row on top) and the 32 x 64 panel (4 px dots, date row on top, everything tighter)
-struct Layout { int dot, pitchX, pitchY, gap, top, dateDot, datePitch, dateY, monthX, rowPitchX, rowPitchY, rowTop; };
-const Layout TALL = {7, 9, 11, 4, 15, 3, 5, 2, 43, 10, 17, 12};
-const Layout SHORT = {4, 6, 6, 4, 6, 3, 5, 1, 43, 8, 8, 6};
+struct Layout { int dot, pitchX, pitchY, gap, top, dateDot, datePitch, dateY, monthX, rowPitchX, rowPitchY, rowTop, rowDot; };
+const Layout TALL = {7, 9, 11, 4, 15, 3, 5, 2, 43, 10, 17, 12, 7};
+const Layout SHORT = {4, 6, 6, 4, 6, 3, 5, 1, 43, 10, 7, 8, 5};   // rows: 5 px dots (odd, so diamonds and crosses are centred) at the 64-row horizontal pitch, 4 clear rows under the date and 5 at the bottom
 
 const uint32_t FADE_MS = 550;   // a bit that changes lights up or dims over FADE_MS
 const uint8_t BITS[6] = {2, 4, 3, 4, 3, 4};
@@ -33,7 +33,7 @@ uint16_t choose(uint8_t setting, uint16_t own) { return setting ? pacmancolors::
 // visible when unlit, the inside goes dark, and both fill in as the cell lights up.
 void cell(MatrixPanel_I2S_DMA &d, int x, int y, int size, int shape, uint16_t on, uint16_t offBody, uint16_t offEdge, int amount) {
   // squares keep all their corners, tiles lose one pixel at each, dots and discs are rounder
-  const int cut = shape == 2 || shape >= 4 ? 0 : shape == 1 ? (size >= 5 ? 1 : 0) : (size >= 7 ? 2 : (size >= 4 ? 1 : 0));
+  const int cut = shape == 2 || shape >= 4 ? 0 : shape == 1 ? (size >= 7 ? 1 : 0) : (size >= 7 ? 2 : (size >= 4 ? 1 : 0));
   const uint16_t body = mix(offBody, on, amount), edge = mix(offEdge, on, amount), inner = mix(0, on, amount);
   for (int j = 0; j < size; ++j)
     for (int i = 0; i < size; ++i) {
@@ -41,7 +41,7 @@ void cell(MatrixPanel_I2S_DMA &d, int x, int y, int size, int shape, uint16_t on
       if (corner < cut) continue;
       const int dx = abs(2 * i - (size - 1)), dy = abs(2 * j - (size - 1));
       if (shape == 4 && dx + dy > size - 1) continue;                      // diamond
-      if (shape == 5 && min(dx, dy) > (size >= 7 ? 2 : 1)) continue;      // cross (plus sign)
+      if (shape == 5 && min(dx, dy) > (size >= 5 ? 2 : 1)) continue;      // cross (plus sign)
       const bool border = i == 0 || j == 0 || i == size - 1 || j == size - 1;
       uint16_t colour = body;
       if (shape == 2) colour = border ? edge : inner;
@@ -84,17 +84,17 @@ void Clockface::update() {
   auto lit = [&](uint16_t c) { return c; };
   auto unlitOf = [&](uint16_t c) { return dim(c, unlit); };
   auto edgeOf = [&](uint16_t c) { const int k = min(255, unlit * 2); return dim(c, k); };   // the outline of an unlit square or ring
-  auto drawBit = [&](int x, int y, int group, bool was, bool is, uint32_t changedAt) {
+  auto drawBit = [&](int x, int y, int dot, int group, bool was, bool is, uint32_t changedAt) {
     const uint32_t since = now - changedAt;
     const float e = since >= FADE_MS ? 1.0f : ease(since / (float)FADE_MS);
     const int amount = was == is ? (is ? 255 : 0) : (is ? (int)(e * 255) : 255 - (int)(e * 255));   // lights up or dims slowly
-    cell(*_display, x, y, L.dot, shapes[group], lit(groupOwn[group]), unlitOf(groupOwn[group]), edgeOf(groupOwn[group]), amount);
+    cell(*_display, x, y, dot, shapes[group], lit(groupOwn[group]), unlitOf(groupOwn[group]), edgeOf(groupOwn[group]), amount);
   };
 
   if (o.rows) {
     // Rows: hours (5 bits), minutes (6) and seconds (6) as the columns turned clockwise: smallest bit (1) left, then 2, 4, 8..., left-aligned; a value's bits fade together
     const int count = o.showSeconds ? 3 : 2;
-    const int top = L.rowTop + (3 - count) * L.rowPitchY / 2;
+    const int top = L.rowTop + ((3 - count) * L.rowPitchY + (L.rowDot < 7 ? 1 : 0)) / 2;   // centred between the date row and the bottom edge
     const int x0 = (_display->width() - (6 * L.rowPitchX - (L.rowPitchX - L.dot))) / 2;
     for (int r = 0; r < count; ++r) {
       const int n = r == 0 ? 5 : 6;
@@ -103,7 +103,7 @@ void Clockface::update() {
       const int nowV = _cur[2 * r] * 10 + _cur[2 * r + 1], oldV = before(2 * r) * 10 + before(2 * r + 1);
       const uint32_t at = max(_changedAt[2 * r], _changedAt[2 * r + 1]);
       for (int k = 0; k < n; ++k) {
-        drawBit(x0 + k * L.rowPitchX, top + r * L.rowPitchY, r, (oldV >> k) & 1, (nowV >> k) & 1, at);
+        drawBit(x0 + k * L.rowPitchX, top + r * L.rowPitchY, L.rowDot, r, (oldV >> k) & 1, (nowV >> k) & 1, at);
       }
     }
   } else {
@@ -114,7 +114,7 @@ void Clockface::update() {
       const int n = BITS[col];
       for (int row = 4 - n; row < 4; ++row) {
         const int b2 = n - 1 - (row - (4 - n));   // value of this row: 8, 4, 2, 1 (top row is the highest bit of the digit)
-        drawBit(x, L.top + row * L.pitchY, col / 2, (_prev[col] >> b2) & 1, (_cur[col] >> b2) & 1, _changedAt[col]);
+        drawBit(x, L.top + row * L.pitchY, L.dot, col / 2, (_prev[col] >> b2) & 1, (_cur[col] >> b2) & 1, _changedAt[col]);
       }
       x += L.pitchX + ((col & 1) && col < columns - 1 ? L.gap : 0);
     }

@@ -148,7 +148,7 @@ The installer above is the page in [web-flasher/](web-flasher/index.html). To ru
 ./tools/build-webflasher.sh football f1
 ```
 
-This writes a full flash image and a manifest for each built face into `web-flasher/firmware/`. From the repository root, you can serve the page locally:
+This writes a full flash image and a manifest for each built face into `web-flasher/firmware/` (a 64×32 build, `UM_PANEL_ROWS=32 tools/idf.sh <face> build`, goes to `web-flasher/firmware/<face>-r32/`; the page has a panel-size choice that picks between them). From the repository root, you can serve the page locally:
 
 ```sh
 python3 -m http.server 8000 --directory web-flasher
@@ -330,7 +330,7 @@ python3 firmware/tools/package-firmware.py
 
 It writes the built faces and signed manifests to `dist/firmware/`, in the folder layout expected by a private server. Keep the signing key private. Self-hosted face installation has been confirmed on a device.
 
-The [release workflow](.github/workflows/release.yml) builds all fourteen faces when a `v*` tag is pushed. It signs the update manifests, creates a GitHub release and deploys the browser flasher and an update-file mirror to GitHub Pages. It needs the `UPDATE_SIGNING_KEY` repository secret and GitHub Pages configured for Actions. This workflow has not yet been checked end to end.
+The [release workflow](.github/workflows/release.yml) builds all fourteen faces, each for the 64×64 and the 64×32 panel, when a `v*` tag is pushed. It signs the update manifests, creates a GitHub release and deploys the browser flasher and an update-file mirror to GitHub Pages. It needs the `UPDATE_SIGNING_KEY` repository secret and GitHub Pages configured for Actions. This workflow has not yet been checked end to end.
 
 ## Display quality
 

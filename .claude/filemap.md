@@ -13,7 +13,7 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 15 clock fa
 - docs/photos/: real-panel Home Assistant photos (connecting, home, energy, now playing; 1000 px) shown in a row at the top of README
 - docs/previews/: README GIFs (quickstart.gif: flash/Wi-Fi/face-picker intro, built by firmware/tools/preview/quickstart.py) and welcome-preview.html (standalone welcome mockup)
 - hardware/enclosure/: parametric OpenSCAD P3/P2.5 casing prototype, optical grid samples, STL exports and fit limitations
-- web-flasher/index.html: ESP Web Tools installer; uses generated firmware/<mode>/manifest.json payloads
+- web-flasher/index.html: ESP Web Tools installer with a panel-size choice (64x64 / 64x32); uses generated firmware/<mode>[-r32]/manifest.json payloads
 
 ## firmware/
 - CMakeLists.txt, main/idf_component.yml: ESP-IDF project and Arduino dependency
@@ -100,9 +100,9 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 15 clock fa
 ### tools/
 - idf.sh, setup-idf.sh: per-mode IDF command wrapper and SDK setup
 - build-bridge.sh: builds/packages the migration bridge image
-- build-webflasher.sh: merges full-flash images and ESP Web Tools manifests into web-flasher/firmware/ (generated)
+- build-webflasher.sh: merges full-flash images (build/<mode> and build/<mode>-r32) and ESP Web Tools manifests into web-flasher/firmware/ (generated)
 - release-notes.py: release notes for a tag from the commit messages since the previous tag (stable: previous stable); CI puts them on the GitHub release (beta tags get a file-less pre-release); the settings update banner links to it
-- package-firmware.py: packages application images and signed OTA manifests into dist/ (generated)
+- package-firmware.py: packages application images and signed OTA manifests into dist/ (generated); 64x32 images are published as <mode>-r32 with a signed "rows":32 that FirmwareUpdate.cpp checks
 - check-nvs-keys.py: fails when a key stored in the "ultimatrix" NVS namespace is missing from kKnownKeys (main.cpp) or the Home cleanup list; runs in CI
 - check-static-ram.py: post-build check that fails a face above the 62 KB static RAM budget (hooked in firmware/CMakeLists.txt)
 - hue-test.sh: steps the clock through panel brightness levels with the POST /api/hue-test swatch grid (8 hues x 8 values); WG/WB env set the low-light channel weights
