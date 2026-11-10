@@ -1179,75 +1179,131 @@ void drawStrip(MatrixPanel_I2S_DMA &d, ClockTime *time) {
   box(d, 0, 19, 64, 2, wallColour);   // the lane: a wall above and below, the sprites 5 px tall between
   box(d, 0, 28, 64, 2, wallColour);
   const int laneY = 22;
-  // Four scenes take turns (a different one each cycle): direction, pill position, number of ghosts and a cherry change.
-  // Everything is laid out facing right and mirrored when drawn.
-  const unsigned long phaseA = 8500, phaseB = 4600, cycle = phaseA + phaseB + 500;
-  const int scene = (int)((now / cycle) % 4);
-  const bool mirror = scene & 1, cherry = scene >= 2;
-  const int ghosts = scene == 2 ? 2 : scene == 3 ? 3 : 4;
-  const float pellet = scene == 3 ? 44.0f : 57.0f, speedB = 14.0f, speedA = (pellet + 6.0f) / (phaseA / 1000.0f);
-  const unsigned long t0 = now % cycle;
-  const bool chase = t0 >= phaseA;   // false: Pac-Man runs right with the ghosts behind; true: he has the pill and runs left
-  const float seconds = (chase ? t0 - phaseA : t0) / 1000.0f;
-  const float pacX = chase ? pellet - speedB * seconds : -6.0f + speedA * seconds;
+  // Scenes take turns, each picked at random and not the same twice: a chase on the pill (4, 3, 2 or 1 ghosts, a cherry), an ambush
+  // (he turns and runs from three ghosts), a ghost catching him, and a run for three fruits. Laid out facing right, mirrored when drawn.
+  enum Kind { PILL, AMBUSH, CAUGHT, FRUIT };
+  struct Scene { Kind kind; int ghosts, pellet; bool cherry; unsigned long ms; };
+  static const Scene SCENES[7] = {{PILL, 4, 57, false, 13600}, {PILL, 2, 57, true, 13600}, {PILL, 3, 44, true, 13600}, {AMBUSH, 3, 0, false, 11000},
+                                  {CAUGHT, 4, 0, false, 10800}, {FRUIT, 0, 0, false, 9200}, {PILL, 1, 50, false, 13600}};
+  static int sceneNo = -1, tint = 0;
+  static bool mirror = false;
+  static unsigned long sceneStart = 0;
+  if (sceneNo < 0 || now - sceneStart >= SCENES[sceneNo].ms) {
+    int next; do next = (int)random(7); while (next == sceneNo);
+    sceneNo = next; sceneStart = now; mirror = random(2); tint = (int)random(4);
+  }
+  const Scene &sc = SCENES[sceneNo];
+  const float seconds = (now - sceneStart) / 1000.0f;
   const bool mouth = (now / 120) % 2;
   auto dot = [&](int x, int y, int w, uint16_t colour) { box(d, mirror ? 63 - (x + w - 1) : x, y, w, w, colour); };
   auto sprite = [&](int x0, int r, int c, uint16_t colour) {
     const int x = x0 + c;
     if (x >= 0 && x < 64) d.drawPixel(mirror ? 63 - x : x, laneY + r, colour);
   };
-  // the score that pops up where something was eaten
-  auto popup = [&](const char *text, float at, float eatenAt, uint16_t colour) {
-    const float age = seconds - eatenAt;
-    if (age < 0 || age > 0.7f) return;
-    const int w = facekit::miniWidth(text), x = max(0, min(64 - w, (int)at + 6));   // behind Pac-Man, who runs left
-    facekit::miniText(d, text, mirror ? 64 - w - x : x, laneY, colour);
+  auto text = [&](const char *t, int x) {   // a score; x is the left edge in the scene's own direction
+    const int w = facekit::miniWidth(t);
+    x = max(0, min(64 - w, x));
+    facekit::miniText(d, t, mirror ? 64 - w - x : x, laneY, 0x07FF);
   };
-  // the dots he has not reached yet, the cherry and the pill
-  if (!chase) {
-    for (int i = 0; i < (int)(pellet / 6); i++) {
-      const int dx = 3 + i * 6;
-      if (dx > pacX + 4 && !(cherry && abs(dx - 33) < 4)) dot(dx, laneY + 2, 1, dotColour);
-    }
-    if (cherry && pacX < 31) {
-      static const char CHERRY[25] = {0,0,1,0,0, 0,1,0,1,0, 2,2,0,2,2, 2,2,0,2,2, 0,0,0,0,0};
-      for (int q = 0; q < 20; q++) if (CHERRY[q]) sprite(31, q / 5, q % 5, CHERRY[q] == 1 ? 0x07E0 : 0xF800);
-    }
-    if (pacX < pellet - 2 && (now / 250) % 2) dot((int)pellet, laneY + 1, 3, dotColour);
-    if (cherry && pacX >= 31 && pacX < 38) {   // 100 just ahead of him, where the cherry was
-      const char *text = "100"; const int w = facekit::miniWidth(text), x = (int)pacX + 6;
-      facekit::miniText(d, text, mirror ? 64 - w - x : x, laneY, 0x07FF);
-    }
-  }
-  // the ghosts
-  for (int k = 0; k < ghosts; k++) {
-    const float start = pellet - 9 - 7 * k;
-    float gx;
-    bool afraid = false, eyes = false;
-    if (!chase) gx = pacX - 9 - 7 * k;
-    else {
-      const float eatAt = (9 + 7 * k) / (speedB - speedA);   // seconds into the chase when he reaches this ghost
-      afraid = true;
-      if (seconds < eatAt) gx = start - speedA * seconds;
-      else { eyes = true; gx = start - speedA * eatAt - 25.0f * (seconds - eatAt); }
-      static const char *const SCORES[4] = {"200", "400", "800", "1600"};
-      popup(SCORES[k], start - speedA * eatAt, eatAt, 0x07FF);
-    }
-    const int x0 = (int)gx;
-    if (x0 < -5 || x0 > 63) continue;
-    const int own = (k + scene) % 4;
+  auto ghost = [&](int x0, int own, bool afraid, bool eyes) {
+    if (x0 < -5 || x0 > 63) return;
     for (int q = 0; q < 25; q++) {
-      const int c = q % 5, r = q / 5;
       if (!GHOST_SHAPE[q] || (eyes && GHOST_SHAPE[q] == 1)) continue;
-      uint16_t colour = GHOST_SHAPE[q] == 2 ? 0xFFFF : afraid ? 0x001F : ghostColours[own];
-      if (GHOST_SHAPE[q] == 2 && afraid && !eyes) colour = 0xFFFF;
-      sprite(x0, r, c, colour);
+      sprite(x0, q / 5, q % 5, GHOST_SHAPE[q] == 2 ? 0xFFFF : afraid ? 0x001F : ghostColours[(own + tint) % 4]);
     }
+  };
+  auto pac = [&](float x, bool left) {
+    const int x0 = (int)x;
+    for (int r = 0; r < 5; r++)
+      for (int c = 0; c < 5; c++)
+        if (PAC_SHAPE[mouth ? 1 : 0][r * 5 + (left ? 4 - c : c)]) sprite(x0, r, c, kYellow);
+  };
+  static const char CHERRY[20] = {0,0,1,0,0, 0,1,0,1,0, 2,2,0,2,2, 2,2,0,2,2};
+  static const char ORANGE[20] = {0,0,1,0,0, 0,2,2,2,0, 2,2,2,2,2, 2,2,2,2,2};
+  static const char MELON[20] = {0,0,1,0,0, 3,3,3,3,3, 3,2,3,2,3, 0,3,3,3,0};
+  auto fruit = [&](const char *shape, int x0, uint16_t body) {
+    for (int q = 0; q < 20; q++) if (shape[q]) sprite(x0, q / 5, q % 5, shape[q] == 1 ? 0x07E0 : shape[q] == 3 ? 0x07E0 : body);
+  };
+
+  if (sc.kind == PILL) {
+    const float pellet = (float)sc.pellet, speedB = 14.0f, speedA = (pellet + 6.0f) / 8.5f;
+    const bool chase = seconds >= 8.5f;   // false: Pac-Man runs right with the ghosts behind; true: he has the pill and runs left
+    const float t = chase ? seconds - 8.5f : seconds;
+    const float pacX = chase ? pellet - speedB * t : -6.0f + speedA * t;
+    if (!chase) {
+      for (int i = 0; i < (int)(pellet / 6); i++) {
+        const int dx = 3 + i * 6;
+        if (dx > pacX + 4 && !(sc.cherry && abs(dx - 33) < 4)) dot(dx, laneY + 2, 1, dotColour);
+      }
+      if (sc.cherry && pacX < 31) fruit(CHERRY, 31, 0xF800);
+      if (pacX < pellet - 2 && (now / 250) % 2) dot(sc.pellet, laneY + 1, 3, dotColour);
+      if (sc.cherry && pacX >= 31 && pacX < 38) text("100", (int)pacX + 6);   // just ahead of him, where the cherry was
+    }
+    for (int k = 0; k < sc.ghosts; k++) {
+      const float start = pellet - 9 - 7 * k;
+      if (!chase) { ghost((int)(pacX - 9 - 7 * k), k, false, false); continue; }
+      const float eatAt = (9 + 7 * k) / (speedB - speedA);   // when he reaches this ghost
+      if (t < eatAt) ghost((int)(start - speedA * t), k, true, false);
+      else ghost((int)(start - speedA * eatAt - 25.0f * (t - eatAt)), k, true, true);
+      static const char *const SCORES[4] = {"200", "400", "800", "1600"};
+      if (t >= eatAt && t < eatAt + 0.7f) text(SCORES[k], (int)(start - speedA * eatAt) + 6);   // behind him
+    }
+    pac(pacX, chase);
+  } else if (sc.kind == AMBUSH) {
+    // he sees three ghosts coming, turns round and outruns them
+    const float turnT = 3.54f, turnX = -6.0f + 7.4f * turnT;
+    const bool back = seconds >= turnT;
+    const float pacX = back ? turnX - 14.0f * (seconds - turnT) : -6.0f + 7.4f * seconds;
+    for (int i = 0; i < 10; i++) {
+      const int dx = 3 + i * 6;
+      if (dx > (back ? turnX + 4 : pacX + 4)) dot(dx, laneY + 2, 1, dotColour);
+    }
+    for (int k = 0; k < sc.ghosts; k++) ghost((int)(64 + 7 * k - 9.0f * seconds), k, false, false);
+    pac(pacX, back);
+  } else if (sc.kind == CAUGHT) {
+    // the ghosts run faster than he does; the first one gets him and they watch
+    const float caughtT = 3.0f, caughtX = -6.0f + 7.4f * caughtT;
+    const bool dead = seconds >= caughtT;
+    const float pacX = dead ? caughtX : -6.0f + 7.4f * seconds;
+    for (int i = 0; i < 10; i++) {
+      const int dx = 3 + i * 6;
+      if (dx > pacX + 4) dot(dx, laneY + 2, 1, dotColour);
+    }
+    if (!dead) pac(pacX, false);
+    else {
+      const float f = (seconds - caughtT) / 1.2f;   // he squashes flat, then bursts
+      const int x0 = (int)pacX;
+      if (f < 0.75f) {
+        const int half = 2 - (int)(f / 0.25f);
+        for (int r = 2 - half; r <= 2 + half; r++)
+          for (int c = 0; c < 5; c++) if (PAC_SHAPE[0][r * 5 + c]) sprite(x0, r, c, kYellow);
+      } else if (f < 1.0f) {
+        const int dist = 1 + (int)((f - 0.75f) * 16);
+        sprite(x0 + 2 - dist, 2, 0, kYellow); sprite(x0 + 2 + dist, 2, 0, kYellow);
+        sprite(x0 + 2, 2 - min(2, dist), 0, kYellow); sprite(x0 + 2, 2 + min(2, dist), 0, kYellow);
+      }
+    }
+    const float run = seconds < caughtT ? seconds : seconds < caughtT + 1.2f ? caughtT : seconds - 1.2f;   // they stand and watch, then run on
+    for (int k = 0; k < sc.ghosts; k++) ghost((int)(-25 - 7 * k + 12.0f * run), k, false, false);
+  } else {
+    // a run for three fruits, one after another, with their scores
+    const float pacX = -6.0f + 9.5f * seconds;
+    static const char *const SHAPES[3] = {CHERRY, ORANGE, MELON};
+    static const uint16_t BODY[3] = {0xF800, 0xFD20, 0x07E0};
+    static const char *const SCORES[3] = {"100", "300", "500"};
+    static const int FX[3] = {16, 33, 50};
+    for (int i = 0; i < 10; i++) {
+      const int dx = 3 + i * 6;
+      bool onFruit = false;
+      for (int f = 0; f < 3; f++) onFruit |= abs(dx - (FX[f] + 2)) < 4;
+      if (dx > pacX + 4 && !onFruit) dot(dx, laneY + 2, 1, dotColour);
+    }
+    for (int f = 0; f < 3; f++) {
+      if (pacX < FX[f]) fruit(SHAPES[f], FX[f], BODY[f]);
+      else if (pacX < FX[f] + 8) text(SCORES[f], (int)pacX + 6);
+    }
+    pac(pacX, false);
   }
-  const int px0 = (int)pacX;
-  for (int r = 0; r < 5; r++)
-    for (int c = 0; c < 5; c++)
-      if (PAC_SHAPE[mouth ? 1 : 0][r * 5 + (chase ? 4 - c : c)]) sprite(px0, r, c, kYellow);
   d.flipDMABuffer();
 }
 #endif
