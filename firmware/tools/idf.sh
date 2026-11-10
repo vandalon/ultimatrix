@@ -3,7 +3,7 @@ set -euo pipefail
 firmware_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 project_root=$(cd "$firmware_root/.." && pwd)
 mode=${1:-football}
-case "$mode" in football|f1|motogp|tetris|word|mario|luigi|pacman|invaders|pong|nba|mlb|nfl|home|bridge|scanner) ;; *) echo "Usage: $0 {football|f1|motogp|tetris|word|mario|luigi|pacman|invaders|pong|nba|mlb|nfl|home|bridge|scanner} [idf.py actions/options]" >&2; exit 2 ;; esac
+case "$mode" in football|f1|motogp|tetris|word|mario|luigi|pacman|invaders|pong|binary|nba|mlb|nfl|home|bridge|scanner) ;; *) echo "Usage: $0 {football|f1|motogp|tetris|word|mario|luigi|pacman|invaders|pong|binary|nba|mlb|nfl|home|bridge|scanner} [idf.py actions/options]" >&2; exit 2 ;; esac
 if [ $# -gt 0 ]; then shift; fi
 # UM_PANEL_ROWS=32 builds for a 64x32 panel into build/<mode>-r32 (default 64 rows, build/<mode>)
 panel_rows=${UM_PANEL_ROWS:-64}

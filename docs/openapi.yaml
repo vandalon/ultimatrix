@@ -1166,6 +1166,7 @@ components:
         nightBrightness: { type: integer, description: 'Panel brightness while night mode is on, 1 to 255 (default 3)' }
         nightSun: { type: boolean, description: Night from sunset to sunrise }
         nightClock: { type: boolean, default: false, description: Show the red night clock in night mode }
+        nightBinary: { type: boolean, default: false, description: 'Default true on the Binary face. The night clock shows hours and minutes as binary dots (no seconds) instead of block digits. On POST the checkbox is left out when off, sent together with ldrPin' }
         timezone: { type: string, description: 'Timezone name, for example `Europe/Amsterdam`. Ignored while `autoTimezone` is on' }
         autoTimezone: { type: boolean, description: 'Detect the timezone from the network location each time the clock starts' }
         matchSecs: { type: integer, minimum: 3, maximum: 60, description: 'Seconds each page (a game, a list or a table) stays on the sports faces before the next one: 3 to 60' }
@@ -1175,6 +1176,7 @@ components:
         swapBlueGreen: { type: boolean, description: 'Swap the blue and green channels. Turn on if the panel shows the wrong colours. Needs a restart' }
         telnet: { type: boolean, description: 'Remote console over Telnet on the local network. No password: use only on a trusted network' }
         hiddenWifi: { type: boolean, default: false, description: 'The saved Wi-Fi network is hidden (read-only here: set on the Wi-Fi setup page when the clock is connected), so the clock retries the connection at boot instead of scanning for it first' }
+        usagePing: { type: boolean, default: true, description: 'Once a day send the face and firmware version (nothing else) to the project so active clocks can be counted. No address or ID is stored' }
         autoUpdate: { type: boolean, default: true, description: 'Check for a newer firmware once a day and install it automatically. The clock restarts when it installs' }
         birthdays: { type: string, description: 'Birthdays as one text, `MMDD:NAME:YYYY` entries separated by commas (up to 10). The year is optional (`0511:ELIOT:`), a space in a name is written as `_`. On the day the clock shows a birthday party instead of the face' }
         sportsOrder: { type: string, description: 'Sports that may take over the panel automatically, best first, as a comma list such as `f1,motogp,football`. Empty = automatic switching off' }
@@ -1225,6 +1227,18 @@ components:
         arcHours: { type: integer, description: 'Colour of the clock hours on Space Invaders and Pong: 0 the face''s own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white' }
         arcMinutes: { type: integer, description: 'Colour of the clock minutes on Space Invaders and Pong: 0 the face''s own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white' }
         arcScore: { type: integer, description: 'Colour of the score on Space Invaders and Pong: 0 the face''s own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white' }
+        binHours: { type: integer, minimum: 0, maximum: 10, description: 'Binary face, colour of the hours: 0 the face''s own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white' }
+        binMinutes: { type: integer, minimum: 0, maximum: 10, description: 'Binary face, colour of the minutes: 0 the face''s own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white' }
+        binSeconds: { type: integer, minimum: 0, maximum: 10, description: 'Binary face, colour of the seconds: 0 the face''s own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white' }
+        binDay: { type: integer, minimum: 0, maximum: 10, description: 'Binary face, colour of the day dots: 0 the face''s own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white' }
+        binMonth: { type: integer, minimum: 0, maximum: 10, description: 'Binary face, colour of the month dots: 0 the face''s own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white' }
+        binShapeHours: { type: integer, minimum: 0, maximum: 5, description: 'Binary face, shape of the hours bits (also binShapeMinutes, binShapeSeconds): 0 dots (default), 1 rounded tiles, 2 squares (solid when lit, hollow outline when unlit), 3 discs (solid when lit, ring when unlit), 4 diamonds, 5 crosses' }
+        binShapeMinutes: { type: integer, minimum: 0, maximum: 5, description: 'Binary face, shape of the minutes bits (same values as binShapeHours)' }
+        binShapeSeconds: { type: integer, minimum: 0, maximum: 5, description: 'Binary face, shape of the seconds bits (same values as binShapeHours)' }
+        binRows: { type: integer, minimum: 0, maximum: 1, description: 'Binary face, layout: 0 columns, one per digit with rows 8-4-2-1 (default), 1 rows, hours 5 bits, minutes 6, seconds 6' }
+        binUnlit: { type: integer, minimum: 0, maximum: 5, description: 'Binary face, brightness of the unlit dots: 0 hidden, 1 very dim, 2 dim, 3 medium (default), 4 bright, 5 brightest' }
+        binShowSeconds: { type: boolean, description: 'Binary face, show the seconds columns (default true); off centres hours and minutes. On POST the checkbox is left out when off, sent together with binUnlit' }
+        binShowDate: { type: boolean, description: 'Binary face, show the day (5 bits) and month (4 bits) dot rows (default true)' }
         color: { type: integer, description: 'Pac-Man wall colour: 0 blue walls with a dark red night clock (default), 1 pastel purple, 2 pastel green, 3 pastel pink, 4 pastel blue, 5 peach, 6 lemon, 7 orange, 8 red, 9 cyan. The wall colour also sets the night-clock colour' }
         dotColor: { type: integer, description: 'Pac-Man dot colour: 0 the face''s own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white' }
         btPad: { type: boolean, description: 'Allow a Bluetooth game controller to steer Pac-Man. Off by default; uses about 90 KB of memory while on' }
@@ -1247,3 +1261,4 @@ components:
         minimumBrightness: { type: integer, minimum: 1, maximum: 255, description: 'Lowest brightness for the light sensor, 1 to 255' }
         f1Chequers: { type: string, description: 'Present: show the chequered background' }
         nightClock: { type: string, description: 'Present: the red night clock may replace the face' }
+        nightBinary: { type: string, description: 'Present: the night clock is drawn in binary' }

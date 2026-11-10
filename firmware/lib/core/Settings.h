@@ -42,6 +42,8 @@ struct Settings {
   uint8_t pongDate = 1, pongDay = 1, pongLevel = 0;     // Pong: how well the computer plays against you, 0 easiest to 8 hardest; own NVS key
   uint8_t pongSpeed = 2;     // Pong: game speed while the computer plays, 0 slowest to 4 fastest (50 75 100 125 150 %); own NVS key
   uint8_t tetrisStyle = 0, tetrisLevel = 5;   // Tetris: 0 falling-digit clock, 1 playable board; how well the computer plays, 0 easiest to 8 hardest; own NVS keys
+  // Binary face: colours (pacmancolors list, 0 = the face's own), unlit-dot brightness (0 hidden to 5 brightest, 3 medium), seconds and date row on/off; one NVS blob "binCfg" (the older "binOpt" is read once to carry settings over)
+  struct BinaryOptions { uint8_t hours = 0, minutes = 0, seconds = 0, day = 0, month = 0, unlit = 3, showSeconds = 1, showDate = 1, shape = 0, shapeMinutes = 0, shapeSeconds = 0, rows = 0; } binary;   // shape (hours), shapeMinutes, shapeSeconds: 0 dots, 1 rounded tiles, 2 filled/hollow squares, 3 discs/rings, 4 diamonds, 5 crosses; rows: 0 columns, 1 Tokyoflash-style rows
   uint8_t pongBackdrop = 3;  // Pong: brightness of the clock behind the court, 0 off to 5 brightest; own NVS key, outside the record
   bool nbaExtra = false;  // NBA: the extra pages in the round (today's games, quarter scores, favourites, tables); off: only the next-up page / big clock, and the live games; own NVS key "nbaExtra"
   bool nbaLiveOnly = true;  // NBA: while a game is live only the live games (and their quarters) are shown; own NVS key "nbaLive"
@@ -66,7 +68,14 @@ struct Settings {
   bool f1Flags = false;
   bool f1Chequers = true;  // F1/MotoGP: the chequered flag squares behind the lists; own NVS key f1Chequers, outside the record
   bool hiddenWifi = false;  // the saved Wi-Fi network is hidden: a scan cannot find it, so it is tried a few times instead
+  bool usagePing = true;   // once a day tell the project the face and version, nothing else (counts active clocks)
   bool autoUpdate = true;  // check once a day and install a newer signed image by itself
+#ifdef UM_BINARY
+  static constexpr bool kNightBinaryDefault = true;   // the Binary face shows its night clock in binary unless switched off
+#else
+  static constexpr bool kNightBinaryDefault = false;
+#endif
+  bool nightBinary = kNightBinaryDefault;  // the night clock shows the time in binary (red dots, no seconds) instead of block digits; own NVS key "nightBin"
   bool nightClock = false;  // off: the dim red night clock never replaces the face (not by schedule, not in a dark room); own NVS key
   bool dither = false;  // smoother dark colours at low brightness (HUB75 ordered dithering); own NVS key
   bool telnet = false;  // LAN console on port 23, unauthenticated: off unless switched on

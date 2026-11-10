@@ -15,7 +15,7 @@ The HUB75 panel driver is a memory-optimised fork of [ESP32-HUB75-MatrixPanel-DM
 
 Start with the [hardware setup guide](docs/HARDWARE.md), then [install from your browser](https://vandalon.github.io/ultimatrix/) (Chrome or Edge, USB cable that carries data). Details: [Install](#install).
 
-There are fourteen clock faces, three of them [games](#playable-games), six of them [sports faces](#sports-switching). Each has its own firmware image, so the clock runs one face at a time. You can switch faces from the local settings page by installing another signed image over Wi-Fi.
+There are fifteen clock faces, three of them [games](#playable-games), six of them [sports faces](#sports-switching). Each has its own firmware image, so the clock runs one face at a time. You can switch faces from the local settings page by installing another signed image over Wi-Fi.
 
 ## Clock faces
 
@@ -30,6 +30,7 @@ There are fourteen clock faces, three of them [games](#playable-games), six of t
 - **NFL** (`nfl`): This week's games from ESPN, one at a time on a stands background: both teams with record and score, the quarter and game clock, a strip of field with the ball, the down and distance and the timeouts left. A touchdown, field goal or safety plays a short text flash. Between games: the coming days next to the AFC and NFC seeds, the conference tables and a big clock with the next game and a football flying about. Choose favourite teams in settings and they come first; there is a demo that plays every screen on the clock.
 - **Tetris** (`tetris`): Falling pieces that form the time and date. Set the style to Game and the computer plays a real game of Tetris on the left (10 columns, next piece, score, level, lines flash when they clear) with the hours and minutes side by side, the date (like 25 OCT) and the score in the column beside it; the difficulty goes from 1 to 9. Take over from the settings page (swipe to move, tap to turn, flick down to drop; arrow keys and a browser game controller work too); the computer plays again after 20 seconds without a move.
 - **Words** (`word`): The time in 16 languages, with a weekday, date and minute bar. Choose letter shuffle, letter lift, pixel dissolve, soft wipe, all four in rotation, or no transition.
+- **Binary** (`binary`): Hours, minutes and seconds as six columns of dots, each digit in binary (rows 8, 4, 2, 1; blue hours, green minutes, orange seconds), with the day (5 bits, violet) top left and the month (4 bits, teal) top right; each date group counts 1, 2, 4, 8, 16 from the left. A bit that changes lights up or dims slowly (about half a second). The 32×64 panel gets a tighter layout (4 px dots) automatically. Settings: a colour each for hours, minutes, seconds, day and month; a layout (columns, one per digit, or Tokyoflash-style rows with hours on 5 bits and minutes and seconds on 6); the shape of a bit for hours, minutes and seconds separately (dots, rounded tiles, squares, discs, diamonds or crosses; squares and discs are hollow when unlit); the brightness of the unlit dots; and switches for the seconds and the date row.
 - **Mario** (`mario`): Mario in scrolling worlds, with clock blocks showing the time.
 - **Luigi** (`luigi`): A Luigi version of the scrolling-world clock.
 
@@ -188,7 +189,7 @@ The page and its assets are stored in firmware flash. A new setting only appears
 
 Brightness can be fixed or follow a light sensor. With automatic brightness enabled, the panel dims to the minimum brightness, and the night clock comes on, when the sensor reads dark and also during the night hours or from sunset to sunrise, if you set those (switch the night clock off to keep the face up while it dims); use the live sensor reading to set the dark and bright limits. Readings are averaged, and small changes are ignored to reduce flicker.
 
-Most faces can switch to a dim numeric clock during chosen hours, from sunset to sunrise, or when the sensor detects a dark room. These work together, also with automatic brightness on. It is dark red by default. Pac-Man uses the border colour for its night clock.
+Most faces can switch to a dim numeric clock during chosen hours, from sunset to sunrise, or when the sensor detects a dark room. These work together, also with automatic brightness on. It is dark red by default. Pac-Man uses the border colour for its night clock. The **Binary night clock** switch shows it as binary dots instead (hours and minutes, no seconds; filled discs for 1, empty rings for 0), on every face; it is on by default on the Binary face.
 
 Mario and Luigi scenes follow sunrise and sunset rather than the night schedule. A dark room can switch them to the dim numeric clock.
 
@@ -306,6 +307,8 @@ Everything the settings page does goes through the clock's HTTP API: settings, d
 ## Updates and switching faces
 
 The clock checks for updates at startup when its cached check is missing or more than 24 hours old, then about once a day while running. With Automatic updates on (the default, under Advanced), a newer version is installed by itself and the clock restarts; with it off, checking installs nothing. Available updates appear on the boot screen and settings page; with Automatic updates off, installation starts when you choose it.
+
+**Count this clock** (Advanced, on by default): once a day the clock sends the project only its face and firmware version, so active clocks can be counted. No address or ID is stored; turn it off to send nothing.
 
 **Advanced → Storage** shows how much of the clock's flash disk is free, how much the saved drawings use, and the cached data the faces keep (Football's files and the F1/MotoGP cache). **Clear cached data** removes it to free space; the faces rebuild what they need, and saved drawings are never removed.
 

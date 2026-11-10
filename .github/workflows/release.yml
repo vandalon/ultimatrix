@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [football, f1, motogp, tetris, word, mario, luigi, pacman, invaders, pong, nba, mlb, nfl, home]
+        mode: [football, f1, motogp, tetris, word, mario, luigi, pacman, invaders, pong, binary, nba, mlb, nfl, home]
         rows: [64, 32]  # panel height: 64 is the 64x64 panel (build/<mode>), 32 the 64x32 panel (build/<mode>-r32)
     env:
       SLUG: ${{ matrix.rows == 32 && format('{0}-r32', matrix.mode) || matrix.mode }}

@@ -64,7 +64,9 @@ void Settings::load() {
   hiddenWifi = p.getBool("wifiHidden", false);
   f1Chequers = p.getBool("f1Chequers", true);
   autoUpdate = p.getBool("autoUpdate", true);
+  usagePing = p.getBool("usagePing", true);
   nightClock = p.getBool("nightClock", false);
+  nightBinary = p.getBool("nightBin", kNightBinaryDefault);
   dither = p.getBool("dither", false);
   birthdays = p.getString("birthdays", "");
   if (birthdays.length() > 260) birthdays = "";
@@ -108,6 +110,24 @@ void Settings::load() {
   if (nflMinutes < 1 || nflMinutes > 10) nflMinutes = 3;
   nflTeams = p.getString("nflTeams", "");
   if (nflTeams.length() > 60) nflTeams = "";
+  binary = BinaryOptions();
+  const size_t binLength = p.getBytesLength("binCfg"), oldLength = p.getBytesLength("binOpt");
+  if (binLength == sizeof(binary) || binLength == 9) {   // 9 bytes: before the shape per group and the rows layout; its one shape applies to all three
+    BinaryOptions loaded;
+    p.getBytes("binCfg", &loaded, binLength);
+    if (binLength == 9) { loaded.shapeMinutes = loaded.shapeSeconds = loaded.shape; loaded.rows = 0; }
+    if (loaded.hours <= 10 && loaded.minutes <= 10 && loaded.seconds <= 10 && loaded.day <= 10 && loaded.month <= 10 && loaded.unlit <= 5 && loaded.shape <= 5 && loaded.shapeMinutes <= 5 && loaded.shapeSeconds <= 5 && loaded.rows <= 1) {
+      loaded.showSeconds = loaded.showSeconds != 0; loaded.showDate = loaded.showDate != 0;
+      binary = loaded;
+    }
+  } else if (oldLength == 9 || oldLength == 10) {   // earlier test builds kept a background and its strength in "binOpt": carry over the rest
+    uint8_t old[10] = {0};
+    p.getBytes("binOpt", old, oldLength);
+    if (old[0] <= 10 && old[1] <= 10 && old[2] <= 10 && old[3] <= 10 && old[4] <= 10 && old[6] <= 5) {
+      binary.hours = old[0]; binary.minutes = old[1]; binary.seconds = old[2]; binary.day = old[3]; binary.month = old[4];
+      binary.unlit = old[6]; binary.showSeconds = old[7] != 0; binary.showDate = old[8] != 0;
+    }
+  }
   pongBackdrop = p.getUChar("pongBg", 3);
   if (pongBackdrop > 5) pongBackdrop = 3;
   arcHours = p.getUChar("arcHrs", 0); arcMinutes = p.getUChar("arcMin", 0); arcScore = p.getUChar("arcPts", 0);
@@ -214,9 +234,11 @@ bool Settings::save() {
   if (saved) p.putBool("anyHost", anyHost);
   if (saved) p.putUChar("accessScope", accessScope);
   if (saved) p.putBool("dither", dither);
+  if (saved) p.putBool("nightBin", nightBinary);
   if (saved) p.putBool("nightClock", nightClock);  // own key too: the record stays as it is
   if (saved) p.putBool("f1Chequers", f1Chequers);
   if (saved) p.putBool("wifiHidden", hiddenWifi);  // own key: the boot reads it before the settings record
+  if (saved) p.putBool("usagePing", usagePing);
   if (saved) p.putBool("autoUpdate", autoUpdate);  // own key, so records saved before this setting keep it on
   if (saved) p.putString("birthdays", birthdays);  // own key as well: the record stays as it is
   if (saved) {
@@ -247,6 +269,7 @@ bool Settings::save() {
   if (saved) p.putUChar("nflIdle", nflIdle);
   if (saved) p.putUChar("nflLive", nflLiveOnly ? 1 : 0);
   if (saved) p.putUChar("nflExtra", nflExtra ? 1 : 0);
+  if (saved) p.putBytes("binCfg", &binary, sizeof(binary));
   if (saved) p.putUChar("pongBg", pongBackdrop);  // and this one: the record's size must not change
   p.end();
   if (saved) { memcpy(faceOptions, options, sizeof(options)); counter()++; }

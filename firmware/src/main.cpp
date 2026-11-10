@@ -4,6 +4,8 @@
 #include "Gamepad.h"
 #endif
 #include <atomic>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <esp_timer.h>
@@ -602,6 +604,7 @@ UM_FACE(luigi);
 UM_FACE(pacman);
 UM_FACE(invaders);
 UM_FACE(pong);
+UM_FACE(binary);
 UM_FACE(nba);
 UM_FACE(mlb);
 UM_FACE(nfl);
@@ -679,10 +682,10 @@ static void settingsState() {
   json += ",\"minimumBrightness\":" + String(s.minimumBrightness) + ",\"ldrDark\":" + String(s.ldrDark) + ",\"ldrLight\":" + String(s.ldrLight);
   json += ",\"nightEnabled\":" + String(s.nightEnabled ? "true" : "false") + ",\"nightStart\":" + jsonText(minuteText(s.nightStart));
   json += ",\"nightEnd\":" + jsonText(minuteText(s.nightEnd)) + ",\"nightBrightness\":" + String(s.nightBrightness);
-  json += ",\"nightSun\":" + String(s.nightSun ? "true" : "false") + ",\"nightClock\":" + String(s.nightClock ? "true" : "false");
+  json += ",\"nightSun\":" + String(s.nightSun ? "true" : "false") + ",\"nightClock\":" + String(s.nightClock ? "true" : "false") + ",\"nightBinary\":" + String(s.nightBinary ? "true" : "false");
   json += ",\"timezone\":" + jsonText(s.timezone) + ",\"autoTimezone\":" + String(s.manualTimezone ? "false" : "true") + ",\"matchSecs\":" + String(s.matchSecs);
   json += ",\"resultMins\":" + String(s.resultMins) + ",\"timeStyle\":" + String(s.timeStyle);
-  json += ",\"dither\":" + String(s.dither ? "true" : "false") + ",\"swapBlueGreen\":" + String(s.swapBlueGreen ? "true" : "false") + ",\"telnet\":" + String(s.telnet ? "true" : "false") + ",\"hiddenWifi\":" + String(s.hiddenWifi ? "true" : "false") + ",\"autoUpdate\":" + String(s.autoUpdate ? "true" : "false");
+  json += ",\"dither\":" + String(s.dither ? "true" : "false") + ",\"swapBlueGreen\":" + String(s.swapBlueGreen ? "true" : "false") + ",\"telnet\":" + String(s.telnet ? "true" : "false") + ",\"hiddenWifi\":" + String(s.hiddenWifi ? "true" : "false") + ",\"autoUpdate\":" + String(s.autoUpdate ? "true" : "false") + ",\"usagePing\":" + String(s.usagePing ? "true" : "false");
   json += ",\"birthdays\":" + jsonText(s.birthdays);
 #ifdef UM_SPORTS_SWITCH
   json += ",\"sportsOrder\":" + jsonText(s.sportsOrder) + ",\"sportsHome\":" + jsonText(s.sportsHome) + ",\"sportsLead\":" + String(s.sportsLead);
@@ -712,6 +715,10 @@ static void settingsState() {
 #endif
 #ifdef UM_TETRIS
   json += ",\"tetrisStyle\":" + String(s.tetrisStyle) + ",\"tetrisLevel\":" + String(s.tetrisLevel);
+#endif
+#ifdef UM_BINARY
+  json += ",\"binHours\":" + String(s.binary.hours) + ",\"binMinutes\":" + String(s.binary.minutes) + ",\"binSeconds\":" + String(s.binary.seconds) + ",\"binDay\":" + String(s.binary.day) + ",\"binMonth\":" + String(s.binary.month);
+  json += ",\"binShapeHours\":" + String(s.binary.shape) + ",\"binShapeMinutes\":" + String(s.binary.shapeMinutes) + ",\"binShapeSeconds\":" + String(s.binary.shapeSeconds) + ",\"binRows\":" + String(s.binary.rows) + ",\"binUnlit\":" + String(s.binary.unlit) + ",\"binShowSeconds\":" + String(s.binary.showSeconds ? "true" : "false") + ",\"binShowDate\":" + String(s.binary.showDate ? "true" : "false");
 #endif
 #ifdef UM_PONG
   json += ",\"pongBackdrop\":" + String(s.pongBackdrop);
@@ -968,6 +975,7 @@ static void saveSettings() {
     s.minimumBrightness = minimum; s.nightEnabled = server.hasArg("nightEnabled");
     s.nightSun = server.hasArg("nightSun");
     s.nightClock = server.hasArg("nightClock");
+    s.nightBinary = server.hasArg("nightBinary");
     if (s.nightSun && !s.hasLocation) { geoWanted = true; geoFails = 0; }  // sunrise and sunset need the network's location: looked up in the background
     if (s.nightEnabled && !s.nightSun && s.nightStart == s.nightEnd) { settingsResponse(400, "Choose different start and end times for night mode."); return; }
   }
@@ -1045,6 +1053,40 @@ static void saveSettings() {
     s.pongBackdrop = level;
   }
 #endif
+#ifdef UM_BINARY
+  {
+    const struct { const char *name; uint8_t *value; } binColours[] = {{"binHours", &s.binary.hours}, {"binMinutes", &s.binary.minutes}, {"binSeconds", &s.binary.seconds}, {"binDay", &s.binary.day}, {"binMonth", &s.binary.month}};
+    for (const auto &colour : binColours) {
+      if (!server.hasArg(colour.name)) continue;
+      long choice;
+      if (!number(colour.name, 0, pacmancolors::COLOR_COUNT - 1, choice)) { settingsResponse(400, "Choose a colour from the list."); return; }
+      *colour.value = choice;
+    }
+    const struct { const char *name; uint8_t *value; } binShapes[] = {{"binShapeHours", &s.binary.shape}, {"binShapeMinutes", &s.binary.shapeMinutes}, {"binShapeSeconds", &s.binary.shapeSeconds}};
+    for (const auto &shape : binShapes) {
+      if (!server.hasArg(shape.name)) continue;
+      long choice;
+      if (!number(shape.name, 0, 5, choice)) { settingsResponse(400, "Choose a shape from the list."); return; }
+      *shape.value = choice;
+    }
+    if (server.hasArg("binRows")) {
+      long choice;
+      if (!number("binRows", 0, 1, choice)) { settingsResponse(400, "Choose a layout from the list."); return; }
+      s.binary.rows = choice;
+    }
+    const struct { const char *name; uint8_t *value; } binLevels[] = {{"binUnlit", &s.binary.unlit}};
+    for (const auto &level : binLevels) {
+      if (!server.hasArg(level.name)) continue;
+      long choice;
+      if (!number(level.name, 0, 5, choice)) { settingsResponse(400, "Choose a brightness from the list."); return; }
+      *level.value = choice;
+    }
+    if (server.hasArg("binUnlit")) {   // the page posts every field; a checkbox that is off is left out
+      s.binary.showSeconds = server.hasArg("binShowSeconds");
+      s.binary.showDate = server.hasArg("binShowDate");
+    }
+  }
+#endif
 #if defined(UM_PONG) || defined(UM_INVADERS)
   const struct { const char *name; uint8_t *value; } arcColours[] = {{"arcHours", &s.arcHours}, {"arcMinutes", &s.arcMinutes}, {"arcScore", &s.arcScore}};
   for (const auto &colour : arcColours) {
@@ -1074,6 +1116,7 @@ static void saveSettings() {
   s.dither = server.hasArg("dither");
   s.telnet = server.hasArg("telnet");
   s.autoUpdate = server.hasArg("autoUpdate");
+  s.usagePing = server.hasArg("usagePing");
 #ifdef UM_SPORTS_SWITCH
   if (server.hasArg("sportsOrder")) {  // the sports page sends all of its fields together
     s.sportsOrder = server.arg("sportsOrder");
@@ -1335,6 +1378,50 @@ static void autoUpdate(uint32_t now) {
   if (status.busy || status.ready) return;
   // A failure (too little memory included) is retried once by background() with a restart and no face loaded
   if (firmwareUpdate.request()) { tried = true; consoleLog("[Firmware] Automatic update started: %s\n", latest.version); }
+}
+
+// Anonymous daily "alive" ping (Settings > Advanced): face and firmware version, nothing else, one request a day. The worker only keeps a per-day
+// counter, so no address or ID is stored. The day of the last success is kept in NVS (pingDay) so reboots do not send extra pings.
+static std::atomic<bool> pingBusy{false};
+static std::atomic<uint32_t> pingDay{UINT32_MAX};  // UTC day of the last successful ping; UINT32_MAX = not read yet
+static uint32_t pingToday = 0;
+static void usagePingTask(void *) {
+  char body[96];
+  snprintf(body, sizeof(body), "{\"face\":\"%s\",\"v\":\"%s\"}", UM_MODE_ID, firmwareUpdate.version());
+  std::unique_lock<std::mutex> budget(networkBudget(), std::try_to_lock);
+  const size_t block = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+  if (!budget.owns_lock() || firmwareUpdating || block < 45000) consoleLog("[Ping] skipped (%s), retry in 30 min\n", !budget.owns_lock() ? "download busy" : firmwareUpdating ? "updating" : "low memory");
+  else {
+    WiFiClientSecure tls;
+    tls.setInsecure();  // a public counter, nothing to protect
+    HTTPClient http;
+    http.setTimeout(10000);
+    if (http.begin(tls, "https://ultimatrix-gifs.joris-05e.workers.dev/alive")) {
+      http.addHeader("Content-Type", "text/plain");
+      const int code = http.POST((uint8_t *)body, strlen(body));
+      http.end();
+      consoleLog("[Ping] %s %s -> %d%s\n", UM_MODE_ID, firmwareUpdate.version(), code, code == 204 ? " counted" : ", retry in 30 min");
+      if (code == 204) {
+        Preferences p;
+        if (p.begin("ultimatrix", false)) { p.putUInt("pingDay", pingToday); p.end(); }
+        pingDay = pingToday;
+      }
+    } else consoleLog("[Ping] could not connect, retry in 30 min\n");
+  }
+  pingBusy = false;
+  vTaskDelete(nullptr);
+}
+static void usagePing(uint32_t now) {
+  static uint32_t nextTry = 0;
+  if (pingBusy || !Settings::getInstance()->usagePing || !bootDone || portalActive || updateOnly || WiFi.status() != WL_CONNECTED || ultime::timeStatus() != timeSet) return;
+  if (now < 180000 || (int32_t)(now - nextTry) < 0) return;
+  nextTry = now + 30 * 60000;  // a failed try is repeated in half an hour
+  if (pingDay == UINT32_MAX) { Preferences p; pingDay = p.begin("ultimatrix", true) ? p.getUInt("pingDay", 0) : 0; p.end(); }
+  pingToday = (uint32_t)(time(nullptr) / 86400);
+  if (pingDay == pingToday) return;
+  pingBusy = true;
+  consoleLog("[Ping] sending (day %u)\n", (unsigned)pingToday);
+  if (xTaskCreate(usagePingTask, "ping", 8192, nullptr, 1, nullptr) != pdPASS) pingBusy = false;
 }
 
 #ifdef UM_SPORTS_SWITCH
@@ -2140,6 +2227,7 @@ static void background() {
   Mqtt::instance().setBusy(playing(now));
   Mqtt::instance().poll(now, bootDone && !portalActive && !welcomeMode && !updateOnly && WiFi.status() == WL_CONNECTED);
   if (!playing(now)) autoUpdate(now);
+  if (!playing(now)) usagePing(now);
 #ifdef UM_SPORTS_SWITCH
   if (!playing(now)) sportsSwitch(now);
 #ifdef UM_HOME
@@ -2208,8 +2296,8 @@ static void nvsEraseKeys(const char *name, const char *const *keys, size_t count
 // Every key any face stores in the "ultimatrix" namespace (all faces, as settings survive a face switch).
 // Anything else there is left over from older firmware. Add a key here when the code starts storing a new one.
 static const char *const kKnownKeys[] = {
-  "welcomeHidden", "welcomePending", "onboarded", "setupWifi", "setupRefresh", "adminPin",                                 // main.cpp
-  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "dither", "birthdays", "sports", "sportsLog", "pongBg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv",                        // Settings.cpp
+  "usagePing", "pingDay", "welcomeHidden", "welcomePending", "onboarded", "setupWifi", "setupRefresh", "adminPin",                                 // main.cpp
+  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "dither", "birthdays", "sports", "sportsLog", "pongBg", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv",                        // Settings.cpp
   "mqOn", "mqCam", "mqHost", "mqPort", "mqUser", "mqPass",                                                                 // Mqtt.cpp
   "wledS", "wledP", "wledT", "searchId", "searchTok",                                                                                    // WledState.cpp
   "haCfg", "haTile4", "haTile5", "haTile6", "haWasher", "haMedia", "haTok", "haEn", "haBarV", "haIcnV", "haWeather", "haOrder", "haPhono", "haNoInfo", "haCover", "haWeeks", "haExport", "haThin",  // HaConfig.cpp
@@ -2503,6 +2591,7 @@ var attempts=0,timer=setInterval(function(){if(++attempts>30){clearInterval(time
   server.on("/faces/pacman.png", HTTP_GET, []() { sendIcon(pacmanStart, pacmanEnd); });
   server.on("/faces/invaders.png", HTTP_GET, []() { sendIcon(invadersStart, invadersEnd); });
   server.on("/faces/pong.png", HTTP_GET, []() { sendIcon(pongStart, pongEnd); });
+  server.on("/faces/binary.png", HTTP_GET, []() { sendIcon(binaryStart, binaryEnd); });
   server.on("/faces/nba.png", HTTP_GET, []() { sendIcon(nbaStart, nbaEnd); });
   server.on("/faces/mlb.png", HTTP_GET, []() { sendIcon(mlbStart, mlbEnd); });
   server.on("/faces/nfl.png", HTTP_GET, []() { sendIcon(nflStart, nflEnd); });
