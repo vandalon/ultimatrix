@@ -48,9 +48,9 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 15 clock fa
 - FirmwareUpdate.cpp/.h, UpdateTrust.h: OTA update + trust/verification
 - TimeService, ClockTime, NightClock, SunTimes: time, timezone, night mode, sunrise/sunset; NightClock also draws a binary variant (Settings::nightBinary, NVS nightBin)
 - PanelTier.h: the panel colour quality (8 bit, 20 MHz, 100 Hz; a light one for the update-only boot); no levels or fall-back
-- CompactClock.h: 32-row big clock (thin seven-stroke digits) + date: the idle page of the sports faces on 32 rows (UM_PANEL_ROWS=32, set by ULTIMATRIX_PANEL_ROWS in CMake / UM_PANEL_ROWS=32 for tools/idf.sh, build/<mode>-r32); every face has a 32-row layout of its own (kShort / layout::height branches; f1 uses its older shortPanel() pages, pacman a time-over-chase-strip); WLED effects fill layout::height rows (wled::kRows). PanelLayout.h holds width/height/imageTop
+- CompactClock.h: 32-row big clock (thin seven-stroke digits) + date: the idle page of the sports faces on 32 rows (UM_PANEL_ROWS=32, set by ULTIMATRIX_PANEL_ROWS in CMake / UM_PANEL_ROWS=32 for tools/idf.sh, build/<mode>-r32); every face has a 32-row layout of its own (kShort / layout::height branches; f1 uses its older shortPanel() pages, pacman a camera window on its maze beside the clock); WLED effects fill layout::height rows (wled::kRows). PanelLayout.h holds width/height/imageTop
 - CompactBoard.h: the 32-row pages of the NBA, MLB, NFL (and Football) faces: TramDot title row (y 1), two team rows, three mini-font list rows (1 px clear top and bottom), progress bar
-- CompactDigit.h: the 32-row big digits (seven strokes of one thickness, outer corners cut) and colon; used by CompactClock.h and the Pac-Man strip
+- CompactDigit.h: the 32-row big digits (seven strokes of one thickness, outer corners cut) and colon; used by CompactClock.h and the 32-row Pac-Man clock
 - DisplayControl, PanelLayout, BootScreen, ScreenTimer, FlipDigits, NumericFont, LapFonts: display/panel helpers, fonts
 - TelnetConsole.cpp/.h, Console.h: remote logging console
 - ScreenPng.h: bounded 192x192 indexed PNG encoder (kScale 3) from 64x64 display rows; square LED gaps, fixed DEFLATE runs/repeated cells/rows, no large framebuffer or zlib window
