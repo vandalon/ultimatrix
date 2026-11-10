@@ -1464,7 +1464,7 @@ void drawClockShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int roll) {
     for (int r = 0; r < g.rows && r < 10; r++) { entry(g, r, text, sizeof(text)); w += facekit::miniWidth(text) + 6; }
     return w;
   };
-  const uint32_t kScrollMs = 55;   // per pixel
+  const uint32_t kScrollMs = 2 * layout::frameMs;   // per pixel: a whole number of frames, so every step is the same
   if (shownGroup >= tables.groupCount || (shownGroup >= 0 && tables.groups[shownGroup].rows == 0)) shownGroup = -1;
   if (shownGroup < 0 || (now - passStart) / kScrollMs >= (uint32_t)(passWidth(tables.groups[shownGroup]) + W)) {   // the next competition with a table
     int next = -1;
