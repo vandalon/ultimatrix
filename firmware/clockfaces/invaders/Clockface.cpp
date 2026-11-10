@@ -27,7 +27,8 @@ const int INVADED_Y = kShort ? 27 : 55;
 const int DROP = kShort ? 1 : 2;                                   // an invader on this row has reached the cannon
 const int START_LIVES = 3, EXTRA_LIFE_EVERY = 1500;
 const unsigned long MANUAL_MS = 20000, DEATH_MS = 1400, CLEAR_MS = 1800, OVER_MS = 4000, READY_MS = 1200;
-const unsigned long PLAYER_MS = 28, BULLET_MS = 6, BOMB_MS = 30, UFO_MS = 40;
+const unsigned long PLAYER_MS = 28, BULLET_MS = 6, UFO_MS = 40;
+const unsigned long BOMB_MS = kShort ? 75 : 30;   // a bomb takes about as long to reach the cannon on 32 rows (10 px) as on 64 (26 px)
 const int MAX_BOMBS = 3, MAX_FX = 8;
 
 const char *const SQUID_A[INV_H] = {"..###..", ".#####.", "##.#.##", ".#####.", ".#.#.#."};
