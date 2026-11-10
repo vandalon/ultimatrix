@@ -25,7 +25,7 @@ const int SHIELDS = 4, SHIELD_W = 10, SHIELD_H = kShort ? 4 : 6, SHIELD_Y = kSho
 const int CANNON_Y = layout::height - 4, CANNON_W = 7, CANNON_H = 4, CANNON_MAX = 57;
 const int INVADED_Y = kShort ? 27 : 55;
 const int DROP = kShort ? 1 : 2;                                   // an invader on this row has reached the cannon
-const int START_LIVES = 3, EXTRA_LIFE_EVERY = 1500;
+const int START_LIVES = 3, EXTRA_LIFE_EVERY = kShort ? 750 : 1500;   // 32 rows: a wave has 10 invaders instead of 15 and is worth less
 const unsigned long MANUAL_MS = 20000, DEATH_MS = 1400, CLEAR_MS = 1800, OVER_MS = 4000, READY_MS = 1200;
 const unsigned long PLAYER_MS = 28, BULLET_MS = 6, UFO_MS = 40;
 const unsigned long BOMB_MS = kShort ? 75 : 30;   // a bomb takes about as long to reach the cannon on 32 rows (10 px) as on 64 (26 px)
@@ -252,6 +252,19 @@ void stepBullet() {
     }
 }
 
+// Whether a bomb touches the cannon: on 32 rows only where a lit bomb pixel meets a lit cannon pixel, so a bomb that passes the
+// sloped sides of the cannon misses as it looks; on 64 rows anywhere in the cannon's box, as before
+bool bombHits(const Bomb &b) {
+  if (!kShort) return b.y + 2 >= CANNON_Y && b.x + 2 >= px && b.x <= px + CANNON_W - 1;
+  const bool zig = ((b.y / 2) & 1) != b.kind;
+  const int xs[5] = {b.x + (zig ? 0 : 2), b.x + 1, b.x + 1, b.x + 1, b.x + (zig ? 2 : 0)}, ys[5] = {b.y, b.y, b.y + 1, b.y + 2, b.y + 2};
+  for (int k = 0; k < 5; k++) {
+    const int row = ys[k] - CANNON_Y, col = xs[k] - px;
+    if (row >= 0 && row < CANNON_H && col >= 0 && col < CANNON_W && CANNON[row][col] == '#') return true;
+  }
+  return false;
+}
+
 void stepBombs() {
   for (int i = 0; i < MAX_BOMBS; i++) {
     Bomb &b = bombs[i];
@@ -259,7 +272,7 @@ void stepBombs() {
     b.y++;
     if (b.y >= layout::height - 2) { b.on = false; continue; }
     if (shieldAt(b.x + 1, b.y + 2)) { erode(b.x + 1, b.y + 2); b.on = false; continue; }
-    if (b.y + 2 >= CANNON_Y && b.x + 2 >= px && b.x <= px + CANNON_W - 1) { b.on = false; addBurst(px, CANNON_Y, 600); loseLife(); return; }
+    if (bombHits(b)) { b.on = false; addBurst(px, CANNON_Y, 600); loseLife(); return; }
   }
 }
 
