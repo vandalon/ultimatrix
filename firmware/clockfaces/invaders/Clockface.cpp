@@ -252,10 +252,9 @@ void stepBullet() {
     }
 }
 
-// Whether a bomb touches the cannon: on 32 rows only where a lit bomb pixel meets a lit cannon pixel, so a bomb that passes the
-// sloped sides of the cannon misses as it looks; on 64 rows anywhere in the cannon's box, as before
+// Whether a bomb touches the cannon: only where a lit bomb pixel meets a lit cannon pixel, so a bomb that passes the sloped
+// sides of the cannon misses, as it looks
 bool bombHits(const Bomb &b) {
-  if (!kShort) return b.y + 2 >= CANNON_Y && b.x + 2 >= px && b.x <= px + CANNON_W - 1;
   const bool zig = ((b.y / 2) & 1) != b.kind;
   const int xs[5] = {b.x + (zig ? 0 : 2), b.x + 1, b.x + 1, b.x + 1, b.x + (zig ? 2 : 0)}, ys[5] = {b.y, b.y, b.y + 1, b.y + 2, b.y + 2};
   for (int k = 0; k < 5; k++) {
