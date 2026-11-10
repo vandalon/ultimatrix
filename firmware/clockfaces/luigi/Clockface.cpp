@@ -53,17 +53,18 @@ int pinnedWorld() {
   }
 }
 
-// A 32-row panel (kShort): small 11 px blocks at the top, the plumber under them (the 16 row shared one in green), three rows of ground
+// A 32-row panel (kShort): a pair of 10 px one-digit blocks each for the hours and the minutes at the top, the plumber under them (the 16 row
+// shared one in green), three rows of ground, the day of the month top left and the month number top right
 const bool kShort = layout::height < 64;
 const int kGround = kShort ? 29 : 58;             // first row of the ground
 const int kShift = kGround - 55;                  // scenery tied to the ground is drawn kShift rows higher: YS(y)
 constexpr int YS(int y) { return y + (layout::height < 64 ? 29 - 55 : 0); }
 const int kPlumberY = kGround - (kShort ? 16 : 22);  // Luigi is six rows taller than Mario
-const int kBlockX[2] = {kShort ? 14 : 9, kShort ? 28 : 31};            // hours and minutes, hit separately
-const int kBlockTop = kShort ? 0 : 11, kBlockSize = kShort ? 11 : 19;   // square; its bottom edge is where Luigi's head meets it
+const int kBlockX[2] = {kShort ? 11 : 9, kShort ? 33 : 31};            // hours and minutes, hit separately
+const int kBlockTop = kShort ? 0 : 11, kBlockSize = kShort ? 20 : 19;   // the width (32 rows: two 10 x 10 blocks; 64 rows: square); its bottom edge is where Luigi's head meets it
 const int kWalkX = 24;             // the camera follows here during the walk
 const int kHitMinutesX = kBlockX[1] + kBlockSize / 2 - 6, kHitHourX = kBlockX[0] + kBlockSize / 2 - 6;
-const int kHitJumpMs = 520, kHitHeight = kShort ? 2 : 6;
+const int kHitJumpMs = 520, kHitHeight = kShort ? 3 : 6;
 const float kApproachSpeed = 9.5f;
 const int kPreJumpWaitMs = 200, kSwipeHalfMs = 140;
 const float kExitSpeed = 28;
@@ -545,16 +546,21 @@ void drawDigit(MatrixPanel_I2S_DMA &d, int digit, int x, int y, uint16_t color) 
 // two black digits (one, centred, when the tens are hidden)
 void drawBlock(MatrixPanel_I2S_DMA &d, int x, int y, int tens, int units, bool cave) {
   const int n = kBlockSize;
-  if (kShort) {  // 11 x 11: two 4 x 7 digits, no rivets
+  if (kShort) {  // two 10 x 10 blocks side by side, one 6 x 7 digit each in the game's own number style (only the units when the tens are hidden)
+    static const uint8_t DIGITS[10][7] = {   // 6 bits a row, the left pixel in bit 5
+      {0x1E, 0x33, 0x33, 0x33, 0x33, 0x33, 0x1E}, {0x0C, 0x1C, 0x0C, 0x0C, 0x0C, 0x0C, 0x3F}, {0x1E, 0x33, 0x03, 0x0E, 0x1C, 0x30, 0x3F},
+      {0x3F, 0x06, 0x0C, 0x1E, 0x03, 0x33, 0x1E}, {0x06, 0x0E, 0x1E, 0x36, 0x3F, 0x06, 0x06}, {0x3E, 0x30, 0x3E, 0x03, 0x03, 0x33, 0x1E},
+      {0x0E, 0x18, 0x30, 0x3E, 0x33, 0x33, 0x1E}, {0x3F, 0x33, 0x06, 0x0C, 0x18, 0x18, 0x18}, {0x1E, 0x33, 0x33, 0x1E, 0x33, 0x33, 0x1E},
+      {0x1E, 0x33, 0x33, 0x1F, 0x03, 0x06, 0x1C}};
     const uint16_t body = cave ? rgb(210, 140, 30) : rgb(231, 156, 33), edge = rgb(156, 73, 0), black = rgb(0, 0, 0);
-    box(d, x, y, n, n, black);
-    box(d, x, y, n - 1, n - 1, edge);
-    box(d, x + 1, y + 1, n - 2, n - 2, body);
-    auto digit = [&](int value, int x0) {
-      for (int row = 0; row < 7; row++) for (int col = 0; col < 4; col++) if (numericfont::smallPixel(value, col, row)) put(d, x0 + col, y + 2 + row, black);
+    auto one = [&](int bx, int value) {
+      box(d, bx, y, 10, 10, black);
+      box(d, bx, y, 9, 9, edge);
+      box(d, bx + 1, y + 1, 8, 8, body);
+      for (int row = 0; row < 7; row++) for (int col = 0; col < 6; col++) if (DIGITS[value % 10][row] >> (5 - col) & 1) put(d, bx + 2 + col, y + 1 + row, black);
     };
-    if (tens >= 0) { digit(tens, x + 1); digit(units, x + 6); }
-    else digit(units, x + 3);
+    if (tens >= 0) one(x, tens);
+    one(x + 10, units);
     return;
   }
   const uint16_t body = cave ? rgb(210, 140, 30) : rgb(231, 156, 33), edge = rgb(156, 73, 0), black = rgb(0, 0, 0);
@@ -1165,6 +1171,13 @@ void Clockface::update() {
     snprintf(best, sizeof(best), "%05u", (unsigned)(plumberplay::best() % 100000));
     miniText(d, score, 1, 1, theme.text);
     miniText(d, best, W - 1 - miniWidth(best), 1, rgb(255, 200, 32));
+  } else if (kShort) {  // 32 rows: the day of the month top left and the month number top right, beside the blocks
+    char day[4], month[4];
+    snprintf(day, sizeof(day), "%d", _dateTime->getDay());
+    snprintf(month, sizeof(month), "%d", _dateTime->getMonth());
+    miniText(d, day, (kBlockX[0] - miniWidth(day)) / 2, 2, theme.text);
+    const int right = kBlockX[1] + kBlockSize;
+    miniText(d, month, right + (W - right - miniWidth(month) + 1) / 2, 2, theme.text);
   } else {  // The date, small, up in the sky like the score line of the game: weekday top left, day and month top right
     static const char *const DAYS[7] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
     static const char *const MONTHS[12] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
