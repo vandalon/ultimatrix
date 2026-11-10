@@ -1459,10 +1459,21 @@ void drawClockShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int roll) {
     else snprintf(out, size, "%d %s %d", r + 1, code, pts);
   };
   const int kGapW = 4;   // pixels between two places
+  // place, 2 px, club, 2 px, points: as wide as it is drawn
+  auto drawnWidth = [&](const football::Group &g, int r) {
+    char pos[4], code[5];
+    snprintf(pos, sizeof(pos), "%d", r + 1);
+    strlcpy(code, tables.teams[g.first + r].code, sizeof(code));
+    code[3] = 0;
+    int w = facekit::miniWidth(pos) + 2 + facekit::miniWidth(code);
+    const int16_t pts = tables.teams[g.first + r].points;
+    if (pts != INT16_MIN) { char p[8]; snprintf(p, sizeof(p), "%d", pts); w += 2 + facekit::miniWidth(p); }
+    return w;
+  };
   auto passWidth = [&](const football::Group &g) {
     int w = 0;
     char text[16];
-    for (int r = 0; r < g.rows && r < 10; r++) { entry(g, r, text, sizeof(text)); w += facekit::miniWidth(text) + kGapW; }
+    for (int r = 0; r < g.rows && r < 10; r++) w += drawnWidth(g, r) + kGapW;
     return w;
   };
   const uint32_t kScrollMs = 2 * layout::frameMs;   // per pixel: a whole number of frames, so every step is the same
@@ -1491,7 +1502,7 @@ void drawClockShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int roll) {
     char text[16];
     for (int r = 0; r < group.rows && r < 10 && x < W; r++) {
       entry(group, r, text, sizeof(text));
-      const int width = facekit::miniWidth(text);
+      const int width = drawnWidth(group, r);
       if (x + width >= 0) {
         char pos[4];
         snprintf(pos, sizeof(pos), "%d", r + 1);

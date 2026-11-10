@@ -222,9 +222,9 @@ void Clockface::update() {
   // Only draw when something changed
   const Frame &frame = screens.frame();
 #if UM_PANEL_ROWS < 64
-  static unsigned long crowdSlot = 0;  // the crowd on the 32-row clock page fades every 150 ms
-  const bool stir = screens.view == View::Clock && millis() / 150 != crowdSlot;
-  crowdSlot = millis() / 150;
+  static unsigned long crowdSlot = 0;  // the 32-row clock page redraws every frame: the crowd fades and the table ticker moves
+  const bool stir = screens.view == View::Clock && millis() / layout::frameMs != crowdSlot;
+  crowdSlot = millis() / layout::frameMs;
   if (haveFrame && !stir && memcmp(&frame, &lastFrame, sizeof(Frame)) == 0) return;
 #else
   if (haveFrame && memcmp(&frame, &lastFrame, sizeof(Frame)) == 0) return;
