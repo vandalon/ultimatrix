@@ -24,6 +24,9 @@ jobs:
       fail-fast: false
       matrix:
         mode: [football, f1, motogp, tetris, word, mario, luigi, pacman, invaders, pong, nba, mlb, nfl, home]
+        rows: [64, 32]  # panel height: 64 is the 64x64 panel (build/<mode>), 32 the 64x32 panel (build/<mode>-r32)
+    env:
+      SLUG: ${{ matrix.rows == 32 && format('{0}-r32', matrix.mode) || matrix.mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Check that every stored settings key is in the boot allowlist
@@ -33,13 +36,13 @@ jobs:
         with:
           path: firmware/managed_components
           key: components-${{ hashFiles('firmware/main/idf_component.yml', 'firmware/dependencies.lock') }}
-      - name: Cache the compiler results of ${{ matrix.mode }}
+      - name: Cache the compiler results of ${{ env.SLUG }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
-          key: ccache-${{ matrix.mode }}-${{ github.sha }}
-          restore-keys: ccache-${{ matrix.mode }}-
-      - name: Build ${{ matrix.mode }}
+          key: ccache-${{ env.SLUG }}-${{ github.sha }}
+          restore-keys: ccache-${{ env.SLUG }}-
+      - name: Build ${{ env.SLUG }}
         uses: espressif/esp-idf-ci-action@9d38657f3d789ca759b2b37aaf5ceffbc42c4f0d # v1
         with:
           esp_idf_version: v5.5.5
@@ -47,19 +50,19 @@ jobs:
           path: firmware
           # The fresh checkout has new file times, so ccache compares the preprocessed source instead.
           extra_docker_args: -e CCACHE_DIR=/app/${{ github.repository }}/.ccache -e CCACHE_NODIRECT=1 -e CCACHE_MAXSIZE=120M
-          command: idf.py -B build/${{ matrix.mode }} -DULTIMATRIX_MODE=${{ matrix.mode }} -DULTIMATRIX_VERSION=${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'dev' }} build
+          command: idf.py -B build/${{ env.SLUG }} -DULTIMATRIX_MODE=${{ matrix.mode }} -DULTIMATRIX_PANEL_ROWS=${{ matrix.rows }} -DULTIMATRIX_VERSION=${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'dev' }} build
       - name: Merge the full-flash image for the web flasher
         uses: espressif/esp-idf-ci-action@9d38657f3d789ca759b2b37aaf5ceffbc42c4f0d # v1
         with:
           esp_idf_version: v5.5.5
           target: esp32
-          command: bash firmware/tools/build-webflasher.sh ${{ matrix.mode }}
+          command: bash firmware/tools/build-webflasher.sh ${{ matrix.mode }}  # takes the mode; only the slug that was built is merged
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: build-${{ matrix.mode }}
+          name: build-${{ env.SLUG }}
           path: |
-            firmware/build/${{ matrix.mode }}/ultimatrix.bin
-            web-flasher/firmware/${{ matrix.mode }}
+            firmware/build/${{ env.SLUG }}/ultimatrix.bin
+            web-flasher/firmware/${{ env.SLUG }}
   sign:
     # Only this job holds the signing key. It installs hash-pinned packages and runs nothing but the packaging script.
     needs: build

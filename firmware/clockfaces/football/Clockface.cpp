@@ -221,16 +221,23 @@ void Clockface::update() {
 
   // Only draw when something changed
   const Frame &frame = screens.frame();
+#if UM_PANEL_ROWS < 64
+  static unsigned long crowdSlot = 0;  // the crowd on the 32-row clock page fades every 150 ms
+  const bool stir = screens.view == View::Clock && millis() / 150 != crowdSlot;
+  crowdSlot = millis() / 150;
+  if (haveFrame && !stir && memcmp(&frame, &lastFrame, sizeof(Frame)) == 0) return;
+#else
   if (haveFrame && memcmp(&frame, &lastFrame, sizeof(Frame)) == 0) return;
+#endif
   lastFrame = frame;
   haveFrame = true;
 
 #if UM_PANEL_ROWS < 64
   static bool onClock = false;
-  if (screens.view == View::Clock) { compactclock::draw(*_display, _dateTime, !onClock); onClock = true; return; }
+  if (screens.view == View::Clock) { _display->fillScreen(0); drawClockShort(_display, _dateTime, frame.roll); _display->flipDMABuffer(); return; }
   onClock = false;
   _display->fillScreen(0);
-  if (screens.view == View::Live && screens.index < overview.live.size()) drawLiveShort(_display, overview.live[screens.index]);
+  if (screens.view == View::Live && screens.index < overview.live.size()) drawLiveShort(_display, overview.live[screens.index], _dateTime->getHour(), _dateTime->getMinute());
   else drawListShort(_display, _dateTime, frame.turn);
   _display->flipDMABuffer();
   return;

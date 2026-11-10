@@ -36,10 +36,17 @@ bool customServer(char *out, size_t size) {
   strlcpy(out, prefs.getString("server", "").c_str(), size); prefs.end();
   return out[0] != 0;
 }
+// A 64x32 panel (UM_PANEL_ROWS=32) has its own image set, named "<mode>-r32", so a clock never even looks at the other height's files.
+#if UM_PANEL_ROWS < 64
+constexpr char kSizeSuffix[] = "-r32";
+#else
+constexpr char kSizeSuffix[] = "";
+#endif
 void fileUrl(char *url, size_t size, const char *mode, const char *name) {
   char server[kServerMax];
-  if (customServer(server, sizeof(server))) snprintf(url, size, "%s/%s/%s", server, mode, name);
-  else snprintf(url, size, "https://github.com/%s/releases/latest/download/%s-%s", kUpdateRepo, mode, name);
+  const char *suffix = *mode ? kSizeSuffix : "";
+  if (customServer(server, sizeof(server))) snprintf(url, size, "%s/%s%s/%s", server, mode, suffix, name);
+  else snprintf(url, size, "https://github.com/%s/releases/latest/download/%s%s-%s", kUpdateRepo, mode, suffix, name);
 }
 // Replay history is kept per source, so test releases on a private server do not block the GitHub ones.
 void historyKey(char *key, size_t size, const char *mode) {
@@ -212,6 +219,8 @@ const char *fetchManifest(const char *target, Manifest &out, const esp_partition
   if (!info) return "Update manifest could not be read.";
   cJSON *schema = cJSON_GetObjectItemCaseSensitive(info.get(), "schema");
   cJSON *length = cJSON_GetObjectItemCaseSensitive(info.get(), "size");
+  cJSON *rows = cJSON_GetObjectItemCaseSensitive(info.get(), "rows");  // signed panel height; a manifest without it is a 64-row image
+  if ((cJSON_IsNumber(rows) ? rows->valueint : 64) != UM_PANEL_ROWS) return "Update is for a different panel size. Nothing was flashed.";
   const char *image = text(info.get(), "image");
   bool filename = strlen(image) > 4 && strlen(image) < sizeof(out.image) && strstr(image, "..") == nullptr;
   for (const char *p = image; *p; ++p) filename &= isalnum((unsigned char)*p) || *p == '-' || *p == '_' || *p == '.';

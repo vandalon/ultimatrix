@@ -64,6 +64,15 @@ void build(const char *favourites, ClockTime *time, uint16_t pageMs, uint8_t tab
   cycleCount = 0;
   int order[nba::kMaxGames];
   const int count = orderGames(*snap, favourites, order);
+  if (layout::height < 64) {  // 32 rows: only the live games and the big clock, no lists, tables or fixtures
+    int shown = 0;
+    for (int i = 0; i < count && shown < 6; i++)
+      if (snap->games[order[i]].state == nba::Live) { add(GamePage, order[i], shown, snap->live > 6 ? 6 : snap->live, pageMs); shown++; }
+    if (!shown) add(ClockPage, 0, 0, 1, pageMs);
+    cycleMs = 0;
+    for (int i = 0; i < cycleCount; i++) cycleMs += cycle[i].ms;
+    return;
+  }
   if (snap->live) {
     int shownGames = 0;
     for (int i = 0; i < count && shownGames < 6; i++)
@@ -303,10 +312,8 @@ void Clockface::update() {
   haveFrame = true;
   drawnAt = now;
 #if UM_PANEL_ROWS < 64
-  static bool onClock = false;
   basket.active = false;  // the net animation is drawn for 64 rows
-  if (!cycleCount || current(now).kind == ClockPage) { compactclock::draw(*_display, _dateTime, !onClock); onClock = true; return; }
-  onClock = false;
+  if (!cycleCount || current(now).kind == ClockPage) { _display->fillScreen(0); drawClockShort(*_display, _dateTime, now, snap, favourites); _display->flipDMABuffer(); return; }
 #endif
   _display->fillScreen(0);
   if (basket.active) {

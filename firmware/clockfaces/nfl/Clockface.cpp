@@ -65,6 +65,15 @@ void build(const char *favourites, ClockTime *time, uint16_t pageMs, uint8_t tab
   cycleCount = 0;
   int order[nfl::kMaxGames];
   const int count = orderGames(*snap, favourites, order);
+  if (layout::height < 64) {  // 32 rows: only the live games and the big clock, no lists, tables or fixtures
+    int shown = 0;
+    for (int i = 0; i < count && shown < 8; i++)
+      if (snap->games[order[i]].state == nfl::Live) { add(GamePage, order[i], shown, snap->live > 8 ? 8 : snap->live, pageMs); shown++; }
+    if (!shown) add(ClockPage, 0, 0, 1, pageMs);
+    cycleMs = 0;
+    for (int i = 0; i < cycleCount; i++) cycleMs += cycle[i].ms;
+    return;
+  }
   if (snap->live) {
     int shownGames = 0;
     for (int i = 0; i < count && shownGames < 8; i++)
@@ -302,7 +311,7 @@ void Clockface::update() {
 #if UM_PANEL_ROWS < 64
   static bool onClock = false;
   scored.active = false;  // the touchdown animation is drawn for 64 rows
-  if (!cycleCount || current(now).kind == ClockPage) { compactclock::draw(*_display, _dateTime, !onClock); onClock = true; return; }
+  if (!cycleCount || current(now).kind == ClockPage) { compactclock::draw(*_display, _dateTime, !onClock, (uint16_t)((14 >> 3) << 11 | (70 >> 2) << 5 | 28 >> 3), 3); onClock = true; return; }
   onClock = false;
 #endif
   _display->fillScreen(0);

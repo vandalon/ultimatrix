@@ -43,6 +43,7 @@ uint16_t tone(uint8_t t) {
 namespace {
 
 const uint16_t kDivider = rgb(12, 20, 27);
+constexpr int kRuleY = kShort ? 8 : 9;  // the divider under the header, which is also the page bar; one row higher on 32 rows
 
 // ---- Letters of the labels and popups: 4x5 (I 3 wide, M and W 5 wide) instead of the shared 3x5 font, whose M, N and W look alike ----
 // Five bits per row, left pixel = bit 4. Marks stay in the 3x5 font.
@@ -503,7 +504,8 @@ int monthWidth(const char *s) {
 bool slideStation = false;  // a slide involves a page with the station name at the top: the date or station of each page slides with it
 bool sliding = false;  // a slide between two pages is being drawn: the album art stays put underneath instead of sliding with its page
 // mono >= 0 draws everything in that one colour (black on a flashing panel)
-void header(MatrixPanel_I2S_DMA &d, const Frame &f, int mono = -1, int dy = 1) {
+void header(MatrixPanel_I2S_DMA &d, const Frame &f, int mono = -1, int dy = kShort ? 0 : 1) {   // 32 rows: the clock and date one pixel higher
+  if (kShort && f.thinClock && dy == 0) dy = 1;   // the thin clock already starts at row 0
   const View slide = view;  // the clock and date stay put while a page slides
   view = View();
   thinHeader = f.thinClock;
@@ -617,24 +619,18 @@ void tileValue(MatrixPanel_I2S_DMA &d, const char *text, int x, int y, uint16_t 
 // 32 rows: the header, then up to four tiles in two rows; with state icons lit they take the second row and two tiles remain
 void homeScreenShort(MatrixPanel_I2S_DMA &d, const Frame &f) {
   header(d, f);
-  box(d, 0, 9, 64, 1, kDivider);
   int lit[4], m = 0;
   for (int i = 0; i < 6 && m < 4; i++)
     if (f.icon[i] != SI_NONE) lit[m++] = i;
+  box(d, 0, kRuleY, 64, 1, kDivider);
   int shown[6], n = 0;
   for (int i = 0; i < 6; i++)
     if (f.tileIcon[i] != TI_NONE || f.tileText[i][0]) shown[n++] = i;
   if (n > (m ? 2 : 4)) n = m ? 2 : 4;
   const int perRow = n == 1 ? 1 : 2, rows = (n + perRow - 1) / perRow;
-  const int top = m ? 10 : 11 + (22 - 11 * rows) / 2;   // one clear row under the divider; with state icons the tiles are values only (the icons below take the rest, nothing touches)
+    const int top = m ? 10 : 11 + (22 - 11 * rows) / 2;   // state icons lit: tiles at 10..20, one clear row, the icons at 22..30; otherwise one clear row under the divider
   for (int k = 0; k < n; k++) {
     const int i = shown[k], row = k / perRow, inRow = k % perRow, y = top + row * 11;
-    if (m) {  // the value alone, centred in its half
-      const char *text = f.tileText[i];
-      const int width = !text[0] ? 0 : textWidth(text) <= 18 ? textWidth(text) : homeWidth(text) <= 18 ? homeWidth(text) : homeWidth("-");
-      tileValue(d, text, (perRow == 1 ? 32 : 16 + 32 * inRow) - width / 2, y + 2, tone(T_WHITE));
-      continue;
-    }
     const bool alone = perRow == 1 || (row == rows - 1 && n % 2 == 1);
     const bool mirrored = !alone && inRow;
     const int x = alone ? (64 - (13 + textWidth(f.tileText[i]))) / 2 : mirrored ? 53 : 0;
@@ -668,7 +664,7 @@ void homeScreenShort(MatrixPanel_I2S_DMA &d, const Frame &f) {
 void homeScreen(MatrixPanel_I2S_DMA &d, const Frame &f) {
   if (kShort) { homeScreenShort(d, f); return; }
   header(d, f);
-  box(d, 0, 9, 64, 1, kDivider);
+  box(d, 0, kRuleY, 64, 1, kDivider);
   // The tiles that are on, spread over the middle: one or two per row, rows of 11 px spread evenly (a lone tile in a row is centred)
   int shown[6], n = 0;
   for (int i = 0; i < 6; i++)
@@ -891,7 +887,7 @@ bool scaleLabel(MatrixPanel_I2S_DMA &d, const Frame &f, int top, int strip, cons
 
 void energyScreen(MatrixPanel_I2S_DMA &d, const Frame &f) {
   header(d, f);
-  box(d, 0, 9, 64, 1, kDivider);
+  box(d, 0, kRuleY, 64, 1, kDivider);
   const int rows = kShort ? std::min<int>(f.rowCount, 2) : f.rowCount;  // 32 rows: two rows of numbers, no bars
   // Three blocks side by side: the power (lined up on the end of its unit), the icons and today's energy (lined up on the decimal point,
   // the unit of the total after it). The room left over goes to the gaps around the icon
@@ -1112,8 +1108,8 @@ void mediaScreen(MatrixPanel_I2S_DMA &d, const Frame &f) {
 // Rows of "dot name": low batteries orange, offline devices in red; names wider than the panel are cut
 void devicesScreen(MatrixPanel_I2S_DMA &d, const Frame &f) {
   header(d, f);
-  box(d, 0, 9, 64, 1, kDivider);
-  view.y0 = 10;  // the first row sits right under the divider  // rows gliding up under the header are cut off at the divider
+  box(d, 0, kRuleY, 64, 1, kDivider);
+  view.y0 = kRuleY + 1;  // the first row sits right under the divider  // rows gliding up under the header are cut off at the divider
   for (int i = 0; i < 9 && f.device[i][0]; i++) {
     const int y = 10 + i * 7 - f.deviceDy;
     const bool more = f.deviceKind[i] == SI_NONE;
@@ -1225,7 +1221,7 @@ void draw(MatrixPanel_I2S_DMA &d, const Frame &f) {
   d.fillScreen(0);
   if (f.page != SCREEN_MEDIA) backdrop(d, f);
   drawPage(d, f);
-  if (slides(f) && !artView(f)) pageBar(d, f.pageCount, f.pageIndex * 1000, 9);
+  if (slides(f) && !artView(f)) pageBar(d, f.pageCount, f.pageIndex * 1000, kRuleY);
 }
 
 bool canSlide(const Frame &from, const Frame &to) { return slides(from) && slides(to) && from.page != to.page; }
@@ -1245,7 +1241,7 @@ void drawSlide(MatrixPanel_I2S_DMA &d, const Frame &from, const Frame &to, int p
   view = View();
   if (artView(from) || artView(to)) return;  // no page bar while the cover is on the panel, or comes or goes
   const int count = to.pageCount, steps = (to.pageIndex + count - from.pageIndex % count) % count;
-  pageBar(d, count, (from.pageIndex * 1000 + steps * progress) % (count * 1000), 9);
+  pageBar(d, count, (from.pageIndex * 1000 + steps * progress) % (count * 1000), kRuleY);
 }
 
 }  // namespace home

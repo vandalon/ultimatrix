@@ -2,6 +2,7 @@
 // Required Notice: Copyright 2026 Joris Vandalon (https://github.com/vandalon/clockwizer)
 // See LICENSE_SCOPE.md; upstream and third-party portions retain their licences.
 #include <DateFormat.h>
+#include <PanelLayout.h>
 #include <Settings.h>
 #include "ColonBlink.h"
 #include "Clockface.h"
@@ -329,7 +330,7 @@ int Clockface::pagesAvailable(uint8_t *pages) const {
   for (const char *letter = ha::pageOrder(); *letter; letter++) {
     if (*letter == 'E' && (config.pages & ha::PAGE_ENERGY) && energy) pages[count++] = SCREEN_ENERGY;
     else if (*letter == 'H' && (config.pages & ha::PAGE_HOME)) pages[count++] = SCREEN_HOME;
-    else if (*letter == 'M' && (config.pages & ha::PAGE_MEDIA) && _media.count) pages[count++] = SCREEN_MEDIA;  // only while something is playing
+    else if (*letter == 'M' && (config.pages & ha::PAGE_MEDIA) && layout::height >= 64 && _media.count) pages[count++] = SCREEN_MEDIA;  // only while something is playing
     else if (*letter == 'D' && (config.pages & ha::PAGE_DEVICES) && (_devices.offlineTotal || (!(config.pages & ha::PAGE_DEVICES_OFFLINE) && _devices.lowTotal))) pages[count++] = SCREEN_DEVICES;  // only while something is low or offline
   }
   if (!count) pages[count++] = SCREEN_HOME;
@@ -699,7 +700,7 @@ void Clockface::fillMedia(Frame &frame, uint32_t now) {
   }
   const uint16_t *cover = nullptr;
   uint16_t id = 0;
-  if (ha::media::art(p, (ha::config().pages & ha::PAGE_ART_ONLINE) != 0, true, &cover, &id) == ha::media::ART_READY) { frame.art = cover; frame.artVersion = id; }
+  if (layout::height >= 64 && ha::media::art(p, (ha::config().pages & ha::PAGE_ART_ONLINE) != 0, true, &cover, &id) == ha::media::ART_READY) { frame.art = cover; frame.artVersion = id; }
   // Nothing to show but the player's source (a Sonos on its TV input, Line-in...): a picture for it, or its name, and no text bars
   if (!frame.art && p.source[0] && !p.artist[0] && !p.station[0] && (!p.title[0] || !strcasecmp(p.title, p.source))) {
     strlcpy(frame.source, p.source, sizeof(frame.source));
@@ -838,7 +839,7 @@ void Clockface::update() {
     if ((ha::config().pages & ha::PAGE_ART_BACKDROP) && frame.page != SCREEN_MEDIA && _media.count) {
       const uint16_t *cover = nullptr;
       uint16_t id = 0;
-      if (ha::media::art(_media.player[0], (ha::config().pages & ha::PAGE_ART_ONLINE) != 0, true, &cover, &id) == ha::media::ART_READY) { frame.art = cover; frame.artVersion = id; frame.backdrop = 1; }
+      if (layout::height >= 64 && ha::media::art(_media.player[0], (ha::config().pages & ha::PAGE_ART_ONLINE) != 0, true, &cover, &id) == ha::media::ART_READY) { frame.art = cover; frame.artVersion = id; frame.backdrop = 1; }
     }
     if (_alert != ALERT_NONE) {
       frame.alert = _alert;

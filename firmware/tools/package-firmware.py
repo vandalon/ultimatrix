@@ -32,25 +32,28 @@ public = key.public_key().public_bytes(serialization.Encoding.PEM, serialization
 ALL = ('home', 'football', 'f1', 'motogp', 'tetris', 'word', 'mario', 'luigi', 'pacman', 'invaders', 'pong', 'nba', 'mlb', 'nfl')
 unknown = [mode for mode in args.modes if mode not in ALL]
 if unknown: raise SystemExit('Unknown mode: ' + ', '.join(unknown))
-for mode in args.modes or ALL:
-    if not (root / 'firmware/build' / mode / 'ultimatrix.bin').is_file():
-        print(f'{mode}: not built, skipped')
+# Every face has a 64-row image (build/<mode>) and a 64x32 panel image (build/<mode>-r32, published as <mode>-r32).
+for mode, rows in [(m, r) for m in (args.modes or ALL) for r in (64, 32)]:
+    slug = mode if rows == 64 else mode + '-r32'
+    if not (root / 'firmware/build' / slug / 'ultimatrix.bin').is_file():
+        print(f'{slug}: not built, skipped')
         continue
-    image = (root / 'firmware/build' / mode / 'ultimatrix.bin').read_bytes()
+    image = (root / 'firmware/build' / slug / 'ultimatrix.bin').read_bytes()
     if len(image) < 288 or image[0] != 0xE9 or public not in image:
-        raise SystemExit(f'{mode}: rebuild with the matching update key before packaging')
+        raise SystemExit(f'{slug}: rebuild with the matching update key before packaging')
     version = image[48:80].split(bytes([0]), 1)[0].decode()
     project = image[80:112].split(bytes([0]), 1)[0].decode()
-    if project != 'ultimatrix': raise SystemExit(f'{mode}: not an Ultimatrix application image')
+    if project != 'ultimatrix': raise SystemExit(f'{slug}: not an Ultimatrix application image')
     digest = hashlib.sha256(image).hexdigest()
     name = f'ultimatrix-{digest}.bin'
     manifest = {'schema':1, 'release':int(time.time()), 'mode':mode, 'version':version, 'image':name, 'size':len(image),
                 'sha256':digest, 'elfSha256':image[176:208].hex()}
+    if rows != 64: manifest['rows'] = rows  # signed: a clock only installs an image for its own panel height
     data = (json.dumps(manifest, separators=(',', ':'), sort_keys=True) + '\n').encode()
     signature = key.sign(data, ec.ECDSA(hashes.SHA256()))
-    target = args.out if args.flat else args.out / mode; target.mkdir(parents=True, exist_ok=True)
-    prefix = f'{mode}-' if args.flat else ''
+    target = args.out if args.flat else args.out / slug; target.mkdir(parents=True, exist_ok=True)
+    prefix = f'{slug}-' if args.flat else ''
     (target / f'{prefix}{name}').write_bytes(image)
     (target / f'{prefix}manifest.json').write_bytes(data)
     (target / f'{prefix}manifest.sig').write_bytes(signature)
-    print(f'{mode}: packaged {version}, {len(image)} bytes')
+    print(f'{slug}: packaged {version}, {len(image)} bytes')

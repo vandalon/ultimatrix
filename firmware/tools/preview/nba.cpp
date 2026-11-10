@@ -198,7 +198,7 @@ int main(int argc, char **argv) {
   if (argc < 2) { fprintf(stderr, "usage: nba <folder>\n"); return 2; }
   outDir = argv[1];
   scenes.open(outDir + "/scenes.tsv");
-  clockTime.hour = 21; clockTime.minute = 34; clockTime.utcOffset = 3600;
+  clockTime.hour = 11; clockTime.minute = 11; clockTime.utcOffset = 3600;
 
   nba::Snapshot snap;
   const uint16_t lal = rgb(150, 90, 220), bos = rgb(30, 170, 80), gsw = rgb(255, 200, 40), mia = rgb(230, 50, 70), nyk = rgb(40, 110, 230), den = rgb(255, 200, 40), okc = rgb(40, 150, 235), utah = rgb(120, 70, 190);
@@ -257,6 +257,8 @@ int main(int argc, char **argv) {
     nbaview::drawUpcomingShort(display, snap, "NYK", &clockTime, 0, 8000); shot("Coming games");
     nbaview::drawStandingsShort(display, snap.east, true, "BOS", 0); shot("East table");
     nbaview::drawStandingsShort(display, snap.west, false, "LAL", 1); shot("West table, page 2");
+    clockTime.hour = 21; clockTime.minute = 34; for (uint32_t m : {100u, 100u}) { display.fillScreen(0); nbaview::drawClockShort(display, &clockTime, m, &snap, "BOS"); shot("Clock"); }
+    for (uint32_t m : {2000u, 6000u}) { display.fillScreen(0); nbaview::drawClockShort(display, &clockTime, m, nullptr, nullptr); shot("Clock without table"); }
     return 0;
   }
 #endif

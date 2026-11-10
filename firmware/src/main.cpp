@@ -660,6 +660,7 @@ static void settingsState() {
   json.reserve(1500);
   json = "{\"mode\":\"" UM_MODE_NAME "\",\"modeId\":\"" UM_MODE_ID "\",\"timeSynced\":";
   json += ultime::timeStatus() == timeSet ? "true" : "false";
+  json += ",\"panelRows\":" + String(layout::height);
   json += ",\"lightReading\":" + String(displayControl.lightReading());
   json += ",\"nightActive\":" + String(displayControl.nightActive() ? "true" : "false");
   json += ",\"nvsFree\":" + String(nvsFreeEntries);

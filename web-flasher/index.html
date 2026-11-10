@@ -35,6 +35,10 @@
   .steps li::before { content:counter(step); position:absolute; left:16px; top:14px; width:28px; height:28px; border-radius:50%; background:var(--accent); color:var(--accent-fg); font-weight:700; display:grid; place-items:center; }
   .steps b { display:block; color:var(--fg); font-size:15px; margin-bottom:2px; }
 
+  .size { margin:24px 0 0; padding:12px 16px; background:var(--card); border:1px solid var(--line); border-radius:12px; display:flex; flex-wrap:wrap; gap:8px 24px; align-items:center; box-shadow:var(--shadow); }
+  .size label { cursor:pointer; }
+  .size span { color:var(--muted); font-size:14px; }
+
   #unsupported { display:none; background:var(--warn-bg); border:1px solid var(--warn-line); border-radius:10px; padding:12px 16px; margin:16px 0 0; }
 
   h2.group { margin:36px 0 12px; font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); font-weight:600; }
@@ -73,9 +77,15 @@
     </div>
   </header>
 
+  <section class="size" aria-label="Panel size">
+    <b>Panel size</b>
+    <label><input type="radio" name="size" value="" checked> 64x64 <span>(two stacked 64x32 panels, or one square panel)</span></label>
+    <label><input type="radio" name="size" value="-r32"> 64x32 <span>(a single panel, 32 rows)</span></label>
+  </section>
+
   <ol class="steps">
     <li><b>Connect</b>Plug the clock board into this computer with a data-capable USB cable.</li>
-    <li><b>Pick a face</b>Each face is its own image. You can switch faces later from the clock's settings page.</li>
+    <li><b>Pick a size and a face</b>Each face is its own image, one per panel size. You can switch faces later from the clock's settings page.</li>
     <li><b>Install</b>Press Install, choose the board's serial port and wait for it to finish.</li>
   </ol>
 
@@ -134,11 +144,19 @@
       card.querySelector('img').alt = name + ' clock preview';
       card.querySelector('h3').textContent = name;
       card.querySelector('p').textContent = text;
-      card.querySelector('esp-web-install-button').setAttribute('manifest', 'firmware/' + id + '/manifest.json');
+      card.dataset.face = id;
       grid.appendChild(card);
     }
     root.append(h, grid);
   }
+  // The 64x32 images are separate builds (firmware/<face>-r32/), so the chosen size decides which manifest each Install button flashes
+  function pickSize() {
+    const suffix = document.querySelector('input[name=size]:checked').value;
+    for (const card of root.querySelectorAll('.card'))
+      card.querySelector('esp-web-install-button').setAttribute('manifest', 'firmware/' + card.dataset.face + suffix + '/manifest.json');
+  }
+  for (const radio of document.querySelectorAll('input[name=size]')) radio.addEventListener('change', pickSize);
+  pickSize();
 </script>
 </body>
 </html>

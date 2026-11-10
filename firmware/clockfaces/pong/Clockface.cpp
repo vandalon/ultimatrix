@@ -440,7 +440,7 @@ void drawFrame(MatrixPanel_I2S_DMA &d, ClockTime *time) {
   d.fillScreen(0);
   if (inMatch) drawBackdrop(d, time->getHour(), time->getMinute(), !time->is24hFormat());
   else drawBackdrop(d, shownHour, shownMinute, !time->is24hFormat());
-  if (Settings::getInstance()->pongDate || Settings::getInstance()->pongDay) drawDate(d, time);
+  if (!kShort && (Settings::getInstance()->pongDate || Settings::getInstance()->pongDay)) drawDate(d, time);   // 32 rows: the big digits fill the court, a date over them is unreadable
   // the walls and the net
   box(d, 0, COURT_TOP - 1, 64, 1, kWall);
   box(d, 0, COURT_BOTTOM, 64, 1, kWall);
@@ -449,8 +449,8 @@ void drawFrame(MatrixPanel_I2S_DMA &d, ClockTime *time) {
   // the score on top: your match, or the points of the two computer players (the time is the backdrop)
   const int scoreDim = manual() ? 255 : 170;   // dimmer while the computers play, like the paddles
   const uint16_t lc = dim(now < scoreFlashLeft && (now / 90) % 2 ? kWhite : kLeft, scoreDim), rc = dim(now < scoreFlashRight && (now / 90) % 2 ? kWhite : kRight, scoreDim);
-  drawScore(d, inMatch ? matchLeft : tallyLeft, kShort ? 25 : 23, false, lc);
-  drawScore(d, inMatch ? matchRight : tallyRight, 35, false, rc);
+  drawScore(d, inMatch ? matchLeft : tallyLeft, kShort ? 2 : 23, false, lc);   // 32 rows: the scores stand in the corners, where the P1/P2 labels would be
+  drawScore(d, inMatch ? matchRight : tallyRight, kShort ? 58 : 35, false, rc);
 
   // paddles
   const bool lf = now < leftFlash, rf = now < rightFlash;
@@ -473,11 +473,11 @@ void drawFrame(MatrixPanel_I2S_DMA &d, ClockTime *time) {
       const float life = (particles[i].until - now) / 700.0f;
       put(d, (int)particles[i].x, (int)particles[i].y, dim(particles[i].colour, (int)(clampf(life, 0, 1) * 255)));
     }
-  if (inMatch && manual() && phase != MATCH_OVER) {   // you are playing, not the computers
+  if (!kShort && inMatch && manual() && phase != MATCH_OVER) {   // you are playing, not the computers
     boldText(d, "YOU", 1, kShort ? 1 : 4, kLeft);
     boldText(d, "CMP", 63 - boldWidth("CMP"), kShort ? 1 : 4, kRight);
   }
-  if (!manual()) {   // the computers play each other
+  if (!kShort && !manual()) {   // the computers play each other
     boldText(d, "P1", 1, kShort ? 1 : 4, dim(kLeft, autoDim));
     boldText(d, "P2", 63 - boldWidth("P2"), kShort ? 1 : 4, dim(kRight, autoDim));
   }

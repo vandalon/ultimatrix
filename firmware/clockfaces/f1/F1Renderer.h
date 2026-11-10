@@ -61,6 +61,8 @@ bool scrollsAfterQ(const F1Ticker::Session &s);
 bool shortPanel();
 char shownFlag(const F1Ticker::Session &s);
 bool timeOfDay(const F1Ticker::Session &s);
+bool orderSliding();  // 32 rows: the order beside the clock is sliding to its next page
+bool sessionShortOn(const F1Ticker::Session &s);  // 32 rows: a session shows the clock with the order beside it
 bool timesFailed(const F1Ticker::Session &s);
 void trackMoves(const F1Ticker::Session &s);
 void updateClockDigits(int hour, int minute);

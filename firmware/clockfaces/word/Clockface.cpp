@@ -15,7 +15,7 @@ namespace {
 const int kMaxLines = 10;
 const int kMaxWidth = 62;           // widest line
 const int PH = layout::height;  // 64, or 32 on a 64x32 panel: the words take the rows above the minute line, no date line
-const int kAreaTop = 3, kAreaHeight = PH >= 64 ? 50 : PH - 2;
+const int kAreaTop = PH >= 64 ? 3 : 1, kAreaHeight = PH >= 64 ? 50 : PH - 2;
 const int kOutMs = 380, kInMs = 650, kInDelayMs = 240;
 const int kLetterStaggerMs = 180, kLineStaggerMs = 35;
 const int kTransitionMs = kInDelayMs + kLetterStaggerMs + 7 * kLineStaggerMs + kInMs;
@@ -142,7 +142,7 @@ void place(Layout &l, int top, int height, int squeeze = 0) {
     if (i) total += gap(i);
   }
   l.height = total;
-  int y = top + (height - total) / 2;
+  int y = PH >= 64 ? top + (height - total) / 2 : top;  // 32 rows: the words start at the top, one row of margin
   if (y < 1) y = 1;
   for (int i = 0; i < l.count; i++) {
     Line &line = l.lines[i];

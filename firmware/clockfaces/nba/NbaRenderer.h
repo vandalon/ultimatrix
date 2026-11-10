@@ -52,6 +52,7 @@ void drawBasket(MatrixPanel_I2S_DMA &d, const nba::Game &game, bool home, int po
 #if UM_PANEL_ROWS < 64
 // The 32-row pages (TramDot text, see CompactBoard.h): title row, then two team rows or three list rows
 void drawGameShort(MatrixPanel_I2S_DMA &d, const nba::Game &game, ClockTime *time, bool flashAway, bool flashHome, bool favourite);
+void drawClockShort(MatrixPanel_I2S_DMA &d, ClockTime *time, uint32_t ms, const nba::Snapshot *snap = nullptr, const char *favourites = nullptr);
 void drawQuartersShort(MatrixPanel_I2S_DMA &d, const nba::Game &game, ClockTime *time);
 void drawTodayShort(MatrixPanel_I2S_DMA &d, const nba::Snapshot &snap, const int *order, int count, const char *favourites, int page, ClockTime *time);
 void drawUpcomingShort(MatrixPanel_I2S_DMA &d, const nba::Snapshot &snap, const char *favourites, ClockTime *time, uint32_t elapsed, uint32_t groupMs);

@@ -1125,6 +1125,7 @@ components:
         mode: { type: string, description: Face name }
         modeId: { type: string, description: Face id }
         timeSynced: { type: boolean, description: 'True once the clock has set its time from the network' }
+        panelRows: { type: integer, description: 'Rows of the panel this firmware is built for: 64, or 32 for a 64x32 panel (Pac-Man has no game on 32 rows, so the settings page hides its Play yourself controls)' }
         lightReading: { type: integer, description: Light sensor reading }
         nightActive: { type: boolean, description: 'True while night mode is on' }
         nightWhy: { type: string, description: 'Why night mode is on: `dark` (light sensor), `schedule`, or empty' }
