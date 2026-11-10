@@ -426,7 +426,17 @@ void drawDate(MatrixPanel_I2S_DMA &d, ClockTime *time) {
   const int level = backdrop < 80 ? 80 : backdrop;   // readable even when the big clock is dim or off
   const int weekday = time->getWeekday(), month = time->getMonth();
   char text[16];
-  const int ABOVE_Y = kShort ? 12 : 21, BELOW_Y = kShort ? 25 : 52;
+  if (kShort) {   // 32 rows: weekday and date together in the middle of the top bar, between the scores
+    const bool day = Settings::getInstance()->pongDay, date = Settings::getInstance()->pongDate;
+    const char *dayText = DAYS[weekday >= 0 && weekday < 7 ? weekday : 0];
+    snprintf(text, sizeof(text), "%s %d", MONTHS[month >= 1 && month <= 12 ? month - 1 : 0], time->getDay() % 100);
+    const int width = (day ? miniWidth(dayText) : 0) + (day && date ? 4 : 0) + (date ? miniWidth(text) : 0);
+    int x = (64 - width) / 2;
+    if (day) { miniText(d, dayText, x, 2, dim(kLeft, level)); x += miniWidth(dayText) + 4; }
+    if (date) miniText(d, text, x, 2, dim(kRight, level));
+    return;
+  }
+  const int ABOVE_Y = 21, BELOW_Y = 52;
   if (Settings::getInstance()->pongDay)
     miniText(d, DAYS[weekday >= 0 && weekday < 7 ? weekday : 0], 3, Settings::getInstance()->pongDay == 2 ? BELOW_Y : ABOVE_Y, dim(kLeft, level));
   if (Settings::getInstance()->pongDate) {
@@ -440,7 +450,7 @@ void drawFrame(MatrixPanel_I2S_DMA &d, ClockTime *time) {
   d.fillScreen(0);
   if (inMatch) drawBackdrop(d, time->getHour(), time->getMinute(), !time->is24hFormat());
   else drawBackdrop(d, shownHour, shownMinute, !time->is24hFormat());
-  if (!kShort && (Settings::getInstance()->pongDate || Settings::getInstance()->pongDay)) drawDate(d, time);   // 32 rows: the big digits fill the court, a date over them is unreadable
+  if (Settings::getInstance()->pongDate || Settings::getInstance()->pongDay) drawDate(d, time);   // 32 rows: in the top bar, the big digits fill the court
   // the walls and the net
   box(d, 0, COURT_TOP - 1, 64, 1, kWall);
   box(d, 0, COURT_BOTTOM, 64, 1, kWall);
