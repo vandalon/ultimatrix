@@ -1179,23 +1179,48 @@ void drawStrip(MatrixPanel_I2S_DMA &d, ClockTime *time) {
   box(d, 0, 19, 64, 2, wallColour);   // the lane: a wall above and below, the sprites 5 px tall between
   box(d, 0, 28, 64, 2, wallColour);
   const int laneY = 22;
-  const float speedA = 7.4f, speedB = 14.0f, pellet = 57.0f;
+  // Four scenes take turns (a different one each cycle): direction, pill position, number of ghosts and a cherry change.
+  // Everything is laid out facing right and mirrored when drawn.
   const unsigned long phaseA = 8500, phaseB = 4600, cycle = phaseA + phaseB + 500;
+  const int scene = (int)((now / cycle) % 4);
+  const bool mirror = scene & 1, cherry = scene >= 2;
+  const int ghosts = scene == 2 ? 2 : scene == 3 ? 3 : 4;
+  const float pellet = scene == 3 ? 44.0f : 57.0f, speedB = 14.0f, speedA = (pellet + 6.0f) / (phaseA / 1000.0f);
   const unsigned long t0 = now % cycle;
   const bool chase = t0 >= phaseA;   // false: Pac-Man runs right with the ghosts behind; true: he has the pill and runs left
   const float seconds = (chase ? t0 - phaseA : t0) / 1000.0f;
   const float pacX = chase ? pellet - speedB * seconds : -6.0f + speedA * seconds;
   const bool mouth = (now / 120) % 2;
-  // the dots he has not reached yet, and the pill
+  auto dot = [&](int x, int y, int w, uint16_t colour) { box(d, mirror ? 63 - (x + w - 1) : x, y, w, w, colour); };
+  auto sprite = [&](int x0, int r, int c, uint16_t colour) {
+    const int x = x0 + c;
+    if (x >= 0 && x < 64) d.drawPixel(mirror ? 63 - x : x, laneY + r, colour);
+  };
+  // the score that pops up where something was eaten
+  auto popup = [&](const char *text, float at, float eatenAt, uint16_t colour) {
+    const float age = seconds - eatenAt;
+    if (age < 0 || age > 0.7f) return;
+    const int w = facekit::miniWidth(text), x = max(0, min(64 - w, (int)at + 6));   // behind Pac-Man, who runs left
+    facekit::miniText(d, text, mirror ? 64 - w - x : x, laneY, colour);
+  };
+  // the dots he has not reached yet, the cherry and the pill
   if (!chase) {
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < (int)(pellet / 6); i++) {
       const int dx = 3 + i * 6;
-      if (dx > pacX + 4) box(d, dx, laneY + 2, 1, 1, dotColour);
+      if (dx > pacX + 4 && !(cherry && abs(dx - 33) < 4)) dot(dx, laneY + 2, 1, dotColour);
     }
-    if (pacX < pellet - 2 && (now / 250) % 2) box(d, 57, laneY + 1, 3, 3, dotColour);
+    if (cherry && pacX < 31) {
+      static const char CHERRY[25] = {0,0,1,0,0, 0,1,0,1,0, 2,2,0,2,2, 2,2,0,2,2, 0,0,0,0,0};
+      for (int q = 0; q < 20; q++) if (CHERRY[q]) sprite(31, q / 5, q % 5, CHERRY[q] == 1 ? 0x07E0 : 0xF800);
+    }
+    if (pacX < pellet - 2 && (now / 250) % 2) dot((int)pellet, laneY + 1, 3, dotColour);
+    if (cherry && pacX >= 31 && pacX < 38) {   // 100 just ahead of him, where the cherry was
+      const char *text = "100"; const int w = facekit::miniWidth(text), x = (int)pacX + 6;
+      facekit::miniText(d, text, mirror ? 64 - w - x : x, laneY, 0x07FF);
+    }
   }
   // the ghosts
-  for (int k = 0; k < 4; k++) {
+  for (int k = 0; k < ghosts; k++) {
     const float start = pellet - 9 - 7 * k;
     float gx;
     bool afraid = false, eyes = false;
@@ -1205,23 +1230,24 @@ void drawStrip(MatrixPanel_I2S_DMA &d, ClockTime *time) {
       afraid = true;
       if (seconds < eatAt) gx = start - speedA * seconds;
       else { eyes = true; gx = start - speedA * eatAt - 25.0f * (seconds - eatAt); }
+      static const char *const SCORES[4] = {"200", "400", "800", "1600"};
+      popup(SCORES[k], start - speedA * eatAt, eatAt, 0x07FF);
     }
     const int x0 = (int)gx;
     if (x0 < -5 || x0 > 63) continue;
+    const int own = (k + scene) % 4;
     for (int q = 0; q < 25; q++) {
       const int c = q % 5, r = q / 5;
       if (!GHOST_SHAPE[q] || (eyes && GHOST_SHAPE[q] == 1)) continue;
-      uint16_t colour = GHOST_SHAPE[q] == 2 ? 0xFFFF : afraid ? 0x001F : ghostColours[k];
+      uint16_t colour = GHOST_SHAPE[q] == 2 ? 0xFFFF : afraid ? 0x001F : ghostColours[own];
       if (GHOST_SHAPE[q] == 2 && afraid && !eyes) colour = 0xFFFF;
-      if (x0 + c >= 0 && x0 + c < 64) d.drawPixel(x0 + c, laneY + r, colour);
+      sprite(x0, r, c, colour);
     }
   }
   const int px0 = (int)pacX;
   for (int r = 0; r < 5; r++)
-    for (int c = 0; c < 5; c++) {
-      if (!PAC_SHAPE[mouth ? 1 : 0][r * 5 + (chase ? 4 - c : c)]) continue;
-      if (px0 + c >= 0 && px0 + c < 64) d.drawPixel(px0 + c, laneY + r, kYellow);
-    }
+    for (int c = 0; c < 5; c++)
+      if (PAC_SHAPE[mouth ? 1 : 0][r * 5 + (chase ? 4 - c : c)]) sprite(px0, r, c, kYellow);
   d.flipDMABuffer();
 }
 #endif
