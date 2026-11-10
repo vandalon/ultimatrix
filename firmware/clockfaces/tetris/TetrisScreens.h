@@ -14,6 +14,7 @@ class TetrisScreens {
   struct Input {
     int hour, minute, second, day, month;
     uint32_t now;  // millis()
+    bool zeroHour = false;  // 24-hour clock: an hour under 10 shows its leading 0
   };
 
   // Start over: the date falls first, then the time

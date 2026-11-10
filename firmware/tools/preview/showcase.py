@@ -139,7 +139,7 @@ def render(face, work):
     if face in ("f1", "motogp"):
         command += [str(folder / "F1Renderer.cpp"), str(folder / "F1Screens.cpp")]
     if face == "tetris":
-        command += [str(folder / "TetrisRenderer.cpp"), str(folder / "TetrisScreens.cpp")]
+        command += [str(folder / "TetrisRenderer.cpp"), str(folder / "TetrisScreens.cpp"), str(folder / "TetrisGameView.cpp")]
         command += [str(path) for path in sorted(library.glob("*.cpp"))]
     if face == "football":
         command += [str(folder / "FootballRenderer.cpp"), str(folder / "FootballScreens.cpp"), str(library / "GoalAnimation.cpp"), str(library / "TeamColors.cpp")]

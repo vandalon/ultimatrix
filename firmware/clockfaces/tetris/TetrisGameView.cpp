@@ -97,8 +97,8 @@ void drawShort(MatrixPanel_I2S_DMA &display, const Game &game, const Clock &cloc
   }
 
   char buf[8];
-  snprintf(buf, sizeof(buf), "%d", clock.hour);
-  p.text(buf, 15 + (clock.hour < 10 ? 7 : 0), 1, 2, p.rgb(210, 215, 255));
+  snprintf(buf, sizeof(buf), clock.zeroHour ? "%02d" : "%d", clock.hour);
+  p.text(buf, 15 + (clock.hour < 10 && !clock.zeroHour ? 7 : 0), 1, 2, p.rgb(210, 215, 255));
   snprintf(buf, sizeof(buf), "%02d", clock.minute);
   p.text(buf, 31, 1, 2, p.rgb(255, 165, 70));
   const uint16_t dateColour = p.rgb(120, 200, 170);
@@ -154,8 +154,8 @@ void draw(MatrixPanel_I2S_DMA &display, const Game &game, const Clock &clock) {
   // Hours and minutes side by side, no colon: the colours tell them apart
   char buf[8];
   const uint16_t hours = p.rgb(210, 215, 255), minutes = p.rgb(255, 165, 70);
-  snprintf(buf, sizeof(buf), "%d", clock.hour);
-  p.text(buf, kColumnX + 1 + (clock.hour < 10 ? 7 : 0), 4, 2, hours);
+  snprintf(buf, sizeof(buf), clock.zeroHour ? "%02d" : "%d", clock.hour);
+  p.text(buf, kColumnX + 1 + (clock.hour < 10 && !clock.zeroHour ? 7 : 0), 4, 2, hours);
   snprintf(buf, sizeof(buf), "%02d", clock.minute);
   p.text(buf, 50, 4, 2, minutes);
 

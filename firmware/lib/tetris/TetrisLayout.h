@@ -41,7 +41,7 @@ struct DateLayout {
   int8_t separatorX;
 };
 
-TimeLayout timeLayout(int hour, int minute);
+TimeLayout timeLayout(int hour, int minute, bool zeroHour = false);   // zeroHour: a 24-hour clock shows 09, not 9
 DateLayout dateLayout(int day, int month);
 
 }  // namespace tetris

@@ -42,7 +42,7 @@ void TetrisScreens::beginDate(const Input &in) {
 }
 
 void TetrisScreens::beginTime(const Input &in) {
-  const TimeLayout layout = timeLayout(in.hour, in.minute);
+  const TimeLayout layout = timeLayout(in.hour, in.minute, in.zeroHour);
   _frame.phase = TimeFalling;
   _frame.timeX = layout.x;
   _frame.colonX = layout.colonX;

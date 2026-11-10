@@ -21,6 +21,7 @@ struct Settings {
   uint8_t pongDate = 1, pongDay = 1, pongLevel = 0;     // Pong: how well the computer plays against you, 0 novice to 3 expert; own NVS key
   uint8_t pongSpeed = 2;
   uint8_t pongBackdrop = 3;
+  uint8_t tetrisStyle = 0, tetrisLevel = 5;
   uint8_t ghostColors[4] = {};
   uint8_t wordLang = 0;  // Time in Words: position in WORD_LANGUAGES
   uint16_t wallColor() const { return pacmancolors::wall(color); }

@@ -63,7 +63,7 @@ void Clockface::update() {
       drawn = false;
     }
     TetrisScreens::Input in = {_dateTime->getHour(), _dateTime->getMinute(), _dateTime->getSecond(),
-                               _dateTime->getDay(), _dateTime->getMonth(), now};
+                               _dateTime->getDay(), _dateTime->getMonth(), now, _dateTime->is24hFormat()};
     const tetrisview::Frame &frame = screens.advance(in);
     if (drawn && memcmp(&frame, &lastFrame, sizeof(frame)) == 0) return;
     tetrisview::draw(*_display, frame);
@@ -82,6 +82,6 @@ void Clockface::update() {
     game.reset(esp_random());
     human = false;  // a lost game ends the turn
   }
-  tetrisgame::draw(*_display, game, {_dateTime->getHour(), _dateTime->getMinute(), _dateTime->getDay(), _dateTime->getMonth()});
+  tetrisgame::draw(*_display, game, {_dateTime->getHour(), _dateTime->getMinute(), _dateTime->getDay(), _dateTime->getMonth(), _dateTime->is24hFormat()});
   _display->flipDMABuffer();
 }
