@@ -1175,7 +1175,7 @@ void drawStrip(MatrixPanel_I2S_DMA &d, ClockTime *time) {
   const int xs[4] = {left, left + w + 2, left + 2 * w + 2 + 8, left + 3 * w + 4 + 8};   // the colon sits in the middle
   for (int i = 0; i < 4; i++)
     if (shown[i] >= 0) compactdigit::draw(d, shown[i], xs[i], y, w, h, 2, i < 2 ? hoursColour : minutesColour);
-  if (time->getSecond() & 1) compactdigit::colon(d, left + 2 * w + 2 + 3, y, h, 2, hoursColour);
+  if (time->getSecond() & 1) compactdigit::colon(d, left + 2 * w + 2 + 3, y, h, 2, dotColour);   // the colon is in the colour of the dots, as on the 64-row clock
   box(d, 0, 19, 64, 2, wallColour);   // the lane: a wall above and below, the sprites 5 px tall between
   box(d, 0, 28, 64, 2, wallColour);
   const int laneY = 22;
