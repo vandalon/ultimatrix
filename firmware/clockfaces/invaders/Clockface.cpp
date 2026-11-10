@@ -425,7 +425,7 @@ void drawHud(MatrixPanel_I2S_DMA &d) {
   miniText(d, text, 44, kShort ? 1 : 2, scoreColour);   // five digits, ending one column in from the edge
   const Swatch icon[] = {{'#', kCannon}};
   const int ships = lives < 0 ? 0 : lives > 4 ? 4 : lives;   // the ships you have left, right-aligned under the score (the most there can be is four)
-  if (kShort) for (int i = 0; i < ships; i++) box(d, 26 + i * 4, 2, 3, 3, kCannon);  // the ships left as small squares between the clock and the score
+  if (kShort) for (int i = 0; i < 4; i++) box(d, 26 + i * 4, 2, 3, 3, i < ships ? kCannon : dim(kCannon, 40));  // four small squares between the clock and the score: the ships left bright, the used ones dim
   else for (int i = 0; i < ships; i++) sprite(d, CANNON, CANNON_H, 64 - (ships * 8 - 1) + i * 8, 9, icon, 1);
   box(d, 0, HUD_LINE, 64, 1, manual() ? rgb(60, 220, 90) : rgb(40, 44, 60));   // a green divider while you play
 }
@@ -510,14 +510,8 @@ void drawEverything(MatrixPanel_I2S_DMA &d, ClockTime *time) {
 
   view.fade = 255;
   if (kShort) {  // the messages in bold text only
-    char text[24];
     if (phase == READY && (now / 250) % 2 == 0) boldText(d, "READY", (64 - boldWidth("READY")) / 2, 15, kWhite);
-    if (phase == CLEARED) { snprintf(text, sizeof(text), "WAVE %d", level + 1); boldText(d, text, (64 - boldWidth(text)) / 2, 15, kWhite); }
-    if (phase == OVER) {
-      boldText(d, "GAME OVER", (64 - boldWidth("GAME OVER")) / 2, 9, kRed);
-      snprintf(text, sizeof(text), "HI %ld", hiScore % 100000);
-      boldText(d, text, (64 - boldWidth(text)) / 2, 18, kHud);
-    }
+    if (phase == OVER) boldText(d, "GAME OVER", (64 - boldWidth("GAME OVER")) / 2, (32 - 7) / 2, kRed);   // only this, in the middle of the panel
     return;
   }
   if (phase == READY && (now / 250) % 2 == 0) boldText(d, "READY", (64 - boldWidth("READY")) / 2, 38, kWhite);
