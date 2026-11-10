@@ -1473,7 +1473,7 @@ void drawClockShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int roll) {
   auto passWidth = [&](const football::Group &g) {
     int w = 0;
     char text[16];
-    for (int r = 0; r < g.rows && r < 10; r++) w += drawnWidth(g, r) + kGapW;
+    for (int r = 0; r < g.rows; r++) w += drawnWidth(g, r) + kGapW;
     return w;
   };
   const uint32_t kScrollMs = 2 * layout::frameMs;   // per pixel: a whole number of frames, so every step is the same
@@ -1500,7 +1500,7 @@ void drawClockShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int roll) {
     const football::Group &group = tables.groups[shownGroup];
     int x = W - (int)((now - passStart) / kScrollMs);   // it comes in from the right
     char text[16];
-    for (int r = 0; r < group.rows && r < 10 && x < W; r++) {
+    for (int r = 0; r < group.rows && x < W; r++) {
       entry(group, r, text, sizeof(text));
       const int width = drawnWidth(group, r);
       if (x + width >= 0) {
