@@ -18,6 +18,18 @@ enum Block : uint8_t { EMPTY = 0, FOOD = 1, SUPER_FOOD = 4, NO_NODE = 9 };
 // The maze is a lattice of 8 x 7 lanes, 5 px wide and 8 px apart (walls of 3 px), with a wall of 1 px on the top and left edge of the
 // panel and 2 px on the right, and 1 px on the bottom. The clock box takes the middle of the middle row. Corridors are always one lane wide, and
 // the dots (junction, then every 4 px) sit on one grid in both directions.
+#if UM_PANEL_ROWS < 64
+// On a 32-row panel no clock sits in the maze: 8 x 8 lanes and only a small ghost house (4 lanes wide, 7 px tall) in the middle row
+const int NC = 8, NR = 8, NODES = NC * NR;
+const int XS[NC] = {1, 9, 17, 25, 33, 41, 49, 57};
+const int YS[NR] = {1, 9, 17, 25, 33, 41, 49, 57};
+const int MID = 3;
+const int BX0 = 17, BY0 = 25, BX1 = 45, BY1 = 31;          // the inside of the ghost house
+const int SLOT_COL0 = 2;                                   // the ghosts wait above lanes 2 to 5
+const int SLOT_X[4] = {17, 25, 33, 41}, SLOT_Y = BY1 - 5;
+const int TUNNEL_LEN = 13, LEVEL_X = BX0 + 1, LEVEL_Y = BY0 + 1, ROW_Y = BY1 - 5, SCORE_X = BX0 + 1, LIVES_X = BX1 - 17;
+const int OUT_R = 2, OUT_C = 4;
+#else
 const int NC = 8, NR = 7, NODES = NC * NR;
 const int XS[NC] = {1, 9, 17, 25, 33, 41, 49, 57};        // the lanes, sideways
 const int YS[NR] = {1, 9, 17, 29, 42, 50, 58};            // and down
@@ -27,18 +39,20 @@ const int TUNNEL_LEN = 13;                                 // pixels from the la
 const int LEVEL_X = BX0 + 1, LEVEL_Y = BY0 + 1;            // the level number, top left
 const int ROW_Y = BY1 - 5;                                 // the score (left) and the spare lives (right) sit on this row
 const int SCORE_X = BX0 + 1, LIVES_X = BX1 - 17;
+const int SLOT_COL0 = 1;                                   // the ghosts wait above lanes 1 to 4
 const int SLOT_X[4] = {9, 17, 25, 33}, SLOT_Y = BY1 - 5;   // the ghosts wait in a row at the bottom left of the box, over the score, each above a lane; the first one starts outside the box
 const int OUT_R = 2, OUT_C = 4;                            // where the first ghost starts, on the lane above the box
+#endif
 const unsigned long FREEZE_MS = 1000, CLEAR_MS = 2000, FLASH_MS = 250;   // everything stops FREEZE_MS when a ghost is eaten; the walls flash for CLEAR_MS when the maze is cleared
 const int START_R = 4, START_C = 3;                        // Pac-Man starts on the lane under the box, in the middle
 const int SPRITE = 5, GHOST_COUNT = 4;
 const int FLOOR_Y = BY1 + 1;                               // the wall under the box, where the ghosts leave
 const int START_LIVES = 3, MAX_LIVES = 4, EXTRA_LIFE_EVERY = 2000;   // a life more every 2000 points, up to three spares
 
-bool nodeExists(int r, int c) { return !(r == MID && c >= 1 && c <= NC - 2); }
+bool nodeExists(int r, int c) { return !(r == MID && c >= SLOT_COL0 && c <= NC - 1 - SLOT_COL0); }   // the box takes these lanes
 bool hOk(int r, int c) { return nodeExists(r, c) && nodeExists(r, c + 1); }
 bool vOk(int r, int c) { return nodeExists(r, c) && nodeExists(r + 1, c); }
-const int NODE_COUNT = NODES - (NC - 2);
+const int NODE_COUNT = NODES - (NC - 2 * SLOT_COL0);
 
 struct Links {
   bool h[NR][NC - 1];   // lane to the one on its right
@@ -147,7 +161,11 @@ int emptyExcess(const uint64_t open[64], int limit) {
 }
 
 // ---- making a maze, and making the next one look as little like the last as possible ----
+#if UM_PANEL_ROWS < 64
+const int TOTAL_LINKS = 99, MIN_CLOSED = 20, MIN_LOOPS = 13, MAX_EMPTY = 70;
+#else
 const int TOTAL_LINKS = 78, MIN_CLOSED = 16, MIN_LOOPS = 10, MAX_EMPTY = 70;
+#endif
 
 void randomCandidate(Links &l) {
   memset(&l, 0, sizeof(l));
@@ -498,7 +516,7 @@ bool ghostStart(int i, int &node, int &px, int &ban) {
   ban = -1;
   px = 0;
   if (g.mode == IN_HOUSE || g.mode == EXITING) {
-    node = nodeOf(START_R, g.slot + 1);
+    node = nodeOf(START_R, g.slot + SLOT_COL0);
     px = abs(g.x - ghostHomeX(i)) + max(0, YS[START_R] - g.y);
     if (g.mode == IN_HOUSE && g.leaveAt > millis()) px += (int)((g.leaveAt - millis()) / msAt(75));
     return true;
@@ -810,7 +828,7 @@ void ghostJunction(int i) {
 
   if (g.mode == EYES) {   // the shortest way to the lane under the box
     int dist[NODES];
-    dijkstra(dist, nullptr, nodeOf(START_R, 1), 0, -1, nullptr, 0);   // eyes always come back above the leftmost place
+    dijkstra(dist, nullptr, nodeOf(START_R, SLOT_COL0), 0, -1, nullptr, 0);   // eyes always come back above the leftmost place
     int best = -1, bestDist = INF;
     for (int d = 0; d < 4; d++) {
       int nr, nc, len;
@@ -890,7 +908,7 @@ void stepGhost(int i) {
     case ROAMING:
     case EYES: {
       if (nodeAt(g.x, g.y) >= 0) {
-        if (g.mode == EYES && rowAt(g.y) == START_R && colAt(g.x) == 1) {   // above the leftmost place: in, once no other ghost is using a hole
+        if (g.mode == EYES && rowAt(g.y) == START_R && colAt(g.x) == SLOT_COL0) {   // above the leftmost place: in, once no other ghost is using a hole
           bool busy = false;
           for (const Ghost &o : ghosts) if (o.mode == EXITING || o.mode == ENTERING) busy = true;
           if (busy) return;
@@ -1220,16 +1238,10 @@ void drawActors(MatrixPanel_I2S_DMA &d) {
 }
 
 #if UM_PANEL_ROWS < 64
-// The camera follows Pac-Man and stops at the edges of the maze, easing so it does not shake on every turn
+// The camera keeps Pac-Man in the middle of the window, pixel for pixel, and stops at the edges of the maze
 void aimCamera() {
-  static float fx = 16, fy = 16;
-  static unsigned long last = 0;
-  const unsigned long now = millis();
-  if (now - last < 20) return;
-  last = now;
-  const float tx = constrain(pac.x + SPRITE / 2 - VIEW / 2, 0, 64 - VIEW), ty = constrain(pac.y + SPRITE / 2 - VIEW / 2, 0, 64 - VIEW);
-  fx += (tx - fx) * 0.2f; fy += (ty - fy) * 0.2f;
-  camX = (int)(fx + 0.5f); camY = (int)(fy + 0.5f);
+  camX = constrain(pac.x + SPRITE / 2 - VIEW / 2, 0, 64 - VIEW);
+  camY = constrain(pac.y + SPRITE / 2 - VIEW / 2, 0, 64 - VIEW);
 }
 
 // The left half: hours over minutes, the score and three lives (spare bright, used dim); a ghost outside the window shows as two
