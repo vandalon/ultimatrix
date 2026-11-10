@@ -16,11 +16,12 @@ using namespace facekit;
 
 namespace {
 
-// A 32-row panel (kShort): two rows of invaders, a 7 row clock band, no shields (they sit off the panel), the formation drops one pixel at a time
+// A 32-row panel (kShort): two rows of invaders that start right under the 7 row clock band, low shields (4 rows), the formation drops one
+// pixel at a time, and the mystery ship waits until the invaders have come down far enough to leave its row free
 const bool kShort = layout::height < 64;
 const int COLS = 5, ROWS = kShort ? 2 : 3, PITCH_X = 10, PITCH_Y = kShort ? 6 : 7, INV_W = 7, INV_H = 5;
-const int HUD_LINE = kShort ? 7 : 14, UFO_Y = kShort ? 8 : 16, UFO_W = 7, TOP_Y = kShort ? 11 : 22;   // the top 14 rows are the clock and the score
-const int SHIELDS = 4, SHIELD_W = 10, SHIELD_H = 6, SHIELD_Y = kShort ? 100 : 49;
+const int HUD_LINE = kShort ? 7 : 14, UFO_Y = kShort ? 8 : 16, UFO_W = 7, TOP_Y = kShort ? 8 : 22;   // the top 14 rows are the clock and the score
+const int SHIELDS = 4, SHIELD_W = 10, SHIELD_H = kShort ? 4 : 6, SHIELD_Y = kShort ? 23 : 49;
 const int CANNON_Y = layout::height - 4, CANNON_W = 7, CANNON_H = 4, CANNON_MAX = 57;
 const int INVADED_Y = kShort ? 27 : 55;
 const int DROP = kShort ? 1 : 2;                                   // an invader on this row has reached the cannon
@@ -38,7 +39,7 @@ const char *const OCTO_B[INV_H] = {".#####.", "#######", "##.#.##", "#######", "
 const char *const BURST[INV_H] = {"#..#..#", ".#.#.#.", "..###..", ".#.#.#.", "#..#..#"};
 const char *const UFO_ROWS[3] = {"..###..", ".#####.", "o.o.o.o"};
 const char *const CANNON[CANNON_H] = {"...#...", "..###..", ".#####.", "#######"};
-const char *const SHIELD_SHAPE[SHIELD_H] = {"..######..", ".########.", "##########", "##########", "###....###", "###....###"};
+const char *const SHIELD_SHAPE[6] = {"..######..", ".########.", "##########", "##########", "###....###", "###....###"};
 
 const uint16_t kSquid = rgb(255, 80, 200), kCrab = rgb(60, 220, 255), kOcto = rgb(80, 255, 90), kUfo = rgb(255, 40, 40), kUfoLights = rgb(255, 230, 60);
 const uint16_t kShield = rgb(40, 200, 60), kCannon = rgb(150, 255, 150), kBomb = rgb(255, 230, 90), kBullet = rgb(255, 255, 255);
@@ -92,7 +93,7 @@ void addScore(long points) {
 void buildShields() {
   for (int s = 0; s < SHIELDS; s++)
     for (int y = 0; y < SHIELD_H; y++)
-      for (int x = 0; x < SHIELD_W; x++) shield[s][y][x] = SHIELD_SHAPE[y][x] == '#';
+      for (int x = 0; x < SHIELD_W; x++) shield[s][y][x] = SHIELD_SHAPE[kShort && y >= 2 ? y + 2 : y][x] == '#';   // short: the top two rows and the legs
 }
 
 // A shield pixel at panel position (x, y), if one is standing there
@@ -383,7 +384,7 @@ void runGame(ClockTime *time) {
       nextUfo += UFO_MS; ufoX += ufoDir;
       if (ufoX < -UFO_W - 1 || ufoX > 64) { ufoOn = false; break; }
     }
-  } else if (ufoPending && aliveCount > 3) spawnUfo();
+  } else if (ufoPending && aliveCount > 3 && (!kShort || formY >= UFO_Y + 4)) spawnUfo();   // on 32 rows only once its row is free
 }
 
 // ---- the picture ----
