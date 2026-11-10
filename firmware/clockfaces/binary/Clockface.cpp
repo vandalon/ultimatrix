@@ -16,7 +16,7 @@ namespace {
 // Two panel sizes (the last three numbers are the rows layout): the 64 x 64 panel (7 px dots, date row on top) and the 32 x 64 panel (4 px dots, date row on top, everything tighter)
 struct Layout { int dot, pitchX, pitchY, gap, top, dateDot, datePitch, dateY, monthX, rowPitchX, rowPitchY, rowTop, rowDot; };
 const Layout TALL = {7, 9, 11, 4, 15, 3, 5, 2, 43, 10, 17, 12, 7};
-const Layout SHORT = {4, 6, 6, 4, 6, 3, 5, 1, 43, 10, 8, 7, 5};   // rows: 5 px dots (odd, so diamonds and crosses are centred) at the 64-row horizontal pitch, 3 px between rows, 3 clear rows under the date and 4 at the bottom
+const Layout SHORT = {4, 6, 6, 4, 6, 3, 5, 1, 43, 10, 8, 8, 5};   // rows: 5 px dots (odd, so diamonds and crosses are centred) at the 64-row horizontal pitch, 3 px between rows, 4 clear rows under the date and 3 at the bottom
 
 const uint32_t FADE_MS = 550;   // a bit that changes lights up or dims over FADE_MS
 const uint8_t BITS[6] = {2, 4, 3, 4, 3, 4};
