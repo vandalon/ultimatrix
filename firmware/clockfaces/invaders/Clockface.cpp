@@ -136,6 +136,7 @@ unsigned long marchMs() {
 unsigned long dropMs() {
   long ms = 1100 - level * 110 - (COLS * ROWS - aliveCount) * 14;
   if (ms < 260) ms = 260;
+  if (kShort) ms = ms * 3 / 2;   // 32 rows: fewer bombs, the cannon has less room to dodge
   return ms / 2 + random(ms);
 }
 
@@ -189,8 +190,8 @@ void spawnUfo() {
 
 void marchFormation() {
   const int left = invaderX(leftCol()), right = invaderX(rightCol()) + INV_W;
-  static int edges = 0;   // 32 rows: the formation steps down at every second edge, so it takes about as long to land as on 64 rows
-  if ((formDir > 0 && right >= 63) || (formDir < 0 && left <= 1)) { formDir = -formDir; if (!kShort || ++edges % 2 == 0) formY += DROP; }
+  static int edges = 0;   // 32 rows: the formation steps down at every third edge, so it has more of its way to come down
+  if ((formDir > 0 && right >= 63) || (formDir < 0 && left <= 1)) { formDir = -formDir; if (!kShort || ++edges % 3 == 0) formY += DROP; }
   else formX += formDir;
   frameB = !frameB;
   // the invaders eat the shields they march over
