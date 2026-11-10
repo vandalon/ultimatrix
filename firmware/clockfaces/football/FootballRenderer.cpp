@@ -1458,10 +1458,11 @@ void drawClockShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int roll) {
     if (pts == INT16_MIN) snprintf(out, size, "%d %s", r + 1, code);
     else snprintf(out, size, "%d %s %d", r + 1, code, pts);
   };
+  const int kGapW = 4;   // pixels between two places
   auto passWidth = [&](const football::Group &g) {
     int w = 0;
     char text[16];
-    for (int r = 0; r < g.rows && r < 10; r++) { entry(g, r, text, sizeof(text)); w += facekit::miniWidth(text) + 6; }
+    for (int r = 0; r < g.rows && r < 10; r++) { entry(g, r, text, sizeof(text)); w += facekit::miniWidth(text) + kGapW; }
     return w;
   };
   const uint32_t kScrollMs = 2 * layout::frameMs;   // per pixel: a whole number of frames, so every step is the same
@@ -1504,7 +1505,7 @@ void drawClockShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int roll) {
         const char *points = strchr(rest, ' ');
         if (points) facekit::miniText(*d, points + 1, x + posWidth + 2 + facekit::miniWidth(club) + 2, 1, POINTS_GREY);
       }
-      x += width + 6;
+      x += width + kGapW;
     }
   }
 }
