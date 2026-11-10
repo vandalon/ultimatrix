@@ -12,18 +12,18 @@ namespace tetris {
 #ifndef UM_PANEL_ROWS
 #define UM_PANEL_ROWS 64
 #endif
-// A 32-row panel draws the blocks at one pixel, the time above the date, both centred
+// A 32-row panel shows only the time in blocks, as big as on 64 rows; the date is a line of text under it (drawn by the face)
 constexpr bool kShort = UM_PANEL_ROWS < 64;
-constexpr int kScale = kShort ? 1 : 2;          // panel pixels per block
+constexpr int kScale = 2;                       // panel pixels per block
 constexpr int kDigitSpacing = 7;   // blocks between digit origins
 constexpr int kGroupGap = 3;       // extra blocks between the first and the second pair of digits
-constexpr int kTimeBottom = kShort ? 15 : 26;    // row where the time lands
+constexpr int kTimeBottom = kShort ? 21 : 26;    // row where the time lands
 constexpr int kDateBottom = kShort ? 30 : 58;    // row where the date lands
 constexpr int kSeparatorY = kShort ? 24 : 45;    // the white mark between day and month
 constexpr int kSeparatorWidth = 2 * kScale;
 constexpr int kSeparatorHeight = kScale;
-constexpr int kColonTop = kShort ? 7 : 10;      // the two colon squares, kScale * 2 pixels each
-constexpr int kColonBottom = kShort ? 11 : 18;
+constexpr int kColonTop = kShort ? 5 : 10;      // the two colon squares, kScale * 2 pixels each
+constexpr int kColonBottom = kShort ? 13 : 18;
 constexpr int kBlank = -1;         // a digit slot that shows nothing
 
 // Pixels from the line's x to the left of the digit in this slot (0..3)

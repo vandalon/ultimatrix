@@ -12,7 +12,6 @@ TimeLayout timeLayout(int hour, int minute, bool zeroHour) {
   out.digits[2] = minute / 10;
   out.digits[3] = minute % 10;
   out.x = hour < 10 && !zeroHour ? -5 : hour < 20 ? -2 : 2;
-  if (kShort) out.x = out.x / 2 + 16;  // the positions are for 64 columns of two-pixel blocks
   // The colon moves right when the minutes start with the narrow 1
   out.colonX = out.x + (minute >= 10 && minute < 20 ? 2 * kScale : 0) + 2 * kDigitSpacing * kScale;
   return out;
@@ -39,7 +38,6 @@ DateLayout dateLayout(int day, int month) {
   } else {
     out.x = 2; out.separatorX = 34;
   }
-  if (kShort) { out.x = out.x / 2 + 16; out.separatorX = out.separatorX / 2 + 16; }
   return out;
 }
 

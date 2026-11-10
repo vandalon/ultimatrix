@@ -94,7 +94,10 @@ const Frame &TetrisScreens::advance(const Input &in) {
   if (_frame.phase == Idle) {
     const uint16_t dateKey = in.month * 32 + in.day;
     const uint16_t timeKey = in.hour * 60 + in.minute;
-    if (dateKey != _dateKey) {
+    if (dateKey != _dateKey && tetris::kShort) {   // 32 rows: the date is text, nothing falls for it
+      _dateKey = dateKey;
+      if (timeKey != _timeKey) beginTime(in);
+    } else if (dateKey != _dateKey) {
       beginDate(in);
     } else if (timeKey != _timeKey) {
       beginTime(in);
