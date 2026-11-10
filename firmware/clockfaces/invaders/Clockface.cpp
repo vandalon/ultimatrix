@@ -19,7 +19,7 @@ namespace {
 // A 32-row panel (kShort): two rows of invaders, a 7 row clock band, no shields (they sit off the panel), the formation drops one pixel at a time
 const bool kShort = layout::height < 64;
 const int COLS = 5, ROWS = kShort ? 2 : 3, PITCH_X = 10, PITCH_Y = kShort ? 6 : 7, INV_W = 7, INV_H = 5;
-const int HUD_LINE = kShort ? 7 : 14, UFO_Y = kShort ? 9 : 16, UFO_W = 7, TOP_Y = kShort ? 13 : 22;   // the top 14 rows are the clock and the score
+const int HUD_LINE = kShort ? 7 : 14, UFO_Y = kShort ? 8 : 16, UFO_W = 7, TOP_Y = kShort ? 11 : 22;   // the top 14 rows are the clock and the score
 const int SHIELDS = 4, SHIELD_W = 10, SHIELD_H = 6, SHIELD_Y = kShort ? 100 : 49;
 const int CANNON_Y = layout::height - 4, CANNON_W = 7, CANNON_H = 4, CANNON_MAX = 57;
 const int INVADED_Y = kShort ? 27 : 55;
