@@ -117,7 +117,14 @@ void Clockface::setup(ClockTime *dateTime) {
 #endif
 }
 
-bool Clockface::animating() const { return animation.kind != animation.None; }
+// The goal animation, and on 32 rows the clock page (its table scrolls): the main loop then polls every few ms, so each 50 ms
+// frame is drawn on time and the scroll steps evenly
+bool Clockface::animating() const {
+#if UM_PANEL_ROWS < 64
+  if (screens.view == View::Clock) return true;
+#endif
+  return animation.kind != animation.None;
+}
 
 // Draws and shows the frame that is due, if any; true while the animation owns the screen
 static bool stepAnimation(MatrixPanel_I2S_DMA *display, unsigned long now) {
