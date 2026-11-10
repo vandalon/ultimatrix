@@ -288,7 +288,8 @@ int think(bool &fire) {
   const Skill &sk = SKILLS[skill];
   const unsigned long now = millis();
   fire = false;
-  if (threatened(px, sk.dodge)) {
+  const int reach = max(sk.dodge, 4);   // a bomb up to 4 px beside the cannon's middle can still hit its wide base: a spot nearer than that is not safe
+  if (threatened(px, reach)) {
     if (!threatSince) threatSince = now;
     if (now - threatSince >= sk.react) {
       for (int d = 1; d <= 20; d++) {
@@ -296,7 +297,7 @@ int think(bool &fire) {
         for (int k = 0; k < 2; k++) {
           const int x = px + (k ? -first : first) * d;
           if (x < 0 || x > CANNON_MAX) continue;
-          if (!threatened(x, sk.dodge)) return x > px ? 1 : -1;
+          if (!threatened(x, reach)) return x > px ? 1 : -1;
         }
       }
     }
@@ -319,7 +320,7 @@ int think(bool &fire) {
   const int off = target - (px + 3);
   if (abs(off) <= sk.aim) { fire = !bulletOn && now >= nextFire; return 0; }
   const int step = off > 0 ? 1 : -1;
-  return threatened(px + step, sk.dodge) ? 0 : step;   // wait rather than walk under a falling bomb
+  return threatened(px + step, reach) ? 0 : step;   // wait rather than walk under a falling bomb
 }
 
 void stepPlayer() {
