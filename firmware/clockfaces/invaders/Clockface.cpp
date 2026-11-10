@@ -136,7 +136,6 @@ unsigned long marchMs() {
 unsigned long dropMs() {
   long ms = 1100 - level * 110 - (COLS * ROWS - aliveCount) * 14;
   if (ms < 260) ms = 260;
-  if (kShort) ms = ms * 3 / 2;   // 32 rows: fewer bombs, the cannon has less room to dodge
   return ms / 2 + random(ms);
 }
 
@@ -318,7 +317,8 @@ int think(bool &fire) {
   if (target < 0) return 0;
   const int off = target - (px + 3);
   if (abs(off) <= sk.aim) { fire = !bulletOn && now >= nextFire; return 0; }
-  return off > 0 ? 1 : -1;
+  const int step = off > 0 ? 1 : -1;
+  return threatened(px + step, sk.dodge) ? 0 : step;   // wait rather than walk under a falling bomb
 }
 
 void stepPlayer() {
