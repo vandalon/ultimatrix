@@ -209,6 +209,7 @@ If the board refuses to boot only with the panel plugged in, disconnect the HUB7
 | Random reboots at high brightness | Power supply too weak or wires too thin. Power the panel directly from the supply, and use a stronger supply. |
 | Board does not boot with the panel connected | A strapping pin is being held. See [Pin conflicts](#pin-conflicts). |
 | Dim, washed-out colours | Supply voltage sags under load. Measure 5 V at the panel connector. |
+| The setup QR code shows on a clock that was already set up | The saved Wi-Fi network was not there when the clock started (router off or still starting). The clock looks for it once a minute and restarts into normal use when it is back; no action is needed. If the network changed, join **UM-SETUP** and choose the new one. |
 
 ## Chaining and other sizes
 

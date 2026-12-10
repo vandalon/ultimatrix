@@ -2122,6 +2122,57 @@ static bool startupHealthy() {
 
 static bool provisioningRestart = false;  // the pending restart is into or out of Wi-Fi setup
 
+// The setup portal came up because the saved network was gone at start (router still starting after a power cut, or a restart
+// while the Wi-Fi was down). The portal itself never tries that network again, so the clock stayed off the network until a power
+// cycle. Once a minute, while no phone is on the setup access point: look for the saved networks, and close the portal when one
+// that was missing is back (the restart out of the setup display then connects as usual). A network that was there all the time
+// does not close it (wrong password: the user needs the portal). A hidden network cannot be seen: it gets a connection attempt.
+static void portalRetrySaved(bool portalNow) {
+  static uint32_t nextAt = 0;
+  static bool scanning = false, wasMissing = false, trying = false;
+  if (!portalNow || !setupRefreshRestart || portalCloseAt || restartAt) { scanning = false; return; }
+  const uint32_t now = millis();
+  if (WiFi.softAPgetStationNum() > 0) {  // someone is doing the setup: leave the radio alone
+    if (trying) { WiFi.disconnect(false, false); trying = false; }
+    scanning = false;
+    nextAt = now + 60000;
+    return;
+  }
+  if (scanning) {
+    const int found = WiFi.scanComplete();
+    if (found == WIFI_SCAN_RUNNING) return;
+    scanning = false;
+    if (found < 0) return;
+    wifinets::List known;
+    wifinets::load(known);
+    wifi_config_t conf = {};
+    const bool haveConf = esp_wifi_get_config(WIFI_IF_STA, &conf) == ESP_OK && conf.sta.ssid[0];
+    bool seen = false;
+    for (int i = 0; i < found && !seen; i++) {
+      const String ssid = WiFi.SSID(i);
+      if (haveConf && ssid == (const char *)conf.sta.ssid) seen = true;
+      for (int k = 0; k < known.count && !seen; k++) seen = ssid == known.net[k].ssid;
+    }
+    if (!seen) { wasMissing = true; return; }
+    if (wasMissing) { consoleLog("[Portal] the saved network is back: closing the setup portal\n"); portalCloseAt = now; }
+    return;
+  }
+  if (nextAt && (int32_t)(now - nextAt) < 0) return;
+  nextAt = now + 60000;
+  wifi_config_t conf = {};
+  if (esp_wifi_get_config(WIFI_IF_STA, &conf) != ESP_OK || !conf.sta.ssid[0]) return;  // nothing saved: the first setup
+  if (hiddenWifiSaved()) {
+    if (WiFi.status() == WL_CONNECTED) { consoleLog("[Portal] the saved hidden network connected: closing the setup portal\n"); portalCloseAt = now; return; }
+    if (trying) WiFi.disconnect(false, false);  // end the last attempt before the next one
+    WiFi.begin();
+    trying = true;
+    return;
+  }
+  if (WiFi.scanComplete() == WIFI_SCAN_RUNNING) return;  // the portal page is scanning
+  WiFi.scanNetworks(true);
+  scanning = true;
+}
+
 static void background() {
   wifi.process();
   if (portalCloseAt && (int32_t)(millis() - portalCloseAt) >= 0) {
@@ -2139,6 +2190,7 @@ static void background() {
   if (setupRefresh && !welcomeMode && !portalNow && !restartAt) { restartAt = millis() + 1000; provisioningRestart = true; consoleLog("[Portal] setup over: restarting out of the fast display\n"); }  // setup is over: restart out of the fast display (the face needs the memory and colour depth)
   if (portalActive && !portalNow && WiFi.status() != WL_CONNECTED) WiFi.begin();
   portalActive = portalNow;
+  portalRetrySaved(portalNow);
   if (!settingsServerStarted && WiFi.status() == WL_CONNECTED && !wifi.getConfigPortalActive()) {
     server.begin();
     settingsServerStarted = true;
