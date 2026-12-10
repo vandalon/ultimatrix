@@ -681,7 +681,7 @@ static void settingsState() {
   json += ",\"minimumBrightness\":" + String(s.minimumBrightness) + ",\"ldrDark\":" + String(s.ldrDark) + ",\"ldrLight\":" + String(s.ldrLight);
   json += ",\"nightEnabled\":" + String(s.nightEnabled ? "true" : "false") + ",\"nightStart\":" + jsonText(minuteText(s.nightStart));
   json += ",\"nightEnd\":" + jsonText(minuteText(s.nightEnd)) + ",\"nightBrightness\":" + String(s.nightBrightness);
-  json += ",\"nightSun\":" + String(s.nightSun ? "true" : "false") + ",\"nightClock\":" + String(s.nightClock ? "true" : "false");
+  json += ",\"nightSun\":" + String(s.nightSun ? "true" : "false") + ",\"nightClock\":" + String(s.nightClock ? "true" : "false") + ",\"nightBinary\":" + String(s.nightBinary ? "true" : "false");
   json += ",\"timezone\":" + jsonText(s.timezone) + ",\"autoTimezone\":" + String(s.manualTimezone ? "false" : "true") + ",\"matchSecs\":" + String(s.matchSecs);
   json += ",\"resultMins\":" + String(s.resultMins) + ",\"timeStyle\":" + String(s.timeStyle);
   json += ",\"dither\":" + String(s.dither ? "true" : "false") + ",\"swapBlueGreen\":" + String(s.swapBlueGreen ? "true" : "false") + ",\"telnet\":" + String(s.telnet ? "true" : "false") + ",\"hiddenWifi\":" + String(s.hiddenWifi ? "true" : "false") + ",\"autoUpdate\":" + String(s.autoUpdate ? "true" : "false") + ",\"usagePing\":" + String(s.usagePing ? "true" : "false");
@@ -974,6 +974,7 @@ static void saveSettings() {
     s.minimumBrightness = minimum; s.nightEnabled = server.hasArg("nightEnabled");
     s.nightSun = server.hasArg("nightSun");
     s.nightClock = server.hasArg("nightClock");
+    s.nightBinary = server.hasArg("nightBinary");
     if (s.nightSun && !s.hasLocation) { geoWanted = true; geoFails = 0; }  // sunrise and sunset need the network's location: looked up in the background
     if (s.nightEnabled && !s.nightSun && s.nightStart == s.nightEnd) { settingsResponse(400, "Choose different start and end times for night mode."); return; }
   }
@@ -1386,6 +1387,7 @@ static uint32_t pingToday = 0;
 static void usagePingTask(void *) {
   char body[96];
   snprintf(body, sizeof(body), "{\"face\":\"%s\",\"v\":\"%s\"}", UM_MODE_ID, firmwareUpdate.version());
+  {  // the download lock must be given back before vTaskDelete: a deleted task never runs its destructors, and the lock stayed taken for good
   std::unique_lock<std::mutex> budget(networkBudget(), std::try_to_lock);
   const size_t block = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
   if (!budget.owns_lock() || firmwareUpdating || block < 45000) consoleLog("[Ping] skipped (%s), retry in 30 min\n", !budget.owns_lock() ? "download busy" : firmwareUpdating ? "updating" : "low memory");
@@ -1405,6 +1407,7 @@ static void usagePingTask(void *) {
         pingDay = pingToday;
       }
     } else consoleLog("[Ping] could not connect, retry in 30 min\n");
+  }
   }
   pingBusy = false;
   vTaskDelete(nullptr);
@@ -2119,6 +2122,57 @@ static bool startupHealthy() {
 
 static bool provisioningRestart = false;  // the pending restart is into or out of Wi-Fi setup
 
+// The setup portal came up because the saved network was gone at start (router still starting after a power cut, or a restart
+// while the Wi-Fi was down). The portal itself never tries that network again, so the clock stayed off the network until a power
+// cycle. Once a minute, while no phone is on the setup access point: look for the saved networks, and close the portal when one
+// that was missing is back (the restart out of the setup display then connects as usual). A network that was there all the time
+// does not close it (wrong password: the user needs the portal). A hidden network cannot be seen: it gets a connection attempt.
+static void portalRetrySaved(bool portalNow) {
+  static uint32_t nextAt = 0;
+  static bool scanning = false, wasMissing = false, trying = false;
+  if (!portalNow || !setupRefreshRestart || portalCloseAt || restartAt) { scanning = false; return; }
+  const uint32_t now = millis();
+  if (WiFi.softAPgetStationNum() > 0) {  // someone is doing the setup: leave the radio alone
+    if (trying) { WiFi.disconnect(false, false); trying = false; }
+    scanning = false;
+    nextAt = now + 60000;
+    return;
+  }
+  if (scanning) {
+    const int found = WiFi.scanComplete();
+    if (found == WIFI_SCAN_RUNNING) return;
+    scanning = false;
+    if (found < 0) return;
+    wifinets::List known;
+    wifinets::load(known);
+    wifi_config_t conf = {};
+    const bool haveConf = esp_wifi_get_config(WIFI_IF_STA, &conf) == ESP_OK && conf.sta.ssid[0];
+    bool seen = false;
+    for (int i = 0; i < found && !seen; i++) {
+      const String ssid = WiFi.SSID(i);
+      if (haveConf && ssid == (const char *)conf.sta.ssid) seen = true;
+      for (int k = 0; k < known.count && !seen; k++) seen = ssid == known.net[k].ssid;
+    }
+    if (!seen) { wasMissing = true; return; }
+    if (wasMissing) { consoleLog("[Portal] the saved network is back: closing the setup portal\n"); portalCloseAt = now; }
+    return;
+  }
+  if (nextAt && (int32_t)(now - nextAt) < 0) return;
+  nextAt = now + 60000;
+  wifi_config_t conf = {};
+  if (esp_wifi_get_config(WIFI_IF_STA, &conf) != ESP_OK || !conf.sta.ssid[0]) return;  // nothing saved: the first setup
+  if (hiddenWifiSaved()) {
+    if (WiFi.status() == WL_CONNECTED) { consoleLog("[Portal] the saved hidden network connected: closing the setup portal\n"); portalCloseAt = now; return; }
+    if (trying) WiFi.disconnect(false, false);  // end the last attempt before the next one
+    WiFi.begin();
+    trying = true;
+    return;
+  }
+  if (WiFi.scanComplete() == WIFI_SCAN_RUNNING) return;  // the portal page is scanning
+  WiFi.scanNetworks(true);
+  scanning = true;
+}
+
 static void background() {
   wifi.process();
   if (portalCloseAt && (int32_t)(millis() - portalCloseAt) >= 0) {
@@ -2136,6 +2190,7 @@ static void background() {
   if (setupRefresh && !welcomeMode && !portalNow && !restartAt) { restartAt = millis() + 1000; provisioningRestart = true; consoleLog("[Portal] setup over: restarting out of the fast display\n"); }  // setup is over: restart out of the fast display (the face needs the memory and colour depth)
   if (portalActive && !portalNow && WiFi.status() != WL_CONNECTED) WiFi.begin();
   portalActive = portalNow;
+  portalRetrySaved(portalNow);
   if (!settingsServerStarted && WiFi.status() == WL_CONNECTED && !wifi.getConfigPortalActive()) {
     server.begin();
     settingsServerStarted = true;
@@ -2295,7 +2350,7 @@ static void nvsEraseKeys(const char *name, const char *const *keys, size_t count
 // Anything else there is left over from older firmware. Add a key here when the code starts storing a new one.
 static const char *const kKnownKeys[] = {
   "usagePing", "pingDay", "welcomeHidden", "welcomePending", "onboarded", "setupWifi", "setupRefresh", "adminPin",                                 // main.cpp
-  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "dither", "birthdays", "sports", "sportsLog", "pongBg", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv",                        // Settings.cpp
+  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "dither", "birthdays", "sports", "sportsLog", "pongBg", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv",                        // Settings.cpp
   "mqOn", "mqCam", "mqHost", "mqPort", "mqUser", "mqPass",                                                                 // Mqtt.cpp
   "wledS", "wledP", "wledT", "searchId", "searchTok",                                                                                    // WledState.cpp
   "haCfg", "haTile4", "haTile5", "haTile6", "haWasher", "haMedia", "haTok", "haEn", "haBarV", "haIcnV", "haWeather", "haOrder", "haPhono", "haNoInfo", "haCover", "haWeeks", "haExport", "haThin",  // HaConfig.cpp
