@@ -3,9 +3,6 @@
 #ifdef UM_GAMEPAD
 #include "Gamepad.h"
 #endif
-#ifdef UM_BLE_PROXY
-#include "BtProxy.h"
-#endif
 #include <atomic>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
@@ -51,7 +48,6 @@
 #endif
 #include <BackgroundWait.h>
 #include <BootScreen.h>
-#include <TlsPool.h>
 #include <Console.h>
 #include <TelnetConsole.h>
 #if defined(UM_PONG) || defined(UM_INVADERS) || defined(UM_TETRIS) || defined(UM_MARIO) || defined(UM_LUIGI)
@@ -91,16 +87,6 @@ std::atomic<bool> liveFavouriteOn{false};
 volatile bool faceBootDone = false;
 
 static MatrixPanel_I2S_DMA *display = nullptr;
-// The row-streaming statistics exist only in the classic ESP32 driver (HUB75_RING_STREAM); other chips report them as inactive.
-#ifdef HUB75_RING_STREAM
-using RingStatsT = MatrixPanel_I2S_DMA::RingStats;
-static RingStatsT ringStats() { return display->getRingStats(); }
-static bool ringLateEvent(uint32_t &seen, uint32_t &gapUs, uint32_t &pc, char *task, uint32_t *ms) { return display->nextLateEvent(seen, gapUs, pc, task, ms); }
-#else
-struct RingStatsT { bool active; uint32_t rows, missed, maxCycles, meanCycles, rowPeriodUs, gapMaxUs, late[4], flips, waits, waitUs, waitMaxUs; };
-static RingStatsT ringStats() { return RingStatsT{}; }
-static bool ringLateEvent(uint32_t &, uint32_t &, uint32_t &, char *, uint32_t *) { return false; }
-#endif
 static Clockface *face = nullptr;
 static ClockTime clockTime;
 static WebServer server(80);
@@ -401,17 +387,10 @@ static bool wledBusy(uint32_t now) { return wled::wanted(now); }  // WLED has th
 #else
 static bool wledBusy(uint32_t) { return false; }
 #endif
-#if defined(UM_GAMEPAD)
+#ifdef UM_GAMEPAD
 static bool btMode() { return gamepad::active(); }  // the Bluetooth controller runs: everything but Home Assistant's MQTT link stays off to keep the heap
-#elif defined(UM_PROXY_LEAN)
-static bool btMode() { return btproxy::enabled(); }  // Home and the sports faces on the classic ESP32: the proxy leaves too little heap, so WLED, DLNA and notices stay off while it is on (telnet stays)
 #else
 static bool btMode() { return false; }
-#endif
-#if defined(UM_PROXY_LEAN)
-static bool btNoTelnet() { return false; }  // telnet stays available in the lean proxy mode
-#else
-static bool btNoTelnet() { return btMode(); }
 #endif
 #if defined(UM_PONG) || defined(UM_INVADERS) || defined(UM_TETRIS) || defined(UM_MARIO) || defined(UM_LUIGI)
 static uint32_t playHoldUntil = 0;   // somebody is steering a game: what is not needed for it stays quiet until 20 s after the last move
@@ -454,14 +433,9 @@ static void mdnsBaseName(char *out, size_t size) {
   if (!used) strlcpy(out, "ultimatrix", size);
 }
 static uint32_t mdnsStartedAt = 0;  // for the telnet "mdns" command
-static char mdnsServices[64] = "";  // which services registered, for the telnet "mdns" command
+static char mdnsServices[48] = "";  // which services registered, for the telnet "mdns" command
 static void startMdns() {
-#ifdef UM_BLE_PROXY
-  const bool proxyOn = btproxy::active();   // the Bluetooth proxy needs mDNS even after memory trouble
-#else
-  const bool proxyOn = false;
-#endif
-  if ((memoryShed && !proxyOn) || updateChecking || !(face || welcomeMode)) return;  // after the face: what can be stopped again (mDNS, telnet) sits above the permanent allocations, so stopping it leaves one big free block
+  if (memoryShed || updateChecking || !(face || welcomeMode)) return;  // after the face: what can be stopped again (mDNS, telnet) sits above the permanent allocations, so stopping it leaves one big free block
   mdnsRetryAt = millis() + 15000;
   if (mdnsStarted) MDNS.end();
   char base[49];
@@ -480,18 +454,6 @@ static void startMdns() {
     const bool httpOk = MDNS.addService("http", "tcp", 80);
     snprintf(mdnsServices, sizeof(mdnsServices), "http %s", httpOk ? "ok" : "FAILED");
     if (Settings::getInstance()->telnet) MDNS.addService("telnet", "tcp", 23);
-#ifdef UM_BLE_PROXY
-    if (btproxy::active()) {   // Home Assistant finds the clock as an ESPHome device (Bluetooth proxy) through this record
-      const bool bleOk = MDNS.addService("esphomelib", "tcp", 6053);
-      uint8_t bm[6]; char bt[18]; esp_read_mac(bm, ESP_MAC_WIFI_STA); snprintf(bt, sizeof(bt), "%02x%02x%02x%02x%02x%02x", bm[0], bm[1], bm[2], bm[3], bm[4], bm[5]);
-      MDNS.addServiceTxt("esphomelib", "tcp", "version", "2026.11.1");
-      MDNS.addServiceTxt("esphomelib", "tcp", "mac", (const char *)bt);
-      MDNS.addServiceTxt("esphomelib", "tcp", "platform", "ESP32");
-      MDNS.addServiceTxt("esphomelib", "tcp", "network", "wifi");
-      size_t n = strlen(mdnsServices);
-      snprintf(mdnsServices + n, sizeof(mdnsServices) - n, ", ble %s", bleOk ? "ok" : "FAILED");
-    }
-#endif
 #ifdef UM_WLED_OVERLAY
     if (wled::enabled()) {  // Home Assistant finds the clock as a WLED device through this record
       const bool wledOk = wled::mdnsAdd();
@@ -704,12 +666,6 @@ static void settingsState() {
   json += ",\"lightReading\":" + String(displayControl.lightReading());
   json += ",\"nightActive\":" + String(displayControl.nightActive() ? "true" : "false");
   json += ",\"nvsFree\":" + String(nvsFreeEntries);
-#ifdef UM_WLED_OVERLAY
-  json += String(",\"wledOff\":") + (wled::suspendedNow() ? "true" : "false");  // off for this start (Bluetooth): no WLED, light page, canvas or animations
-#endif
-#if defined(UM_BLE_PROXY) && defined(UM_PROXY_LEAN)
-  json += String(",\"proxyLean\":") + (btproxy::enabled() ? "true" : "false");
-#endif
   json += ",\"pinSet\":" + String(adminpin::isSet() ? "true" : "false");
   json += ",\"nightWhy\":\"" + String(!Settings::getInstance()->nightClock ? "" : displayControl.roomDark() ? "dark" : displayControl.nightScheduled() ? "schedule" : "") + "\"";
   {
@@ -1231,7 +1187,7 @@ static void saveSettings() {
   if (displayReady) display->setRotation(s.rotation);
   if (timeChanged && face) clockTime.begin(s.timezone.c_str(), s.use24h, s.ntpServer.c_str(), "");
   if (consoleChanged) {
-    if (s.telnet && !telnetLow && !btNoTelnet()) { telnet.begin(telnetCommand, UM_TELNET_COMMON_HELP UM_TELNET_HELP); telnetStarted = true; }
+    if (s.telnet && !telnetLow && !btMode()) { telnet.begin(telnetCommand, UM_TELNET_COMMON_HELP UM_TELNET_HELP); telnetStarted = true; }
     else { telnet.stop(); telnetStarted = false; }
     if (WiFi.status() == WL_CONNECTED) startMdns();
   }
@@ -1314,7 +1270,7 @@ static void mqttSettingsChanged(const Settings &previous) {
   if ((previous.timezone != s.timezone || previous.use24h != s.use24h || previous.ntpServer != s.ntpServer) && face)
     clockTime.begin(s.timezone.c_str(), s.use24h, s.ntpServer.c_str(), "");
   if (previous.telnet != s.telnet) {
-    if (s.telnet && !telnetLow && !btNoTelnet()) { telnet.begin(telnetCommand, UM_TELNET_COMMON_HELP UM_TELNET_HELP); telnetStarted = true; }
+    if (s.telnet && !telnetLow && !btMode()) { telnet.begin(telnetCommand, UM_TELNET_COMMON_HELP UM_TELNET_HELP); telnetStarted = true; }
     else { telnet.stop(); telnetStarted = false; }
     if (WiFi.status() == WL_CONNECTED) startMdns();
   }
@@ -1358,28 +1314,16 @@ static void mqttUpdateInfo(Mqtt::UpdateInfo &out) {
   out.percent = status.busy && status.total ? (int)((uint64_t)status.received * 100 / status.total) : -1;
 }
 
-// Home with the Bluetooth proxy on the classic ESP32: MQTT stays off (its task and buffers are what the Wi-Fi driver ran short of).
-// The saved setting is kept and applies again when the proxy is switched off.
-static bool mqttOffForProxy() {
-#if defined(UM_BLE_PROXY) && defined(UM_PROXY_LEAN) && defined(UM_HOME)
-  return btproxy::enabled();
-#else
-  return false;
-#endif
-}
-
 static void mqttState() {
   const Mqtt::Config &c = Mqtt::instance().config();
   char status[80];
   Mqtt::instance().status(status, sizeof(status));
-  if (c.enabled && mqttOffForProxy()) strlcpy(status, "Off while the Bluetooth proxy is on: Home on this board needs the memory.", sizeof(status));
   server.send(200, "application/json", String("{\"enabled\":") + (c.enabled ? "true" : "false") + ",\"screenCamera\":" + (c.screenCamera ? "true" : "false") + ",\"host\":" + jsonText(c.host) + ",\"port\":" + c.port +
               ",\"user\":" + jsonText(c.user) + ",\"passwordSet\":" + (c.pass[0] ? "true" : "false") +
-              ",\"connected\":" + (Mqtt::instance().connected() ? "true" : "false") + ",\"blockedByProxy\":" + (mqttOffForProxy() ? "true" : "false") + ",\"status\":" + jsonText(status) + "}");
+              ",\"connected\":" + (Mqtt::instance().connected() ? "true" : "false") + ",\"status\":" + jsonText(status) + "}");
 }
 
 static void mqttSave() {
-  if (mqttOffForProxy()) { settingsResponse(409, "MQTT is off while the Bluetooth proxy is on."); return; }
   Mqtt::Config c = Mqtt::instance().config();
   c.enabled = server.arg("enabled") == "1";
   c.screenCamera = server.arg("screenCamera") == "1";
@@ -1676,7 +1620,7 @@ static void reportCpu() {
     unsigned busy0 = 100 - std::min(100u, (unsigned)(100ull * (uint32_t)(idle[0] - lastIdle[0]) / wall));
     unsigned busy1 = 100 - std::min(100u, (unsigned)(100ull * (uint32_t)(idle[1] - lastIdle[1]) / wall));
     unsigned ring = 0;
-    RingStatsT rs = ringStats();
+    MatrixPanel_I2S_DMA::RingStats rs = display->getRingStats();
     if (rs.active) ring = (unsigned)(100ull * (uint32_t)(rs.rows - lastRows) * rs.meanCycles / ((uint64_t)getCpuFrequencyMhz() * wall));
     if (rs.active) lastRows = rs.rows;
     consoleLog("[Cpu] core0 busy %u%%, core1 busy %u%% (ring refill %u%% of one core is counted as idle: add it to its core)\n", busy0, busy1, ring);
@@ -1692,7 +1636,7 @@ static void mqttCpuUsage(Mqtt::CpuInfo &out) {
   static uint32_t lastIdle[2] = {0, 0}, lastRows = 0;
   const uint32_t idle[2] = {ulTaskGetIdleRunTimeCounterForCore(0), ulTaskGetIdleRunTimeCounterForCore(1)};
   const int64_t now = esp_timer_get_time();
-  const auto rs = ringStats();
+  const auto rs = display->getRingStats();
   if (lastUs && now > lastUs) {
     const uint64_t wall = now - lastUs;
     unsigned total = 0;
@@ -1726,7 +1670,7 @@ static void reportMemory() {
       (unsigned)uxTaskGetStackHighWaterMark(nullptr), (unsigned)failures, (unsigned)walkUs, (unsigned)millis());
   if (displayReady) reportCpu();
   if (displayReady) {
-    RingStatsT rs = ringStats();
+    MatrixPanel_I2S_DMA::RingStats rs = display->getRingStats();
     if (rs.active)
       consoleLog("[Ring] rows=%u missed=%u mean=%u longest=%u us of %u us per row\n", (unsigned)rs.rows, (unsigned)rs.missed,
           (unsigned)(rs.meanCycles / getCpuFrequencyMhz()), (unsigned)(rs.maxCycles / getCpuFrequencyMhz()), (unsigned)rs.rowPeriodUs);
@@ -1738,7 +1682,7 @@ static void reportMemory() {
           (unsigned)rs.late[0], (unsigned)rs.late[1], (unsigned)rs.late[2], (unsigned)rs.late[3]);
     static uint32_t lateSeen = 0;
     uint32_t gapUs, pc, at; char task[9];
-    while (rs.active && ringLateEvent(lateSeen, gapUs, pc, task, &at))
+    while (rs.active && display->nextLateEvent(lateSeen, gapUs, pc, task, &at))
       consoleLog("[Ring] late: at=%u ms gap=%u us pc=0x%08x task=%s\n", (unsigned)at, (unsigned)gapUs, (unsigned)pc, task);
   }
 }
@@ -1754,12 +1698,7 @@ static void shedOnLowMemory() {
   if (!bootDone || memoryShed) return;
   memoryShed = true;
   telnet.stop(); telnetStarted = false; telnetLow = true;  // telnet comes back by itself once memory is free again (main loop)
-#ifdef UM_BLE_PROXY
-  const bool keepMdns = btproxy::active();   // Home Assistant finds the Bluetooth proxy only through this record
-#else
-  const bool keepMdns = false;
-#endif
-  if (mdnsStarted && !keepMdns) { MDNS.end(); mdnsStarted = false; }
+  if (mdnsStarted) { MDNS.end(); mdnsStarted = false; }
 #ifdef UM_WLED_OVERLAY
   wled::service(false);  // the UDP listeners and the drawing buffer go too
 #endif
@@ -2035,9 +1974,6 @@ static bool publicHostName(String host) {
 // The WebServer picks a request's handler when it has read the request line only, before the headers (so Host is still the previous
 // request's). The guard therefore takes every request that has a route, remembers the real handler, and decides in handle(), when the
 // headers are known: it answers 403, or passes the request on to the real handler (body limits and raw reads are forwarded too).
-static std::atomic<uint32_t> webSeenAt{0};  // the last web request: someone has the settings page open
-static bool webPageActive() { const uint32_t at = webSeenAt.load(); return at && millis() - at < 10000; }
-
 class HostGuard : public RequestHandler {
 public:
   bool canHandle(WebServer &web, HTTPMethod method, const String &uri) override {
@@ -2050,7 +1986,6 @@ public:
   void upload(WebServer &web, const String &uri, HTTPUpload &up) override { if (_target) _target->upload(web, uri, up); }
   void raw(WebServer &web, const String &uri, HTTPRaw &raw) override { if (_target) _target->raw(web, uri, raw); }
   bool handle(WebServer &web, HTTPMethod method, const String &uri) override {
-    if (method != HTTP_GET || (uri != "/api/firmware" && uri != "/api/btproxy")) webSeenAt = millis() ? millis() : 1;  // the two status polls alone do not count
     const bool clientOk = accessAllowed(web.client().remoteIP(), Settings::getInstance()->accessScope);
     if (!clientOk || (!Settings::getInstance()->anyHost && publicHostName(web.hostHeader()))) {
       web.send(403, "text/plain", clientOk ? "This clock does not answer to public host names. Open it by its address or its .local name."
@@ -2254,7 +2189,7 @@ static void background() {
       }
     } else lowSince = 0;
   }
-  if (!telnetStarted && face && !telnetLow && !btNoTelnet() && Settings::getInstance()->telnet) { telnetStarted = true; telnet.begin(telnetCommand, UM_TELNET_COMMON_HELP UM_TELNET_HELP); }
+  if (!telnetStarted && face && !telnetLow && !btMode() && Settings::getInstance()->telnet) { telnetStarted = true; telnet.begin(telnetCommand, UM_TELNET_COMMON_HELP UM_TELNET_HELP); }
   if (!portalActive && WiFi.status() == WL_CONNECTED && !mdnsStarted && (int32_t)(now - mdnsRetryAt) >= 0) startMdns();
   if (!portalActive && WiFi.status() == WL_CONNECTED) watchMdns(now);
 #ifdef UM_WLED_OVERLAY
@@ -2264,13 +2199,6 @@ static void background() {
   firmwareUpdate.confirmBoot(startupHealthy(), now, memoryAllocationFailures.load());
   FirmwareUpdate::Status updateStatus; firmwareUpdate.status(updateStatus);
   if (updateStatus.ready && !restartAt) restartAt = now + 1500;
-#ifdef UM_BLE_PROXY
-  {  // An update or face install stops the Bluetooth proxy and gets its memory; if the install fails, a restart brings the proxy back
-    static bool proxyStopped = false;
-    if (updateStatus.busy && !firmwareUpdate.stagingOnly() && btproxy::shutdown()) proxyStopped = true;   // preparing a face in the spare slot keeps the proxy (no restart follows)
-    if (proxyStopped && updateStatus.failed && !updateStatus.busy && !restartAt) restartAt = now + 5000;
-  }
-#endif
   if (scheduledMode[0]) {
     // Signed manifest and TLS need a valid clock, so wait for NTP before starting.
     if (WiFi.status() == WL_CONNECTED && time(nullptr) > 1700000000 && !FirmwareUpdate::pendingVerification()) {  // a new image still being verified cannot write another one
@@ -2298,23 +2226,7 @@ static void background() {
   if (!btMode() && !playing(now)) notice::poll(now);
   if (!btMode() && !playing(now)) dlna::poll(now, bootDone && !portalActive && !welcomeMode && !updateOnly && WiFi.status() == WL_CONNECTED);
   Mqtt::instance().setBusy(playing(now));
-#if defined(UM_BLE_PROXY) && defined(UM_PROXY_LEAN)
-  if (btproxy::enabled()) {  // Home and the sports faces on the classic ESP32: the proxy stops scanning for the biggest moments on the heap
-    bool busy;
-    {  // a feed download (ESPN, schedules, pictures) holds the shared download lock for its whole fetch and parse
-      std::unique_lock<std::mutex> gate(networkBudget(), std::try_to_lock);
-      busy = !gate.owns_lock();
-    }
-#ifdef UM_HOME
-    const auto ha = HaClient::instance().state();  // the Home Assistant link signing in (TLS handshake)
-    busy = busy || ha == HaClient::CONNECTING || ha == HaClient::AUTHENTICATING || ha == HaClient::SUBSCRIBING;
-#else
-    notice::holdFeeds(notice::HOLD_WEB_PAGE, webPageActive());  // the sports feeds park while the settings page is open (the browser loads many files at once); Home keeps its link, the page uses it
-#endif
-    btproxy::hold(busy || webPageActive());
-  }
-#endif
-  Mqtt::instance().poll(now, bootDone && !portalActive && !welcomeMode && !updateOnly && !mqttOffForProxy() && WiFi.status() == WL_CONNECTED);
+  Mqtt::instance().poll(now, bootDone && !portalActive && !welcomeMode && !updateOnly && WiFi.status() == WL_CONNECTED);
   if (!playing(now)) autoUpdate(now);
   if (!playing(now)) usagePing(now);
 #ifdef UM_SPORTS_SWITCH
@@ -2387,7 +2299,6 @@ static void nvsEraseKeys(const char *name, const char *const *keys, size_t count
 static const char *const kKnownKeys[] = {
   "usagePing", "pingDay", "welcomeHidden", "welcomePending", "onboarded", "setupWifi", "setupRefresh", "adminPin",                                 // main.cpp
   "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "dither", "birthdays", "sports", "sportsLog", "pongBg", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv",                        // Settings.cpp
-  "btProxy",                                                                                                               // BtProxy.cpp
   "mqOn", "mqCam", "mqHost", "mqPort", "mqUser", "mqPass",                                                                 // Mqtt.cpp
   "wledS", "wledP", "wledT", "searchId", "searchTok",                                                                                    // WledState.cpp
   "haCfg", "haTile4", "haTile5", "haTile6", "haWasher", "haMedia", "haTok", "haEn", "haBarV", "haIcnV", "haWeather", "haOrder", "haPhono", "haNoInfo", "haCover", "haWeeks", "haExport", "haThin",  // HaConfig.cpp
@@ -2446,12 +2357,8 @@ static void watchNvs() {
 
 void setup() {
   Serial.begin(115200);
-  tlspool::reserve();
 #ifdef UM_GAMEPAD
   gamepad::boot();
-#endif
-#ifdef UM_BLE_PROXY
-  btproxy::boot();
 #endif
   heap_caps_register_failed_alloc_callback(allocationFailed);
   telnet.setWatcher(telnetWatch);
@@ -2464,8 +2371,6 @@ void setup() {
   wled::load();
 #ifdef UM_GAMEPAD
   if (gamepad::active()) wled::suspend(true);   // the Bluetooth controller takes the memory of WLED, the canvas and the GIFs
-#elif defined(UM_PROXY_LEAN)
-  if (btproxy::enabled()) wled::suspend(true);
 #endif
 #endif
 #ifdef UM_HOME
@@ -2487,27 +2392,11 @@ void setup() {
     consoleLog("[Boot] reset reason %d, setupWifi=%d setupRefreshRestart=%d welcomeMode=%d -> %s display\n", (int)esp_reset_reason(), (int)asked, (int)setupRefreshRestart, (int)welcomeMode, setupRefresh ? "fast setup" : "normal");
   }
   HUB75_I2S_CFG panel(layout::width, layout::height, 1);
-#if defined(CONFIG_IDF_TARGET_ESP32S3)
-  // Adafruit Matrix Portal S3: the HUB75 socket is wired to fixed pins
-  panel.gpio.r1 = 42; panel.gpio.g1 = 41; panel.gpio.b1 = 40;
-  panel.gpio.r2 = 38; panel.gpio.g2 = 39; panel.gpio.b2 = 37;
-  panel.gpio.a = 45; panel.gpio.b = 36; panel.gpio.c = 48; panel.gpio.d = 35; panel.gpio.e = 21;
-  panel.gpio.lat = 47; panel.gpio.oe = 14; panel.gpio.clk = 2;
-#else
   panel.gpio.e = 18;
-#endif
   panel.clkphase = false;
-#if defined(UM_BLE_PROXY) && defined(UM_PROXY_LEAN) && defined(UM_HOME)
-  panel.double_buff = !setupRefresh;  // Home with the proxy on the classic ESP32 pays for the second buffer with a shorter ring (below)
-#else
   panel.double_buff = !setupRefresh;  // the setup and welcome display is single buffered (static screens, half the DMA memory)
-#endif
   {  // The colour quality (PanelTier.h). The update-only boot has no face and every KB goes to the download: it takes the light level
-#if defined(UM_BLE_PROXY) && defined(UM_PROXY_LEAN) && defined(UM_HOME)
-    const paneltier::Tier &tier = updateOnly ? paneltier::kUpdateOnly : btproxy::enabled() ? paneltier::kHomeProxy : paneltier::kNormal;
-#else
     const paneltier::Tier &tier = updateOnly ? paneltier::kUpdateOnly : paneltier::kNormal;
-#endif
     panelLut = cie_lut_for_depth(tier.bits);
     panel.setPixelColorDepthBits(tier.bits);
     panel.i2sspeed = tier.mhz >= 20 ? HUB75_I2S_CFG::HZ_20M : HUB75_I2S_CFG::HZ_8M;
@@ -2519,9 +2408,6 @@ void setup() {
 #define UM_RING_ROWS 8
 #endif
   if (!setupRefresh) panel.ring_rows = UM_RING_ROWS;  // streaming mode: 8 rows of bit planes are kept, the rest is generated from a compact framebuffer (0 = keep every row)
-#if defined(UM_BLE_PROXY) && defined(UM_PROXY_LEAN)
-  if (!setupRefresh && btproxy::enabled()) panel.ring_rows = 4;  // the heap-hungry faces with the proxy: half the bit planes and DMA descriptors (about 7 KB)
-#endif
 
   if (setupRefresh) {
     panel.i2sspeed = HUB75_I2S_CFG::HZ_20M;
@@ -2529,12 +2415,8 @@ void setup() {
     panel.setPixelColorDepthBits(2);  // the setup QR is white on black: fewer bit planes give the fastest refresh, so cameras see no stripes (the library's minimum). The restart after setup returns to UM_PIXEL_DEPTH_BITS
   }
   if (s.swapBlueGreen) {
-#if defined(CONFIG_IDF_TARGET_ESP32S3)
-    std::swap(panel.gpio.b1, panel.gpio.g1); std::swap(panel.gpio.b2, panel.gpio.g2);
-#else
     panel.gpio.b1 = 26; panel.gpio.b2 = 12;
     panel.gpio.g1 = 27; panel.gpio.g2 = 13;
-#endif
   }
   display = new MatrixPanel_I2S_DMA(panel);
   if (display->begin()) {
@@ -2814,19 +2696,6 @@ var attempts=0,timer=setInterval(function(){if(++attempts>30){clearInterval(time
   postRoute("/api/gamepad/forget", []() { gamepad::forget(); server.send(204); });
 #endif
 #endif
-#ifdef UM_BLE_PROXY
-  server.on("/api/btproxy", HTTP_GET, []() {   // Bluetooth proxy for Home Assistant: switch, state, counters
-    String json = "{\"enabled\":" + String(btproxy::enabled() ? "true" : "false") + ",\"state\":\"" + String(btproxy::state()) + "\",\"client\":" + String(btproxy::clientConnected() ? "true" : "false") + ",\"sent\":" + String(btproxy::sent()) + ",\"dropped\":" + String(btproxy::dropped()) + "}";
-    server.send(200, "application/json", json);
-  });
-  postRoute("/api/btproxy/enable", []() {   // the memory is set aside (or given back) at the start, so this restarts the clock
-    const bool on = server.arg("on").toInt() != 0;
-    bool saved = btproxy::setEnabled(on);
-    if (!saved) { tidyNvs(true); saved = btproxy::setEnabled(on); }
-    if (!saved) { server.send(507, "text/plain", "The settings storage is full."); return; }
-    server.send(204); restartAt = millis() + 800;
-  });
-#endif
   server.on("/api/catalog", HTTP_GET, selectionCatalog);
 #ifdef UM_FOOTBALL_ONLY
   server.on("/api/teams", HTTP_GET, footballTeams);
@@ -2869,26 +2738,8 @@ var attempts=0,timer=setInterval(function(){if(++attempts>30){clearInterval(time
   backgroundWork() = background;
 }
 
-// Loop watchdog: Wi-Fi reconnects, the web server and the faces all run in this loop, so a call that never returns left the
-// clock off the network until someone pulled the plug (seen when MQTT was switched off with the Bluetooth proxy on). A timer
-// outside the loop restarts the clock when the loop has not come round for a minute; the next start logs it.
-static std::atomic<uint32_t> loopBeat{0};
-RTC_NOINIT_ATTR static uint32_t loopHangMagic;
-static void loopWatch(void *) {
-  const uint32_t beat = loopBeat.load(std::memory_order_relaxed);
-  if (beat && millis() - beat > 60000) { loopHangMagic = 0x4C4F4F50; esp_restart(); }
-}
-static void startLoopWatch() {
-  if (loopHangMagic == 0x4C4F4F50) { loopHangMagic = 0; consoleLog("[Boot] the previous run stopped responding and was restarted by the loop watchdog\n"); }
-  const esp_timer_create_args_t args = {.callback = loopWatch, .arg = nullptr, .dispatch_method = ESP_TIMER_TASK, .name = "loopwatch", .skip_unhandled_events = true};
-  esp_timer_handle_t timer = nullptr;
-  if (esp_timer_create(&args, &timer) == ESP_OK) esp_timer_start_periodic(timer, 5000000);
-}
-
 void loop() {
   uint32_t loopStart = millis();
-  if (!loopBeat.load(std::memory_order_relaxed)) startLoopWatch();
-  loopBeat.store(loopStart ? loopStart : 1, std::memory_order_relaxed);
   background();
   uint32_t backgroundMs = millis() - loopStart;
   if (portalActive && backgroundMs > 40) consoleLog("[Portal] background() took %u ms\n", (unsigned)backgroundMs);
@@ -2935,10 +2786,6 @@ void loop() {
 #ifdef UM_GAMEPAD
     gamepad::begin();
 #endif
-#ifdef UM_BLE_PROXY
-    btproxy::setFilter([](uint32_t ip) { return accessAllowed(IPAddress(ip), Settings::getInstance()->accessScope); });
-    btproxy::begin();
-#endif
 #ifdef UM_WLED_OVERLAY
     wled::attachPanel(*display);
 #endif
@@ -2982,7 +2829,7 @@ void loop() {
     bootTick();  // before the check below: it stamps connectedAt on the connect
     if (face && !portalActive && !bootDone && syncedAt) {
       uint32_t holdAt = millis();  // not the loop's `now`: bootTick() just stamped connectedAt/syncedAt/noticeAt with a later time, and an unsigned difference to it would wrap and end the notice at once
-      if (bootHoldOver(holdAt)) { bootDone = true; bootScreen.release(); consoleLog("[Boot] done at %u ms\n", (unsigned)holdAt); }
+      if (bootHoldOver(holdAt)) { bootDone = true; consoleLog("[Boot] done at %u ms\n", (unsigned)holdAt); }
     }
     const char *mqttDisplayMode = "boot";
     if (bootDone) {  // keeps drawing during an update: the feeds are parked, the face shows its last snapshot
@@ -3098,11 +2945,7 @@ static void clockTask(void *) {
   for (;;) loop();
 }
 
-#include "nvs_flash.h"
 extern "C" void app_main() {
-#ifdef UM_BLE_PROXY
-  nvs_flash_init(); btproxy::begin();   // TEST: controller first, before Arduino
-#endif
   initArduino();
   if (xTaskCreatePinnedToCore(clockTask, "ultimatrix", 8192, nullptr, 1, nullptr, 1) != pdPASS)
     ESP_LOGE("ultimatrix", "Could not allocate the clock task");
