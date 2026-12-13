@@ -157,7 +157,7 @@ void Settings::load() {
     brightness = record.brightness; rotation = record.rotation; matchSecs = record.matchSecs;
     memcpy(faceOptions, record.faceOptions, sizeof(faceOptions));
     numberFont = faceOptions[kNumberSlot]; timeStyle = faceOptions[kStyleSlot]; resultMins = record.resultMins;
-    ldrPin = record.ldrPin; minimumBrightness = record.minimumBrightness; nightBrightness = record.nightBrightness;
+    ldrPin = ldrPinAllowed(record.ldrPin) ? record.ldrPin : kLdrPin; minimumBrightness = record.minimumBrightness; nightBrightness = record.nightBrightness;
     ldrDark = record.ldrDark; ldrLight = record.ldrLight; nightStart = record.nightStart; nightEnd = record.nightEnd;
     swapBlueGreen = record.flags & (1U << 0); ballRoll = record.flags & (1U << 1);
     showRankings = record.flags & (1U << 2); f1Flags = record.flags & (1U << 3); telnet = record.flags & (1U << 4);
@@ -181,7 +181,11 @@ void Settings::load() {
   } else {
     // No valid record (a fresh or factory-reset clock; the keys of firmware before version 2 are erased at every start): the defaults
     rotation = 0; matchSecs = 8; resultMins = 120; timeStyle = 2; numberFont = 1;
+#ifdef CONFIG_IDF_TARGET_ESP32S3
+    autoBrightness = false;  // the board has no sensor wired, and an open pin can pass the probe: switched on by hand
+#else
     autoBrightness = lightSensorReadable(ldrPin);  // auto brightness on when a light sensor answers
+#endif
     minimumBrightness = 1;  // the lowest the slider allows
     brightness = autoBrightness ? 255 : 128;  // full with auto brightness, otherwise half
     swapBlueGreen = false; ballRoll = true; showRankings = true; f1Flags = false; telnet = false;

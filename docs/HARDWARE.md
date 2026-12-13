@@ -18,7 +18,7 @@ Also supported: the Adafruit Matrix Portal S3 (see [ESP32-S3](#esp32-s3)). Not s
 
 ## ESP32-S3
 
-The S3 images are built for the Adafruit Matrix Portal S3 (8 MB flash, 2 MB quad PSRAM). The panel plugs into its HUB75 socket, so there are no jumper wires. Other ESP32-S3 boards use different pins and memory, and these images do not start on them. Automatic brightness is not available: the board has no light sensor on a supported pin.
+The S3 images are built for the Adafruit Matrix Portal S3 (8 MB flash, 2 MB quad PSRAM). The panel plugs into its HUB75 socket, so there are no jumper wires. Other ESP32-S3 boards use different pins and memory, and these images do not start on them. For automatic brightness, wire a [light sensor](#light-sensor-optional).
 
 The pin map below is for the classic ESP32 only.
 
@@ -174,6 +174,8 @@ Automatic brightness needs a light-dependent resistor. Wire a voltage divider:
                    │
                   GND
 ```
+
+On the Matrix Portal S3, use A1 (GPIO 3, default), A2 (GPIO 9) or A3 (GPIO 10) and the board's 3.3 V. Automatic brightness is off until you switch it on. The rest of this paragraph is for the classic ESP32.
 
 GPIO 35 is the default. The settings page accepts GPIO 32, 33, 34, 35, 36 or 39, which are the ADC1 pins. GPIO 34 to 39 are input-only, which suits a sensor. After wiring, open the settings page and turn on Automatic brightness. Set the dark and light calibration values while the sensor is in each condition.
 

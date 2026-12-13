@@ -974,7 +974,7 @@ static void saveSettings() {
   }
   if (server.hasArg("ldrPin")) {
     long pin, dark, light, minimum;
-    if (!number("ldrPin", 32, 39, pin) || (pin != 32 && pin != 33 && pin != 34 && pin != 35 && pin != 36 && pin != 39) ||
+    if (!number("ldrPin", 0, 39, pin) || !ldrPinAllowed(pin) ||
         !number("ldrDark", 0, 4094, dark) || !number("ldrLight", 1, 4095, light) || light <= dark ||
         !number("minimumBrightness", 1, 255, minimum) ||
         !clockMinute("nightStart", s.nightStart) || !clockMinute("nightEnd", s.nightEnd)) {

@@ -1,4 +1,5 @@
 #pragma once
+#include <sdkconfig.h>
 #include <Arduino.h>
 #include <Preferences.h>
 #include <algorithm>
@@ -7,6 +8,15 @@
 
 #define UM_DEFAULT_FOOTBALL_LEAGUES "ned.1,ned.cup"
 #define UM_DEFAULT_FOOTBALL_TEAMS "449:NED:n"
+
+// Light sensor pins (ADC1, so they read while Wi-Fi is on). The Matrix Portal S3 brings out A1 to A3.
+#ifdef CONFIG_IDF_TARGET_ESP32S3
+constexpr uint8_t kLdrPin = 3;
+inline bool ldrPinAllowed(long pin) { return pin == 3 || pin == 9 || pin == 10; }
+#else
+constexpr uint8_t kLdrPin = 35;
+inline bool ldrPinAllowed(long pin) { return pin == 32 || pin == 33 || pin == 34 || pin == 35 || pin == 36 || pin == 39; }
+#endif
 
 struct Settings {
   uint8_t accessScope = 1;  // who may reach the web interface: 0 everything, 1 private (RFC 1918) networks (default), 2 the clock's own subnet
@@ -19,7 +29,7 @@ struct Settings {
   bool use24h = true;
   String ntpServer = "time.cloudflare.com";
   bool autoBrightness = false;
-  uint8_t ldrPin = 35;
+  uint8_t ldrPin = kLdrPin;
   uint16_t ldrDark = 50, ldrLight = 2500;
   uint8_t minimumBrightness = 1;  // the lowest the slider allows; 0 would switch the panel off
   bool nightEnabled = false;

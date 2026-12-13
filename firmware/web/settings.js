@@ -477,6 +477,7 @@ async function load() {
     if (data.mode === 'MotoGP') document.querySelector('[data-f1] .field > label').textContent = 'Favourite riders';
     if (racing) form.querySelector('[name=timeStyle] option[value="0"]').remove();
     for (const [name, outId] of [['pongLevel', '#pong-level-out'], ['tetrisLevel', '#tet-level-out']]) { const lv = field(name), out = document.querySelector(outId); if (lv && !lv.dataset.wired) { lv.dataset.wired = '1'; lv.addEventListener('input', () => { out.textContent = +lv.value + 1; }); } }
+    if (data.settings.ldrPin < 32) field('ldrPin').replaceChildren(...[['A1 (GPIO 3)', 3], ['A2 (GPIO 9)', 9], ['A3 (GPIO 10)', 10]].map(([label, pin]) => new Option(label, pin)));  // ESP32-S3
     Object.entries(data.settings).forEach(([name, value]) => { const input = field(name); if (!input) return; if (input.tagName === 'SELECT' && ![...input.options].some(o => o.value === String(value))) input.add(new Option(value, value)); if (input.type === 'checkbox') input.checked = Boolean(value); else input.value = name === 'use24h' ? (value ? '1' : '0') : name === 'timeStyle' && racing && Number(value) === 0 ? 2 : value; });
     for (const [name, outId] of [['pongLevel', '#pong-level-out'], ['tetrisLevel', '#tet-level-out']]) { const lv = field(name); if (lv) document.querySelector(outId).textContent = +lv.value + 1; }
     loadBirthdays(field('birthdays').value);

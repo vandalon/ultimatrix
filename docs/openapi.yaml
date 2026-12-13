@@ -1155,7 +1155,7 @@ components:
         use24h: { type: integer, enum: [0, 1], description: 'Time format. 1 = 24-hour, 0 = 12-hour (the status JSON reports it as a boolean, true = 24-hour)' }
         ntpServer: { type: string, description: 'Host name of the primary time server (NTP)' }
         autoBrightness: { type: boolean, description: 'Set the brightness from the light sensor on `ldrPin`' }
-        ldrPin: { type: integer, minimum: 32, maximum: 39, description: 'GPIO pin the light sensor (LDR) is connected to: 32 to 39' }
+        ldrPin: { type: integer, minimum: 3, maximum: 39, description: 'GPIO pin the light sensor (LDR) is connected to. ESP32: 32 to 36 or 39 (default 35). ESP32-S3: 3, 9 or 10 (default 3)' }
         minimumBrightness: { type: integer, minimum: 1, maximum: 255, default: 1, description: 'Brightness the clock shows at the darkest sensor reading, 1 to 255. With calibration (`floor` in `/api/dim-colour`) the slider starts at the calibrated lowest level' }
         ldrDark: { type: integer, minimum: 0, maximum: 4094, default: 50, description: 'Sensor reading of your darkest room. At or below it the brightness is `minimumBrightness` and the red night clock shows' }
         ldrLight: { type: integer, minimum: 1, maximum: 4095, default: 2500, description: 'Sensor reading of your brightest room. At or above it the brightness is `brightness`' }
