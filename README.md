@@ -99,7 +99,7 @@ The current target is a classic ESP32 Dev Module with 4 MiB of flash and one 64�
 
 You can change the display orientation and swap blue and green in settings. Automatic brightness needs a light sensor; its default pin is GPIO 35.
 
-64×32 panels and other ESP32 variants are not current build targets.
+An ESP32-S3 with 8 MB flash is also a build target, with [other pins](docs/HARDWARE.md#esp32-s3). 64×32 panels and other ESP32 variants are not build targets.
 
 ## Install
 
@@ -127,7 +127,7 @@ cd firmware
 ./tools/idf.sh football build
 ```
 
-Replace `football` with any build name in the table above. Each image is written to `firmware/build/<mode>/ultimatrix.bin`, with a separate build directory and SDK configuration for each mode.
+Replace `football` with any build name in the table above. For an ESP32-S3, put `UM_TARGET=esp32s3` before the `idf.sh` command. Each image is written to `firmware/build/<mode>/ultimatrix.bin` (`build/<mode>-s3/` for the S3), with a separate build directory and SDK configuration for each mode.
 
 For a first USB install, stay in `firmware/` and replace `PORT` with your board's serial port:
 
@@ -148,7 +148,7 @@ The installer above is the page in [web-flasher/](web-flasher/index.html). To ru
 ./tools/build-webflasher.sh football f1
 ```
 
-This writes a full flash image and a manifest for each built face into `web-flasher/firmware/`. From the repository root, you can serve the page locally:
+This writes a full flash image for each built face and chip, and a manifest for each face, into `web-flasher/firmware/`. From the repository root, you can serve the page locally:
 
 ```sh
 python3 -m http.server 8000 --directory web-flasher
@@ -330,7 +330,7 @@ python3 firmware/tools/package-firmware.py
 
 It writes the built faces and signed manifests to `dist/firmware/`, in the folder layout expected by a private server. Keep the signing key private. Self-hosted face installation has been confirmed on a device.
 
-The [release workflow](.github/workflows/release.yml) builds all fourteen faces when a `v*` tag is pushed. It signs the update manifests, creates a GitHub release and deploys the browser flasher and an update-file mirror to GitHub Pages. It needs the `UPDATE_SIGNING_KEY` repository secret and GitHub Pages configured for Actions. This workflow has not yet been checked end to end.
+The [release workflow](.github/workflows/release.yml) builds all fifteen faces for the ESP32 and the ESP32-S3 when a `v*` tag is pushed. It signs the update manifests, creates a GitHub release and deploys the browser flasher and an update-file mirror to GitHub Pages. It needs the `UPDATE_SIGNING_KEY` repository secret and GitHub Pages configured for Actions. This workflow has not yet been checked end to end.
 
 ## Display quality
 
@@ -374,7 +374,7 @@ These images were rendered from the current code on 14 October 2026. They help r
 
 As of 2 November 2026 (v0.9.2 betas), the firmware builds with ESP-IDF and Arduino as a component. The shared runtime, local setup and settings, brightness and night display, signed updater, fourteen faces, Home Assistant and MQTT control, the WLED overlay, Canvas and GIF saving, picture notifications and the Storage page are implemented. The drawing and feed code are still being cleaned up.
 
-The release workflow builds all fourteen faces, and the v0.8.0 release built successfully. A build does not mean every face has been checked on a panel after every change. The recent Words transitions have been checked in native previews and browser mocks. Pac-Man is now the former Pac-Man Classic (the older random-maze Pac-Man is gone) and has been flashed and run on a panel. Space Invaders and Pong have been flashed and played on a panel during development; the Invaders update after the last changes (fonts, date backdrop, ship icons) has been flashed but not played through.
+The release workflow builds all faces, and the v0.8.0 release built successfully. A build does not mean every face has been checked on a panel after every change. The recent Words transitions have been checked in native previews and browser mocks. Pac-Man is now the former Pac-Man Classic (the older random-maze Pac-Man is gone) and has been flashed and run on a panel. Space Invaders and Pong have been flashed and played on a panel during development; the Invaders update after the last changes (fonts, date backdrop, ship icons) has been flashed but not played through.
 
 Football and Home have had device checks, including feeds, saved settings, telnet, picture notifications, GIF search, the Storage page. A clock has updated itself over Wi-Fi from a GitHub release. F1 has had a short device check of memory use, update checking and its cache.
 

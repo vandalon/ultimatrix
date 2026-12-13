@@ -21,6 +21,12 @@ extern "C" bool verifyRollbackLater() { return true; }
 
 namespace {
 constexpr char kMode[] = UM_MODE_ID;
+// Each chip has its own images: the ESP32-S3 release files and manifests carry "-s3" after the face name. The classic ESP32 names stay bare.
+#ifdef CONFIG_IDF_TARGET_ESP32S3
+#define UM_CHIP_SUFFIX "-s3"
+#else
+#define UM_CHIP_SUFFIX ""
+#endif
 constexpr size_t kServerMax = 96;
 constexpr size_t kMinFreeBlock = 16 * 1024;  // estimate for the HTTP client and hashing; tune from device logs
 constexpr size_t kMinFreeBlockTls = 28 * 1024;  // GitHub is HTTPS: one TLS session at a time
@@ -38,8 +44,8 @@ bool customServer(char *out, size_t size) {
 }
 void fileUrl(char *url, size_t size, const char *mode, const char *name) {
   char server[kServerMax];
-  if (customServer(server, sizeof(server))) snprintf(url, size, "%s/%s/%s", server, mode, name);
-  else snprintf(url, size, "https://github.com/%s/releases/latest/download/%s-%s", kUpdateRepo, mode, name);
+  if (customServer(server, sizeof(server))) snprintf(url, size, "%s/%s" UM_CHIP_SUFFIX "/%s", server, mode, name);
+  else snprintf(url, size, "https://github.com/%s/releases/latest/download/%s" UM_CHIP_SUFFIX "-%s", kUpdateRepo, mode, name);
 }
 // Replay history is kept per source, so test releases on a private server do not block the GitHub ones.
 void historyKey(char *key, size_t size, const char *mode) {
@@ -213,9 +219,10 @@ const char *fetchManifest(const char *target, Manifest &out, const esp_partition
   cJSON *schema = cJSON_GetObjectItemCaseSensitive(info.get(), "schema");
   cJSON *length = cJSON_GetObjectItemCaseSensitive(info.get(), "size");
   const char *image = text(info.get(), "image");
+  char asset[24]; snprintf(asset, sizeof(asset), "%s" UM_CHIP_SUFFIX, target);
   bool filename = strlen(image) > 4 && strlen(image) < sizeof(out.image) && strstr(image, "..") == nullptr;
   for (const char *p = image; *p; ++p) filename &= isalnum((unsigned char)*p) || *p == '-' || *p == '_' || *p == '.';
-  if (!schema || schema->valueint != 1 || strcmp(text(info.get(), "mode"), target) || !filename || !partition ||
+  if (!schema || schema->valueint != 1 || strcmp(text(info.get(), "mode"), asset) || !filename || !partition ||
       !cJSON_IsNumber(length) || length->valuedouble < 288 || length->valuedouble > partition->size ||
       length->valuedouble != length->valueint || !hashBytes(text(info.get(), "sha256"), out.sha256) ||
       !hashBytes(text(info.get(), "elfSha256"), out.elfSha256)) return "Update manifest does not match this clock.";
@@ -422,7 +429,7 @@ void FirmwareUpdate::run() {
   esp_image_header_t imageHeader; esp_app_desc_t description;
   memcpy(&imageHeader, buffer, sizeof(imageHeader));
   memcpy(&description, buffer + sizeof(imageHeader) + sizeof(esp_image_segment_header_t), sizeof(description));
-  if (imageHeader.magic != ESP_IMAGE_HEADER_MAGIC || imageHeader.chip_id != ESP_CHIP_ID_ESP32 ||
+  if (imageHeader.magic != ESP_IMAGE_HEADER_MAGIC || imageHeader.chip_id != CONFIG_IDF_FIRMWARE_CHIP_ID ||
       description.magic_word != ESP_APP_DESC_MAGIC_WORD || strncmp(description.project_name, "ultimatrix", sizeof(description.project_name)) ||
       strncmp(description.version, info.version, sizeof(description.version)) || memcmp(description.app_elf_sha256, elfHash, sizeof(info.elfSha256))) {
     message("This is not a matching Ultimatrix application image.", true); return;

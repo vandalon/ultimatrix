@@ -11,4 +11,4 @@ if [ "$(git -C "$IDF_PATH" describe --tags --exact-match HEAD)" != "v5.5.5" ]; t
   echo "Ultimatrix requires ESP-IDF v5.5.5. Existing SDK left untouched." >&2
   exit 1
 fi
-"$IDF_PATH/install.sh" esp32
+"$IDF_PATH/install.sh" esp32,esp32s3

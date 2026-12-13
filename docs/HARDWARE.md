@@ -14,7 +14,20 @@ How to connect an ESP32 to a 64×64 HUB75 LED panel and power it. For flashing t
 | USB data cable | For the first flash. Charge-only cables do not work. |
 | Optional: LDR and 10 kΩ resistor | For automatic brightness. |
 
-Not supported: 64×32 panels, ESP32-S2, S3, C3 and C6 boards (the driver uses the classic ESP32's I2S peripheral), and boards with PSRAM modules (WROVER, see [Pin conflicts](#pin-conflicts)).
+Also supported: ESP32-S3 boards (see [ESP32-S3](#esp32-s3)). Not supported: 64×32 panels, ESP32-S2, C3 and C6 boards, and classic ESP32 boards with PSRAM modules (WROVER, see [Pin conflicts](#pin-conflicts)).
+
+## ESP32-S3
+
+The S3 images are built for a module with 8 MB flash and 8 MB octal PSRAM (N8R8). A module with more flash also works. A module without octal PSRAM starts with internal RAM only, and this is not tested. A 4 MB module does not work.
+
+| HUB75 signals | ESP32-S3 GPIOs, in the same order |
+| --- | --- |
+| R1, G1, B1 | 4, 5, 6 |
+| R2, G2, B2 | 7, 15, 16 |
+| A, B, C, D, E | 18, 8, 3, 42, 21 |
+| CLK, LAT, OE | 41, 40, 2 |
+
+The pin map below is for the classic ESP32 only.
 
 ## Default wiring
 
@@ -119,7 +132,8 @@ The firmware is built and tested on a classic ESP32 Dev Module with 4 MiB flash.
 | ESP32 Trinity (Brian Lough) | Yes | Has a HUB75 connector wired to this exact pinout, so no jumper wires are needed. |
 | Other WROOM-32 boards | Usually | Check that GPIO 4, 5, 12–19, 23, 25–27 are all brought out. Some small boards (Lolin D32, Feather-style, mini boards) do not expose every pin or label them differently. |
 | ESP32-WROVER boards, ESP32-CAM | No | They use GPIO 16 and 17 for PSRAM or the camera. |
-| ESP32-S2, S3, C3, C6 | No | Not supported by the panel driver. |
+| ESP32-S3 with 8 MB flash or more | Yes | Its own images and E pin, see [ESP32-S3](#esp32-s3). |
+| ESP32-S2, C3, C6 | No | Not supported by the panel driver. |
 
 Boards other than the DevKit V1 class have not been tested by the project. If you get one working, a note in an issue helps others.
 

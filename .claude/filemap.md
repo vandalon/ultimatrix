@@ -6,7 +6,7 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 15 clock fa
 - .claude/filemap.md: this routing index; update affected entries when files change purpose
 - HANDOFF.txt, WORKLOG.txt: current shared session handoff (read first); local work log (both gitignored)
 - README.md: user docs for all clock faces and the HTTP API (links the OpenAPI docs). LICENSE*, THIRD_PARTY_NOTICES.md, LICENSE_SCOPE.md: licensing
-- .github/workflows/release.yml: release CI
+- .github/workflows/release.yml: release CI (every face for esp32 and esp32s3)
 - .gitignore: local tooling, build output and handoff/log exclusions
 - docs/openapi.yaml: OpenAPI 3.0 description of the clock's HTTP API (routes, parameters, access rules); .github/workflows/api-docs.yml builds it with Redoc and publishes it with GitHub Pages
 - docs/: HARDWARE.md (wiring, boards, power, LDR, troubleshooting), ARCHITECTURE.md (runtime/design), UPDATES.md (signed OTA)
@@ -18,8 +18,9 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 15 clock fa
 ## firmware/
 - CMakeLists.txt, main/idf_component.yml: ESP-IDF project and Arduino dependency
 - main/CMakeLists.txt: mode/source selection, generated timezone table, embedded web assets; MotoGP selects the F1 face
-- components/clock-libraries/CMakeLists.txt: vendored display/Wi-Fi libraries and shared panel colour-depth setting
+- components/clock-libraries/CMakeLists.txt: vendored display/Wi-Fi libraries and shared panel colour-depth setting; picks the panel bus per chip (I2S, or LCD_CAM on ESP32-S3)
 - partitions.csv, sdkconfig.defaults, dependencies.lock: partition table, IDF config, deps
+- partitions-esp32s3.csv, sdkconfig.defaults.esp32s3, dependencies.lock.esp32s3: ESP32-S3 overrides (8 MB flash, octal PSRAM) and its own component lock, used for that target
 - src/main.cpp: app entry (setup/loop), service wiring, dim-colour options and the calibrated brightness floor (GET/POST /api/dim-colour, NVS blob dimColour; panelBrightness() spreads user brightness 1..255 over floor..255; night level for the red night clock via dimColour night=, preview POST /api/night-test), mDNS peer detection with MAC-suffixed hostnames for multiple clocks, boot/geo-IP/update flow and web/API routes, read-only /api/screen BMP preview
 - HANDOFF.txt: older firmware-local notes; root HANDOFF.txt holds current state
 
@@ -95,7 +96,7 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 15 clock fa
 - wled.html: effects/presets controls and navigation; canvas.html: canvas and GIF views, visible-only live screen in the drawing editor, LED dot styling and pause-on-edit; static panel-ready UMIMG download from the editor; opening a page does not take over the panel
 
 ### tools/
-- idf.sh, setup-idf.sh: per-mode IDF command wrapper and SDK setup
+- idf.sh, setup-idf.sh: per-mode IDF command wrapper and SDK setup; UM_TARGET=esp32s3 builds into build/<mode>-s3
 - build-bridge.sh: builds/packages the migration bridge image
 - build-webflasher.sh: merges full-flash images and ESP Web Tools manifests into web-flasher/firmware/ (generated)
 - release-notes.py: release notes for a tag from the commit messages since the previous tag (stable: previous stable); CI puts them on the GitHub release (beta tags get a file-less pre-release); the settings update banner links to it

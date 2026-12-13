@@ -4,14 +4,27 @@ Updates are signed application images. The clock never accepts an unsigned relea
 
 ## Default: GitHub
 
-- Push a tag (`git tag v0.3.0 && git push origin v0.3.0`). `.github/workflows/release.yml` builds all fourteen faces, signs the manifests and creates a GitHub release. It also publishes the browser flasher (`https://vandalon.github.io/ultimatrix/`) and a mirror of the update files (`/updates/`) to GitHub Pages.
+- Push a tag (`git tag v0.3.0 && git push origin v0.3.0`). `.github/workflows/release.yml` builds all fifteen faces for both chips (ESP32 and ESP32-S3), signs the manifests and creates a GitHub release. It also publishes the browser flasher (`https://vandalon.github.io/ultimatrix/`) and a mirror of the update files (`/updates/`) to GitHub Pages.
 - Stable releases go through a pull request: `dev` -> `main` (release notes as the description, auto-merge once checks pass). After the merge the tag is created on `main` and pushed by hand (a tag pushed by a workflow with `GITHUB_TOKEN` would not start the release workflow), then `dev` is fast-forwarded to `main`. Beta tags are cut on `dev` without a PR.
 - Release notes: `firmware/tools/release-notes.py <tag>` builds them from the commit messages (`FEATURE:`/`BUG:`/... lines and their paragraphs) since the previous tag (the previous stable tag for a stable release). A stable tag puts them on its GitHub release; a beta tag creates a file-less pre-release with them. The settings page's update banner links its "What's new" to `https://github.com/vandalon/ultimatrix/releases/tag/<version>`.
-- Clocks fetch `https://github.com/<repo>/releases/latest/download/<face>-manifest.json` (plus `.sig` and the image). The repo is `kUpdateRepo` in `firmware/lib/core/UpdateTrust.h`.
+- Clocks fetch `https://github.com/<repo>/releases/latest/download/<face>-manifest.json` (plus `.sig` and the image). An ESP32-S3 clock fetches `<face>-s3-manifest.json` (see [ESP32-S3](#esp32-s3)). The repo is `kUpdateRepo` in `firmware/lib/core/UpdateTrust.h`.
 - One-time setup (done): `kUpdateRepo` is `vandalon/ultimatrix`, Pages source is GitHub Actions, and the private key is stored:
   `gh secret set UPDATE_SIGNING_KEY < .tools/update-signing.pem`
 - Clocks check once a day. With Automatic updates on (default, Settings > Advanced) a newer release is installed by itself; a failed install is retried once after a restart with no face loaded (update screen with progress bar).
 - A manual run of the workflow (workflow_dispatch) builds without releasing.
+
+## ESP32-S3
+
+Each release has a second set of files for the ESP32-S3. They use the face name with `-s3` after it: `<face>-s3-manifest.json` on GitHub, and `<face>-s3/manifest.json` on the beta branch or a private server. The `mode` field in the manifest has the same suffix. The classic ESP32 names did not change, so clocks on earlier releases continue to update.
+
+A clock asks only for the files of its own chip, and it refuses a manifest or an image for the other chip. The bridge image is for the classic ESP32 only.
+
+A clock that runs an S3 build from before this channel cannot update itself. Flash it one time over USB with a release build from the [web flasher](https://vandalon.github.io/ultimatrix/) (untick "Erase" to keep the settings), or from source:
+
+```sh
+cd firmware
+UM_TARGET=esp32s3 ./tools/idf.sh <face> -p PORT flash
+```
 
 ## Beta channel
 
@@ -25,7 +38,7 @@ If an install fails with "This update release has already been used or supersede
 
 ## Private server (own hosting, testing)
 
-Settings, Advanced, "Update server": a base URL such as `http://192.168.7.77/ultiMatrix` (http or https). Empty means GitHub. Layout: `<base>/<face>/manifest.json`, `manifest.sig` and the image.
+Settings, Advanced, "Update server": a base URL such as `http://192.168.7.77/ultiMatrix` (http or https). Empty means GitHub. Layout: `<base>/<face>/manifest.json`, `manifest.sig` and the image (`<face>-s3/` for an ESP32-S3).
 
 - Build, sign and upload: `firmware/tools/publish-firmware.sh [face ...]`.
 - Self-hosters who build their own images must replace the public key in `UpdateTrust.h` with their own and sign with the matching private key.
