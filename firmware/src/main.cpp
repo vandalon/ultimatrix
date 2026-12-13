@@ -2455,7 +2455,11 @@ void setup() {
   }
   HUB75_I2S_CFG panel(layout::width, layout::height, 1);
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
-  panel.gpio.e = 21;  // 18 is the S3 driver's A pin; 26-37 belong to the module's flash and PSRAM
+  // Adafruit Matrix Portal S3: the HUB75 socket is wired to fixed pins
+  panel.gpio.r1 = 42; panel.gpio.g1 = 41; panel.gpio.b1 = 40;
+  panel.gpio.r2 = 38; panel.gpio.g2 = 39; panel.gpio.b2 = 37;
+  panel.gpio.a = 45; panel.gpio.b = 36; panel.gpio.c = 48; panel.gpio.d = 35; panel.gpio.e = 21;
+  panel.gpio.lat = 47; panel.gpio.oe = 14; panel.gpio.clk = 2;
 #else
   panel.gpio.e = 18;
 #endif
@@ -2481,8 +2485,12 @@ void setup() {
     panel.setPixelColorDepthBits(2);  // the setup QR is white on black: fewer bit planes give the fastest refresh, so cameras see no stripes (the library's minimum). The restart after setup returns to UM_PIXEL_DEPTH_BITS
   }
   if (s.swapBlueGreen) {
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+    std::swap(panel.gpio.b1, panel.gpio.g1); std::swap(panel.gpio.b2, panel.gpio.g2);
+#else
     panel.gpio.b1 = 26; panel.gpio.b2 = 12;
     panel.gpio.g1 = 27; panel.gpio.g2 = 13;
+#endif
   }
   display = new MatrixPanel_I2S_DMA(panel);
   if (display->begin()) {

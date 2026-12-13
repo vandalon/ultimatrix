@@ -99,7 +99,7 @@ The current target is a classic ESP32 Dev Module with 4 MiB of flash and one 64�
 
 You can change the display orientation and swap blue and green in settings. Automatic brightness needs a light sensor; its default pin is GPIO 35.
 
-An ESP32-S3 with 8 MB flash is also a build target, with [other pins](docs/HARDWARE.md#esp32-s3). 64×32 panels and other ESP32 variants are not build targets.
+The Adafruit Matrix Portal S3 is also a [build target](docs/HARDWARE.md#esp32-s3). 64×32 panels and other ESP32 variants are not build targets.
 
 ## Install
 
@@ -148,7 +148,7 @@ The installer above is the page in [web-flasher/](web-flasher/index.html). To ru
 ./tools/build-webflasher.sh football f1
 ```
 
-This writes a full flash image for each built face and chip, and a manifest for each face, into `web-flasher/firmware/`. From the repository root, you can serve the page locally:
+This writes the flash parts for each built face and chip, and a manifest for each face, into `web-flasher/firmware/`. From the repository root, you can serve the page locally:
 
 ```sh
 python3 -m http.server 8000 --directory web-flasher

@@ -20,7 +20,7 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 15 clock fa
 - main/CMakeLists.txt: mode/source selection, generated timezone table, embedded web assets; MotoGP selects the F1 face
 - components/clock-libraries/CMakeLists.txt: vendored display/Wi-Fi libraries and shared panel colour-depth setting; picks the panel bus per chip (I2S, or LCD_CAM on ESP32-S3)
 - partitions.csv, sdkconfig.defaults, dependencies.lock: partition table, IDF config, deps
-- partitions-esp32s3.csv, sdkconfig.defaults.esp32s3, dependencies.lock.esp32s3: ESP32-S3 overrides (8 MB flash, octal PSRAM) and its own component lock, used for that target
+- partitions-esp32s3.csv, sdkconfig.defaults.esp32s3, dependencies.lock.esp32s3: ESP32-S3 overrides (Adafruit Matrix Portal S3: 8 MB flash, quad PSRAM) and its own component lock, used for that target
 - src/main.cpp: app entry (setup/loop), service wiring, dim-colour options and the calibrated brightness floor (GET/POST /api/dim-colour, NVS blob dimColour; panelBrightness() spreads user brightness 1..255 over floor..255; night level for the red night clock via dimColour night=, preview POST /api/night-test), mDNS peer detection with MAC-suffixed hostnames for multiple clocks, boot/geo-IP/update flow and web/API routes, read-only /api/screen BMP preview
 - HANDOFF.txt: older firmware-local notes; root HANDOFF.txt holds current state
 
@@ -98,7 +98,7 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 15 clock fa
 ### tools/
 - idf.sh, setup-idf.sh: per-mode IDF command wrapper and SDK setup; UM_TARGET=esp32s3 builds into build/<mode>-s3
 - build-bridge.sh: builds/packages the migration bridge image
-- build-webflasher.sh: merges full-flash images and ESP Web Tools manifests into web-flasher/firmware/ (generated)
+- build-webflasher.sh: copies the flash parts (kept separate so NVS settings survive) and writes ESP Web Tools manifests into web-flasher/firmware/ (generated)
 - release-notes.py: release notes for a tag from the commit messages since the previous tag (stable: previous stable); CI puts them on the GitHub release (beta tags get a file-less pre-release); the settings update banner links to it
 - package-firmware.py: packages application images and signed OTA manifests into dist/ (generated)
 - check-nvs-keys.py: fails when a key stored in the "ultimatrix" NVS namespace is missing from kKnownKeys (main.cpp) or the Home cleanup list; runs in CI

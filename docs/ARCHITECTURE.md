@@ -98,8 +98,8 @@ also still creates some short-lived `String` values.
 
 ## Hardware baseline
 
-The ESP32-S3 is a second target with its own images (8 MiB flash, octal PSRAM, E
-pin 21, `sdkconfig.defaults.esp32s3`, `partitions-esp32s3.csv`, a separate
+The Adafruit Matrix Portal S3 is a second target with its own images (8 MiB flash,
+quad PSRAM, fixed HUB75 pins, `sdkconfig.defaults.esp32s3`, `partitions-esp32s3.csv`, a separate
 `dependencies.lock.esp32s3`). The text here is for the classic target.
 
 ESP32 Dev Module, 4 MiB flash, one 64×64 HUB75 panel, E address pin 18,

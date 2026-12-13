@@ -1,5 +1,5 @@
 # ESP32-S3 overrides. ESP-IDF applies this file after sdkconfig.defaults when the target is esp32s3.
-# Assumes an N8R8 module: 8 MB flash, 8 MB octal PSRAM. Pins 26-37 are taken by that flash/PSRAM.
+# Adafruit Matrix Portal S3: 8 MB flash, 2 MB quad PSRAM, HUB75 socket on fixed pins (set in main.cpp).
 CONFIG_IDF_TARGET="esp32s3"
 CONFIG_ARDUINO_VARIANT="esp32s3"
 CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
@@ -9,9 +9,7 @@ CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 # PSRAM for the application heap; panel DMA buffers stay in internal RAM.
 CONFIG_SPIRAM=y
-CONFIG_SPIRAM_MODE_OCT=y
-# A board without octal PSRAM still starts, with internal RAM only.
-CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+CONFIG_SPIRAM_MODE_QUAD=y
 CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_USE_MALLOC=y
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
