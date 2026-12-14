@@ -1080,7 +1080,7 @@ static void saveSettings() {
     }
     if (server.hasArg("binRows")) {
       long choice;
-      if (!number("binRows", 0, 1, choice)) { settingsResponse(400, "Choose a layout from the list."); return; }
+      if (!number("binRows", 0, 2, choice)) { settingsResponse(400, "Choose a layout from the list."); return; }
       s.binary.rows = choice;
     }
     const struct { const char *name; uint8_t *value; } binLevels[] = {{"binUnlit", &s.binary.unlit}};

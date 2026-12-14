@@ -115,8 +115,8 @@ void Settings::load() {
   if (binLength == sizeof(binary) || binLength == 9) {   // 9 bytes: before the shape per group and the rows layout; its one shape applies to all three
     BinaryOptions loaded;
     p.getBytes("binCfg", &loaded, binLength);
-    if (binLength == 9) { loaded.shapeMinutes = loaded.shapeSeconds = loaded.shape; loaded.rows = 0; }
-    if (loaded.hours <= 10 && loaded.minutes <= 10 && loaded.seconds <= 10 && loaded.day <= 10 && loaded.month <= 10 && loaded.unlit <= 5 && loaded.shape <= 5 && loaded.shapeMinutes <= 5 && loaded.shapeSeconds <= 5 && loaded.rows <= 1) {
+    if (binLength == 9) { loaded.shapeMinutes = loaded.shapeSeconds = loaded.shape; loaded.rows = 2; }
+    if (loaded.hours <= 10 && loaded.minutes <= 10 && loaded.seconds <= 10 && loaded.day <= 10 && loaded.month <= 10 && loaded.unlit <= 5 && loaded.shape <= 5 && loaded.shapeMinutes <= 5 && loaded.shapeSeconds <= 5 && loaded.rows <= 2) {
       loaded.showSeconds = loaded.showSeconds != 0; loaded.showDate = loaded.showDate != 0;
       binary = loaded;
     }
