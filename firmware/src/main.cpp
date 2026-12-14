@@ -2870,10 +2870,10 @@ void loop() {
 #endif
   if ((int32_t)(now - nextFrame) >= 0) {
     uint8_t brightness = displayControl.update(*Settings::getInstance(), now, ultime::timeStatus() == timeSet,
-        clockTime.getHour24() * 60 + clockTime.getMinute(), !bootDone || portalActive, face && face->handlesNight());
+        clockTime.getHour24() * 60 + clockTime.getMinute(), !bootDone || portalActive);
     const bool nightTesting = nightTest.until && (int32_t)(nightTest.until - now) > 0;
     if (nightTest.until && !nightTesting) nightTest.until = 0;
-    const bool nightMode = nightTesting || displayControl.nightDimmed(face && face->handlesNight());  // the night schedule or a dark room: the red night clock, or the face when the night clock is off
+    const bool nightMode = nightTesting || displayControl.nightActive();  // the night schedule or a dark room: the red night clock, or the face when the night clock is off
     if (nightTesting) brightness = nightTest.brightness;
     else if (nightMode && dimColour.nightB) brightness = dimColour.nightB == 255 ? 0 : dimColour.nightB;  // the tuned night mode level; without it night mode follows the Minimum slider
     if ((face && face->alertFullBrightness()) || notice::fullBrightness(now)) brightness = 255;  // a popup that asked for full brightness
@@ -2919,7 +2919,7 @@ void loop() {
       mqttPixelsShown = Mqtt::instance().pixelsActive();
       const bool popup = face->alertOverridesNight();  // an alert that must show through the night clock and the birthday screen
       const bool night = ((nightTesting && Settings::getInstance()->nightClock) || displayControl.nightClockShown(face->handlesNight())) && !popup;  // the tuning only shows the red clock when the night clock is on, else the face at that brightness
-      if (!btMode() && !playing(now) && notice::active(now, displayControl.nightDimmed(face->handlesNight()) && !popup)) {  // a message sent from Home Assistant takes the panel, whatever the face; a normal one waits out the night
+      if (!btMode() && !playing(now) && notice::active(now, displayControl.nightActive() && !popup)) {  // a message sent from Home Assistant takes the panel, whatever the face; a normal one waits out the night
         mqttDisplayMode = "notification";
         notice::draw(*display, now);
         noticeShown = true;

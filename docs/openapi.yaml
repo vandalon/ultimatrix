@@ -1159,7 +1159,7 @@ components:
         minimumBrightness: { type: integer, minimum: 1, maximum: 255, default: 1, description: 'Brightness the clock shows at the darkest sensor reading, 1 to 255. With calibration (`floor` in `/api/dim-colour`) the slider starts at the calibrated lowest level' }
         ldrDark: { type: integer, minimum: 0, maximum: 4094, default: 50, description: 'Sensor reading of your darkest room. At or below it the brightness is `minimumBrightness` and the red night clock shows' }
         ldrLight: { type: integer, minimum: 1, maximum: 4095, default: 2500, description: 'Sensor reading of your brightest room. At or above it the brightness is `brightness`' }
-        nightEnabled: { type: boolean, description: Night mode on a schedule }
+        nightEnabled: { type: boolean, description: 'Night mode on a schedule. It dims every face; on Mario and Luigi it does not show the night clock (only a dark room does)' }
         nightStart: { type: string, description: 'HH:MM, default 22:00' }
         nightEnd: { type: string, description: 'HH:MM, default 07:00' }
         nightBrightness: { type: integer, description: 'Panel brightness while night mode is on, 1 to 255 (default 3)' }

@@ -4,17 +4,14 @@
 
 class DisplayControl {
 public:
-  uint8_t update(const Settings &settings, uint32_t now, bool timeSynced, unsigned localMinute, bool setupScreen,
-                 bool faceHandlesNight = false);
+  uint8_t update(const Settings &settings, uint32_t now, bool timeSynced, unsigned localMinute, bool setupScreen);
   int lightReading() const { return _count ? (int)((_sum + _count / 2) / _count) : -1; }
-  // Scheduled night hours, or a room darker than the dark reading: the night clock replaces the face
+  // Scheduled night hours, or a room darker than the dark reading: night mode, which dims the panel on every face
   bool nightActive() const { return _night || _dark; }
   // Only the dark room (the light sensor): for a face that paints its own night, this is what brings the red night clock
   bool roomDark() const { return _dark; }
   // The red night clock replaces the face: only when it is switched on. Night itself (the dimming) does not depend on that.
   bool nightClockShown(bool faceHandlesNight) const { return _clock && (faceHandlesNight ? _dark : nightActive()); }
-  // Night mode: what dims the panel, with or without the red clock
-  bool nightDimmed(bool faceHandlesNight) const { return faceHandlesNight ? _dark : nightActive(); }
   bool nightScheduled() const { return _night; }  // the night hours or sunset to sunrise, whatever the light sensor says
   // The sun is down at the clock's location, whatever the night settings say: a face that paints its own night follows this
   bool sunDown() const { return _sunDown; }

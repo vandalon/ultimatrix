@@ -1,8 +1,7 @@
 #include "DisplayControl.h"
 #include "SunTimes.h"
 
-uint8_t DisplayControl::update(const Settings &s, uint32_t now, bool synced, unsigned minute, bool setupScreen,
-                              bool faceHandlesNight) {
+uint8_t DisplayControl::update(const Settings &s, uint32_t now, bool synced, unsigned minute, bool setupScreen) {
   unsigned value = s.brightness;
   if (!s.autoBrightness) _count = _next = 0, _sum = 0;  // restart the average when auto brightness is switched back on
   else if (now - _sampleAt >= 100) {
@@ -45,8 +44,8 @@ uint8_t DisplayControl::update(const Settings &s, uint32_t now, bool synced, uns
   if (s.nightEnabled && s.nightSun && s.hasLocation && synced) _night = sunDown;
   _clock = s.nightClock;  // switched off: the face stays up at night, still dimmed to the minimum brightness
   _sunDown = s.hasLocation && synced && sunDown;
-  // The red night clock follows the minimum brightness; a face that paints its own night keeps its brightness until the room is dark
-  if (faceHandlesNight ? _dark : nightActive()) value = std::min(s.minimumBrightness, s.brightness);
+  // Night mode dims every face, also one that paints its own night (its sky follows the sun, apart from this)
+  if (nightActive()) value = std::min(s.minimumBrightness, s.brightness);
   // Keep provisioning QR and startup text readable, even during scheduled dimming.
   if (setupScreen) value = std::max<unsigned>(value, 32);
   return (uint8_t)constrain(value, 1U, 255U);

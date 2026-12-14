@@ -5,7 +5,7 @@ const save = document.querySelector('#save');
 const saveBar = document.querySelector('.save-bar');
 const notice = document.querySelector('#notice');
 let invaders = false, pongSlide = false, tetris = false, plumber = false;  // the Invaders face: a tap on the controller fires
-let ownNight = false;  // Mario and Luigi paint their own night from the sun: no night schedule, only the dark-room clock
+let ownNight = false;  // Mario and Luigi paint their own night from the sun: the schedule only dims, the red clock needs a dark room
 let initial = '', busy = false, saving = false, savedSwap = false, saveTimer = 0, noticeTimer = 0;
 const field = name => form.elements.namedItem(name);
 const encoded = () => new URLSearchParams(new FormData(form));
@@ -80,12 +80,10 @@ function brightness(event) {
   dual.style.setProperty('--hi', (Number(high.value) - 1) / 254);
   const nightOn = field('nightEnabled').checked, clockOn = field('nightClock').checked;
   document.querySelector('#night-binary').hidden = !clockOn;
-  document.querySelector('#night-fields').hidden = !clockOn || (!nightOn && !ownNight);
-  document.querySelector('#night-schedule').hidden = ownNight || !clockOn;
-  document.querySelector('#night-sun').hidden = ownNight || !clockOn;
-  document.querySelector('#own-night').hidden = !ownNight || !clockOn;
-  document.querySelector('#night-times').hidden = field('nightSun').checked || ownNight;
-  const sunHint = document.querySelector('#sun-hint'); sunHint.hidden = ownNight || !field('nightSun').checked || !sunHint.textContent;
+  document.querySelector('#night-fields').hidden = !nightOn;
+  document.querySelector('#own-night').hidden = !ownNight;
+  document.querySelector('#night-times').hidden = field('nightSun').checked;
+  const sunHint = document.querySelector('#sun-hint'); sunHint.hidden = !field('nightSun').checked || !sunHint.textContent;
   document.querySelector('#range-low').textContent = auto ? 'Dimmest' : 'Minimum';
   const minNum = rangeNums.find(([range]) => range === low); if (minNum) minNum[1].parentElement.hidden = !auto;
   syncNums();
