@@ -2882,14 +2882,21 @@ void loop() {
     if (hueTesting) brightness = hueTest.brightness;
     const bool deepDim = nightTesting || (hueTesting ? hueTest.deep : true);  // every face may dim past the safe window width, as night mode does, so the Brightness slider reaches the same darkness
     uint8_t panel = panelBrightness(brightness, nightMode || hueTesting);  // night mode (an explicit level) and the test grid are not stretched over the calibrated floor
-    if (panel != appliedBrightness || deepDim != appliedDeepDim) {
+    auto usePanel = [&](uint8_t level) {
+      if (level == appliedBrightness && deepDim == appliedDeepDim) return;
       const uint8_t dimFloor = display->brightnessFloor();
       display->setDeepDim(deepDim);
-      display->setBrightness8(panel);
+      display->setBrightness8(level);
       appliedDeepDim = deepDim;
-      if (panel < dimFloor || appliedBrightness < dimFloor) { nightClock.reset(); if (face) face->invalidate(); }  // dimming below the floor changes the pixel values; the night clock draws once a minute
-      appliedBrightness = panel;
-    }
+      if (level < dimFloor || appliedBrightness < dimFloor) { nightClock.reset(); if (face) face->invalidate(); }  // dimming below the floor changes the pixel values; the night clock draws once a minute
+      appliedBrightness = level;
+    };
+#ifdef UM_WLED_OVERLAY
+    // While WLED has the panel it is at full: only the WLED brightness scales the light (no slider, auto or night level)
+    usePanel(wled::shown() && wled::wanted(now) ? 255 : panel);
+#else
+    usePanel(panel);
+#endif
     {  // the setting, unless the face knows better (Pac-Man never, Mario and Luigi per world); the gain table is rebuilt with or without the pattern, then the face repaints
       const int policy = face ? face->ditherPolicy() : -1;
       const bool dither = policy < 0 ? Settings::getInstance()->dither : policy == 1;
@@ -2951,6 +2958,7 @@ void loop() {
 #ifdef UM_WLED_OVERLAY
       } else if (wled::wanted(now)) {  // WLED content takes the panel below the Notice and the night clock; the face is not updated meanwhile
         mqttDisplayMode = "wled";
+        usePanel(255);
         wled::draw(*display, now);
         wledDrawn = wledShown = true;
 #endif
@@ -2983,7 +2991,10 @@ void loop() {
       }
       if (!dlnaDrawn) dlna::hidden();
 #ifdef UM_WLED_OVERLAY
-      if (!wledDrawn) wled::hidden();  // something above took the panel, or the content ended: the listeners stop drawing before anyone else does
+      if (!wledDrawn) {
+        wled::hidden();  // something above took the panel, or the content ended: the listeners stop drawing before anyone else does
+        usePanel(panel);  // on the first frame without WLED, back to the clock's brightness
+      }
 #endif
     }
     Mqtt::instance().afterFrame(mqttDisplayMode, now);

@@ -803,7 +803,7 @@ paths:
     post:
       tags: [WLED]
       summary: Set WLED state
-      description: Open without a PIN. Body is a WLED state object. Answers `{"success":true}`.
+      description: Open without a PIN. While WLED has the panel, the panel is at full brightness and only `bri` scales the light (clock brightness settings do not apply). Body is a WLED state object. Answers `{"success":true}`.
       requestBody:
         required: true
         content:
@@ -837,7 +837,7 @@ paths:
   /json/si:
     get: { tags: [WLED], summary: WLED state and info, responses: { '200': { description: JSON, content: { application/json: { schema: { type: object, additionalProperties: true } } } } } }
   /json/eff:
-    get: { tags: [WLED], summary: Effect names, responses: { '200': { description: JSON array, content: { application/json: { schema: { type: array, items: { type: string } } } } } } }
+    get: { tags: [WLED], summary: Effect names, description: 'Indexes and names follow WLED (for example 102 Candle Multi, 149 Firenoise, 166 Sun Radiation); unused indexes read RSVD.', responses: { '200': { description: JSON array, content: { application/json: { schema: { type: array, items: { type: string } } } } } } }
   /json/effects:
     get: { tags: [WLED], summary: Effect names (alias of /json/eff), responses: { '200': { description: JSON array, content: { application/json: { schema: { type: array, items: { type: string } } } } } } }
   /json/pal:

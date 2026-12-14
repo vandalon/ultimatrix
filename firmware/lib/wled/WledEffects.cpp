@@ -577,6 +577,61 @@ void fxTartan(Ctx &c) {
     }
 }
 
+// 16x16 candles of 4x4 pixels, each with its own flicker. The flame is brightest just below the middle of its cell.
+void fxCandleMulti(Ctx &c) {
+  static const uint8_t kShape[4][4] = {{20, 120, 120, 20}, {100, 255, 255, 100}, {140, 255, 255, 140}, {40, 170, 170, 40}};
+  for (int cy = 0; cy < kHeight / 4; ++cy)
+    for (int cx = 0; cx < kWidth / 4; ++cx) {
+      const uint32_t seed = hash32(cx, cy, 102);
+      // Two octaves of noise in time: a slow sway and a quick flutter. The sum is stretched around its middle.
+      const int n = (noise8(c.t / 2 + (seed & 0xffff), (cy * 16 + cx) << 8) * 2 + noise8(c.t + (seed >> 16), (cy * 16 + cx) << 8)) / 3;
+      const int flicker = constrain((n - 128) * 3 + 128, 0, 255);
+      const int level = 255 - (c.ix * (255 - flicker) / 200);
+      const Rgb flame = palette(c, (uint8_t)(seed >> 8));
+      for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 4; ++x) put(c, cx * 4 + x, cy * 4 + y, mix(c.col[1], flame, level * kShape[y][x] / 255));
+    }
+}
+
+// Flames of noise that rise over the whole panel. The sliders set the noise scale, so time does not follow the speed.
+void fxFirenoise(Ctx &c) {
+  const uint32_t xs = 16 + c.sx / 4, ys = 10 + c.ix / 8, rise = c.real / 2;
+  for (int y = 0; y < kHeight; ++y) {
+    const int base = y * 220 / (kHeight - 1) - 30;  // black at the top, hot at the bottom
+    for (int x = 0; x < kWidth; ++x) {
+      const int n = (noise8(x * xs, y * ys + rise) * 2 + noise8(x * xs * 2 + 977, y * ys * 2 + rise * 2)) / 3;
+      const int heat = constrain((n - 128) * 2 + base, 0, 210);  // the cap keeps the white tip of the palette out
+      put(c, x, y, palette(c, (uint8_t)(heat * 240 >> 8)));
+    }
+  }
+}
+
+// A sun in the middle that lights a moving rough surface: the slope of a noise field bends the light.
+void fxSunRadiation(Ctx &c) {
+  c.pal = kHeatPalette;
+  const uint32_t step = 8 + c.sx / 4, slice = c.real / 400;
+  const int blend = (c.real % 400) * 255 / 400;
+  auto height = [&](int x, int y) -> int8_t {  // two noise slices, cross-faded over time
+    const int a = noise8(x * step + slice * 7919, y * step + slice * 3571);
+    const int b = noise8(x * step + (slice + 1) * 7919, y * step + (slice + 1) * 3571);
+    return (int8_t)((a + (((b - a) * blend) >> 8) - 128) / 2);
+  };
+  int8_t rows[3][kWidth + 2];
+  for (int r = 0; r < 2; ++r)
+    for (int x = 0; x < kWidth + 2; ++x) rows[r][x] = height(x, r);
+  const int gain = 64 + c.ix;  // 1.5 times brighter at the default 128
+  for (int y = 0; y < kHeight; ++y) {
+    const int8_t *above = rows[y % 3], *here = rows[(y + 1) % 3];
+    int8_t *below = rows[(y + 2) % 3];
+    for (int x = 0; x < kWidth + 2; ++x) below[x] = height(x, y + 2);
+    for (int x = 0; x < kWidth; ++x) {
+      const int dx = (x - kWidth / 2) * 7 - (here[x + 2] - here[x]), dy = (y - kHeight / 2) * 7 - (below[x + 1] - above[x + 1]);
+      const int light = max(0, 255 - (dx * dx + dy * dy) / 160);
+      put(c, x, y, palette(c, (uint8_t)min(240, light * gain >> 8)));
+    }
+  }
+}
+
 // ---- The list ----
 struct Effect { uint8_t index; const char *name; void (*run)(Ctx &); uint8_t defaultPalette; const char *data; };
 const Effect kEffects[] = {
@@ -596,15 +651,18 @@ const Effect kEffects[] = {
   {76, "Meteor", fxMeteor, 2, "!,Trail;!,!;!;2"},
   {97, "Plasma", fxPlasma, 6, "!;;!;2"},
   {101, "Pacifica", fxPacifica, 9, "!;;!;2"},
+  {102, "Candle Multi", fxCandleMulti, 2, "!,!;!,!;!;2"},
   {104, "Sunrise", fxSunrise, 2, "Time (min);;;01"},
   {114, "Rotozoom", fxRotozoom, 6, "!;;!;2"},
   {121, "Blobs", fxBlobs, 8, "!;;!;2"},
   {122, "Scrolling Text", fxText, 2, "!,Y Offset,,,Size;!,!;!;2"},
   {124, "Distortion Waves", fxWaves, 6, "!;;!;2"},
   {127, "Waving Cell", fxWavingCell, 6, "!;;!;2"},
+  {149, "Firenoise", fxFirenoise, kHeatPalette, "X scale,Y scale;;!;2"},
   {150, "Squared Swirl", fxSquaredSwirl, 6, "!;;!;2"},
   {152, "DNA", fxDna, 11, "!;!,!;!;2"},
   {153, "Matrix", fxMatrix, kMatrixPalette, "!,Length;!,!;;2"},
+  {166, "Sun Radiation", fxSunRadiation, kHeatPalette, "Variance,Brightness;;;2"},
   {167, "Colored Bursts", fxBursts, 6, "!;!;!;2"},
   {172, "Game Of Life", fxLife, 2, "!,Fill;!,!;!;2"},
   {173, "Tartan", fxTartan, 6, "!;;!;2"},

@@ -61,7 +61,7 @@ window.addEventListener('focus',()=>load());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
 async function init(){
   const fx=await(await fetch('/json/eff')).json(),pal=await(await fetch('/json/pal')).json();
-  fx.forEach((n,i)=>{if(n!=='RSVD')$('fx').append(new Option(n,i))});
+  fx.map((n,i)=>[n,i]).filter(e=>e[0]!=='RSVD').sort((a,b)=>a[0].localeCompare(b[0])).forEach(e=>$('fx').append(new Option(e[0],e[1])));
   pal.forEach((n,i)=>{if(n!=='RSVD')$('pal').append(new Option(n,i))});
   try{const p=await(await fetch('/presets.json')).json();let any=false;
     for(const[id,v]of Object.entries(p)){if(id==='0'||!v.n)continue;any=true;const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent=v.n;b.onclick=()=>post({ps:+id});$('presets').append(b)}
