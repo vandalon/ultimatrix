@@ -83,6 +83,7 @@ static const char *const LEGS_JUMP[4] = {
 
 struct PlumberColors {
   uint16_t cap, skin, hair, overalls, button, eye;
+  uint16_t shoe = 0;  // 0: the hair colour
 };
 static const PlumberColors MARIO = {rgb(228, 32, 24), rgb(252, 188, 120), rgb(120, 56, 8), rgb(40, 76, 224), rgb(255, 224, 40), rgb(16, 16, 16)};
 static const PlumberColors LUIGI = {rgb(24, 190, 48), rgb(252, 188, 120), rgb(100, 52, 8), rgb(40, 76, 224), rgb(255, 224, 40), rgb(16, 16, 16)};
@@ -100,8 +101,10 @@ inline void drawPlumber(MatrixPanel_I2S_DMA &d, int x, int y, Pose pose, bool fa
   const char *const *legs = pose == Pose::Walk1 ? plumber::LEGS_WALK1 : pose == Pose::Walk2 ? plumber::LEGS_WALK2
                           : pose == Pose::Walk3 ? plumber::LEGS_WALK3 : pose == Pose::Jump ? plumber::LEGS_JUMP : plumber::LEGS_STAND;
   for (int i = 0; i < 4; i++) rows[n++] = legs[i];
-  const Swatch palette[] = {{'r', hurt ? hurt : c.cap}, {'s', c.skin}, {'b', c.hair}, {'u', c.overalls}, {'y', c.button}, {'k', c.eye}};
-  sprite(d, rows, n, x, y, palette, 6, faceLeft);
+  Swatch palette[] = {{'r', hurt ? hurt : c.cap}, {'s', c.skin}, {'b', c.hair}, {'u', c.overalls}, {'y', c.button}, {'k', c.eye}};
+  sprite(d, rows, n - 4, x, y, palette, 6, faceLeft);
+  if (c.shoe) palette[2].color = c.shoe;  // in the leg rows 'b' is only shoes
+  sprite(d, rows + n - 4, 4, x, y + n - 4, palette, 6, faceLeft);
 }
 
 }  // namespace facekit

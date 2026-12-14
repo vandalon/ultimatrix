@@ -1133,6 +1133,8 @@ void Clockface::update() {
     miniText(d, level, (W - miniWidth(level)) / 2, 6, rgb(255, 200, 32));
   }
 
+  // Brown shoes are lost against the dark or brown scenery of these worlds
+  if (world == Lava || world == Airship || world == Castle) colors.shoe = rgb(232, 176, 96);
   if (!wiping && mario.mode != Mode::FinaleHidden && mario.mode != Mode::FinaleDone && !(play.active && now < play.hurtUntil && (now / 90) % 2))
     drawPlumber(d, (int)(mario.x + 0.5f), kPlumberY - lift, pose, mario.dir < 0, colors);
   if (world == Finale && !wiping) {  // the castle stands in front of Mario, so he walks in behind it
