@@ -1183,7 +1183,7 @@ static void saveSettings() {
     for (const auto &f : radarFields) {
       if (!server.hasArg(f.name)) continue;
       long choice;
-      if (!number(f.name, f.low, f.high, choice)) { settingsResponse(400, "Choose a unit and the airports from the lists, and ranges from 5 to 100 km."); return; }
+      if (!number(f.name, f.low, f.high, choice)) { settingsResponse(400, "Choose a unit and the airports from the lists, and ranges from 5 to 250 km."); return; }
       *f.value = choice;
     }
     if (s.radar.minKm % 5 || s.radar.maxKm % 5 || s.radar.minKm > s.radar.maxKm) { settingsResponse(400, "Choose the smallest and widest range in steps of 5 km, the smallest not above the widest."); return; }
