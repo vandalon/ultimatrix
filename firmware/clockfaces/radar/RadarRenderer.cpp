@@ -134,7 +134,7 @@ void drawPlane(MatrixPanel_I2S_DMA &d, Taken &taken, const Panels &panels, float
   static const uint8_t fade[4] = {102, 76, 51, 26};
   const int x = (int)floorf(fx), y = (int)floorf(fy);
   if (small) {   // crowded: one dot, no direction
-    if (x >= 0 && x <= 63 && y >= 0 && y <= 63 && angleOf[index(x, y)] != 255) { put(d, x, y, panels.shade(x, y, colour)); taken.mark(x, y); }
+    if (x >= 0 && x <= 63 && y >= 0 && y <= 63) { put(d, x, y, panels.shade(x, y, colour)); taken.mark(x, y); }
     return;
   }
   auto inside = [&](int px, int py) { return px >= 0 && px <= 63 && py >= 0 && py <= 63 && angleOf[index(px, py)] != 255; };
@@ -257,14 +257,15 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
   // smaller darts when the scope is crowded, and for planes that are close to another one (they would merge)
   int airborne = 0;
   float planeX[radar::kMaxPlanes], planeY[radar::kMaxPlanes];
-  bool inAir[radar::kMaxPlanes], tight[radar::kMaxPlanes];
+  bool inAir[radar::kMaxPlanes], tight[radar::kMaxPlanes], outside[radar::kMaxPlanes];
   for (int i = 0; i < s.count && i < radar::kMaxPlanes; i++) {
     float px, py;
     position(s.planes[i], s.age, px, py);
-    inAir[i] = s.planes[i].altitude != radar::kGround && inScope(px, py, s.rangeKm);
+    inAir[i] = s.planes[i].altitude != radar::kGround;
+    outside[i] = !inScope(px, py, s.rangeKm);   // beyond the outer ring: shown as a dot out to the edge of the panel
     planeX[i] = kCentre + px * pxPerKm; planeY[i] = kCentre - py * pxPerKm;
     tight[i] = false;
-    airborne += inAir[i];
+    airborne += inAir[i] && !outside[i];
   }
   for (int i = 0; i < s.count && i < radar::kMaxPlanes; i++)
     for (int j = i + 1; j < s.count && j < radar::kMaxPlanes; j++)
@@ -285,7 +286,7 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
       if (behind < 24) flash = (24 - behind) * 255 / 24;
     }
     const uint16_t nose = mix(base, kWhite, flash * 7 / 10);   // the whole dart flashes
-    if (speedKm > 0.0001f) drawPlane(d, taken, panels, fx, fy, p.vx / speedKm, -p.vy / speedKm, base, nose, smallIcons || tight[i]);   // the way it flies on the screen
+    if (speedKm > 0.0001f) drawPlane(d, taken, panels, fx, fy, p.vx / speedKm, -p.vy / speedKm, base, nose, smallIcons || tight[i] || outside[i]);   // the way it flies on the screen
     else { put(d, x, y, panels.shade(x, y, nose)); taken.mark(x, y); }
     if (i == s.selected) { chosen = &p; chosenX = x; chosenY = y; }
   }
