@@ -14,9 +14,11 @@
 
 namespace {
 
-constexpr int kMaxMarkers = 10;
+constexpr int kMaxMarkers = 16;
 constexpr uint32_t kStaleMs = 60000;      // without a new answer for this long the planes are dropped
 constexpr float kKmPerDegree = 111.2f;
+constexpr int kFitPlanes = 3;             // the scope zooms to the smallest range that holds the nearest planes: this many
+constexpr uint32_t kZoomInMs = 5000;      // a smaller range is chosen only after it fitted for this long: no flicker between two ranges
 
 radar::Ticker *ticker = nullptr;          // heap: the face's data must not be reserved by an update-only boot that never loads it
 radar::Snapshot *snap = nullptr;
@@ -28,6 +30,10 @@ uint32_t markerKey = 0;                   // what the markers were made from: po
 
 char selectedHex[7] = "";
 uint32_t selectedAt = 0;                  // millis() of the last change of the chosen plane
+
+int targetKm = radar::kMaxRangeKm;        // the range the scope zooms to, from kMinRangeKm to kMaxRangeKm in steps of kRangeStepKm
+float shownKm = radar::kMaxRangeKm;       // the range on the screen: moves smoothly to targetKm
+uint32_t fitsSmallerSince = 0;            // millis() since when a smaller range holds the nearest planes, 0 = it does not
 
 uint32_t hashOf(const Settings &s) {
   uint32_t h = 2166136261u;
@@ -53,7 +59,7 @@ void keepNearest(const char *code, float x, float y, float rangeKm) {
 void buildMarkers(const Settings &s) {
   markerCount = 0;
   if (!s.radar.airports || (s.latitude == 0 && s.longitude == 0)) return;
-  const float lat0 = s.latitude, lon0 = s.longitude, kmLon = kKmPerDegree * cosf(lat0 * (float)M_PI / 180.0f), range = s.radar.range;
+  const float lat0 = s.latitude, lon0 = s.longitude, kmLon = kKmPerDegree * cosf(lat0 * (float)M_PI / 180.0f), range = radar::kMaxRangeKm;
   const char *text = s.radarCustom.c_str();
   for (int n = 0; *text && n < 8;) {
     char code[4];
@@ -89,6 +95,7 @@ void Clockface::setup(ClockTime *time) {
   seenVersion = 0;
   markerKey = 0;
   selectedHex[0] = 0;
+  targetKm = radar::kMaxRangeKm; shownKm = radar::kMaxRangeKm; fitsSmallerSince = 0;
   ticker->begin();
   ticker->resume();
 }
@@ -109,7 +116,6 @@ void Clockface::update() {
 
   radarview::Scene scene;
   scene.now = now;
-  scene.rangeKm = constrain((int)settings.radar.range, 10, 50);
   scene.knots = settings.radar.units == 1;
   scene.hour = _time->getHour();
   scene.minute = _time->getMinute();
@@ -120,6 +126,37 @@ void Clockface::update() {
     scene.count = snap->count;
     scene.age = (now - snap->fetchedAt) / 1000.0f;
   }
+
+  // Zoom: the smallest range (15 to 100 km, steps of 5) that holds the nearest planes; the widest one with no planes
+  float nearest[kFitPlanes];
+  int nearestCount = 0;
+  for (int i = 0; i < scene.count; i++) {
+    float x, y;
+    radarview::position(scene.planes[i], scene.age, x, y);
+    float d = sqrtf(x * x + y * y);
+    int at = nearestCount < kFitPlanes ? nearestCount++ : kFitPlanes;
+    if (at == kFitPlanes) { if (d >= nearest[kFitPlanes - 1]) continue; at--; }
+    while (at > 0 && nearest[at - 1] > d) { nearest[at] = nearest[at - 1]; at--; }
+    nearest[at] = d;
+  }
+  int needKm = radar::kMaxRangeKm;
+  if (nearestCount) {
+    needKm = ((int)ceilf(nearest[nearestCount - 1] / 0.95f / radar::kRangeStepKm)) * radar::kRangeStepKm;   // the plane sits inside the edge
+    needKm = constrain(needKm, radar::kMinRangeKm, radar::kMaxRangeKm);
+  }
+  if (needKm >= targetKm) {
+    targetKm = needKm;
+    fitsSmallerSince = 0;
+  } else if (!fitsSmallerSince) {
+    fitsSmallerSince = now;
+  } else if (now - fitsSmallerSince >= kZoomInMs) {
+    targetKm = needKm;
+    fitsSmallerSince = 0;
+  }
+  shownKm += (targetKm - shownKm) * 0.12f;
+  if (fabsf(targetKm - shownKm) < 0.05f) shownKm = targetKm;
+  scene.rangeKm = shownKm;
+  scene.scaleKm = targetKm;
 
   // The planes in the scope, nearest first; each gets radarview::kSelectMs in the corners, then the next one
   int order[radar::kMaxPlanes], inside = 0;
@@ -141,6 +178,7 @@ void Clockface::update() {
     selectedAt = now;
   }
   scene.selected = inside && rank >= 0 ? order[rank] : -1;
+  scene.selectedMs = now - selectedAt;
 
   radarview::draw(*_display, scene);
   _display->flipDMABuffer();

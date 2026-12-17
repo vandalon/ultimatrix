@@ -731,7 +731,7 @@ static void settingsState() {
   json += ",\"binShapeHours\":" + String(s.binary.shape) + ",\"binShapeMinutes\":" + String(s.binary.shapeMinutes) + ",\"binShapeSeconds\":" + String(s.binary.shapeSeconds) + ",\"binRows\":" + String(s.binary.rows) + ",\"binUnlit\":" + String(s.binary.unlit) + ",\"binShowSeconds\":" + String(s.binary.showSeconds ? "true" : "false") + ",\"binShowDate\":" + String(s.binary.showDate ? "true" : "false");
 #endif
 #ifdef UM_RADAR
-  json += ",\"radarRange\":" + String(s.radar.range) + ",\"radarUnits\":" + String(s.radar.units) + ",\"radarAirports\":" + String(s.radar.airports) + ",\"radarCustom\":" + jsonText(s.radarCustom);
+  json += ",\"radarUnits\":" + String(s.radar.units) + ",\"radarAirports\":" + String(s.radar.airports) + ",\"radarCustom\":" + jsonText(s.radarCustom);
 #endif
 #ifdef UM_PONG
   json += ",\"pongBackdrop\":" + String(s.pongBackdrop);
@@ -1102,11 +1102,11 @@ static void saveSettings() {
 #endif
 #ifdef UM_RADAR
   {
-    const struct { const char *name; uint8_t *value; long low, high; } radarFields[] = {{"radarRange", &s.radar.range, 10, 50}, {"radarUnits", &s.radar.units, 0, 1}, {"radarAirports", &s.radar.airports, 0, 1}};
+    const struct { const char *name; uint8_t *value; long low, high; } radarFields[] = {{"radarUnits", &s.radar.units, 0, 1}, {"radarAirports", &s.radar.airports, 0, 1}};
     for (const auto &f : radarFields) {
       if (!server.hasArg(f.name)) continue;
       long choice;
-      if (!number(f.name, f.low, f.high, choice)) { settingsResponse(400, "Choose a range from 10 to 50 km, a unit and the airports from the lists."); return; }
+      if (!number(f.name, f.low, f.high, choice)) { settingsResponse(400, "Choose a unit and the airports from the lists."); return; }
       *f.value = choice;
     }
     if (server.hasArg("radarCustom")) {   // "AMS 52.31 4.76, RTM 51.96 4.44": at most 8 airports of three letters, latitude and longitude
@@ -2392,7 +2392,7 @@ static void nvsEraseKeys(const char *name, const char *const *keys, size_t count
 // Anything else there is left over from older firmware. Add a key here when the code starts storing a new one.
 static const char *const kKnownKeys[] = {
   "usagePing", "pingDay", "welcomeHidden", "welcomePending", "onboarded", "setupWifi", "setupRefresh", "adminPin",                                 // main.cpp
-  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "dither", "birthdays", "sports", "sportsLog", "pongBg", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radRange", "radUnits", "radAirp", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv",                        // Settings.cpp
+  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "dither", "birthdays", "sports", "sportsLog", "pongBg", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radUnits", "radAirp", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv",                        // Settings.cpp
   "mqOn", "mqCam", "mqHost", "mqPort", "mqUser", "mqPass",                                                                 // Mqtt.cpp
   "wledS", "wledP", "wledT", "searchId", "searchTok",                                                                                    // WledState.cpp
   "haCfg", "haTile4", "haTile5", "haTile6", "haWasher", "haMedia", "haTok", "haEn", "haBarV", "haIcnV", "haWeather", "haOrder", "haPhono", "haNoInfo", "haCover", "haWeeks", "haExport", "haThin",  // HaConfig.cpp

@@ -29,7 +29,7 @@ uint8_t trail[kTurn];                  // how bright the sweep leaves a pixel, b
 
 constexpr uint16_t kHome = rgb(190, 255, 190), kRing = rgb(0, 46, 6), kCross = rgb(0, 30, 4), kGrey = rgb(110, 110, 110);
 constexpr uint16_t kAirportDot = rgb(30, 90, 255), kAirportText = rgb(16, 28, 62);
-constexpr uint16_t kFlight = rgb(235, 235, 235), kSmall = rgb(120, 130, 150), kTime = rgb(60, 66, 80);
+constexpr uint16_t kFlight = rgb(235, 235, 235), kSmall = rgb(120, 130, 150), kTime = rgb(60, 66, 80), kScale = rgb(24, 96, 40);
 
 int index(int x, int y) { return y * 64 + x; }
 
@@ -189,25 +189,27 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
 
   if (chosen && (s.now / 250) % 2 == 0) drawBrackets(d, chosenX, chosenY, rgb(255, 255, 255));
 
-  // text: flight (IATA form) and type on top, flight level and speed at the bottom; the time between the top two when it fits
-  char left[12] = "", right[12] = "", level[12] = "", speed[12] = "";
+  // text: the scale bottom left; of the chosen plane the flight number and the flight level in turns top left, type top right and speed bottom right; the time between the top two when it fits
+  char flight[12] = "", level[12] = "", type[12] = "", speed[12] = "", scale[8];
+  snprintf(scale, sizeof(scale), "%dKM", s.scaleKm);
+  line(d, scale, 0, 59, kScale);
   if (chosen) {
-    radar::iataFlight(chosen->flight, left, sizeof(left));
-    left[8] = 0;
-    strlcpy(right, chosen->type, sizeof(right));
+    radar::iataFlight(chosen->flight, flight, sizeof(flight));
+    flight[8] = 0;
+    strlcpy(type, chosen->type, sizeof(type));
     if (chosen->altitude == radar::kGround) strcpy(level, "GND");
     else if (chosen->altitude == radar::kNoAltitude) strcpy(level, "---");
     else snprintf(level, sizeof(level), "FL%03d", (int)(chosen->altitude / 100));
     if (s.knots) snprintf(speed, sizeof(speed), "%uKT", (unsigned)chosen->knots);
     else snprintf(speed, sizeof(speed), "%dKM/H", (int)(chosen->knots * radar::kKnotKmh + 0.5f));
-    line(d, left, 0, 0, kFlight);
-    line(d, right, 64 - miniWidth(right), 0, kSmall);
-    line(d, level, 0, 59, altitudeColour(chosen->altitude));
+    if ((s.selectedMs / kSwapMs) % 2 == 0) line(d, flight, 0, 0, kFlight);
+    else line(d, level, 0, 0, altitudeColour(chosen->altitude));
+    line(d, type, 64 - miniWidth(type), 0, kSmall);
     line(d, speed, 64 - miniWidth(speed), 59, kSmall);
   }
   char clock[8];
   snprintf(clock, sizeof(clock), "%d:%02d", s.hour, s.minute);
-  const int from = left[0] ? miniWidth(left) + 2 : 0, to = right[0] ? 64 - miniWidth(right) - 2 : 64;
+  const int from = flight[0] ? miniWidth(flight) + 2 : 0, to = type[0] ? 64 - miniWidth(type) - 2 : 64;
   if (to - from >= miniWidth(clock)) line(d, clock, from + (to - from - miniWidth(clock)) / 2, 0, kTime);
 }
 

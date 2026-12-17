@@ -1216,7 +1216,6 @@ components:
         nflExtra: { type: boolean, description: 'Extra pages: line scores and your favourites. Off keeps the clock on the next-up page or big clock' }
         nflHours: { type: integer, description: 'Colour of the big clock hours: 0 the face''s own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white' }
         nflMinutes: { type: integer, description: 'Colour of the big clock minutes: 0 the face''s own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white' }
-        radarRange: { type: integer, minimum: 10, maximum: 50, description: 'Radar face: radius of the scope in km (default 20)' }
         radarUnits: { type: integer, description: 'Radar face: speed unit, 0 km/h (default), 1 knots' }
         radarAirports: { type: integer, description: 'Radar face: airport dots and codes on the scope, 1 show (default), 0 hide' }
         radarCustom: { type: string, maxLength: 160, description: 'Radar face: your own airports, at most 8, comma separated, each as three letters, latitude and longitude (for example RTM 51.96 4.44). Added to the built-in list of large airports' }

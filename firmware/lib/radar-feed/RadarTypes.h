@@ -13,6 +13,7 @@ constexpr int kMaxPlanes = 64;                    // the nearest ones are kept
 constexpr int32_t kNoAltitude = INT32_MIN;        // no altitude reported
 constexpr int32_t kGround = -1;                   // on the ground ("ground" in the feed)
 constexpr float kKnotKmh = 1.852f;
+constexpr int kMinRangeKm = 15, kMaxRangeKm = 100, kRangeStepKm = 5;   // the scope zooms between these by itself
 
 struct Plane {
   float x = 0, y = 0;         // km from the clock at the time of the answer
