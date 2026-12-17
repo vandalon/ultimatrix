@@ -28,7 +28,7 @@ struct Scene {
   const Marker *markers = nullptr;
   int markerCount = 0;
   int hour = 0, minute = 0;
-  bool knots = false;
+  int speedUnit = 0;              // 0 km/h, 1 knots, 2 mph
 };
 
 // Makes the tables (about 4 KB); draw() does it by itself the first time

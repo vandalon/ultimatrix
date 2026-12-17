@@ -111,7 +111,7 @@ void Settings::load() {
   nflTeams = p.getString("nflTeams", "");
   if (nflTeams.length() > 60) nflTeams = "";
   radar.units = p.getUChar("radUnits", 0);
-  if (radar.units > 1) radar.units = 0;
+  if (radar.units > 2) radar.units = 0;
   radar.airports = p.getUChar("radAirp", 1) ? 1 : 0;
   radar.minKm = p.getUChar("radMin", 15);
   radar.maxKm = p.getUChar("radMax", 100);

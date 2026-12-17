@@ -27,7 +27,7 @@ uint8_t trail[kTurn];                  // how bright the sweep leaves a pixel, b
 
 constexpr uint16_t kHome = rgb(215, 255, 245), kGrey = rgb(110, 110, 110), kWhite = rgb(255, 255, 255), kWhiteDim = rgb(150, 150, 150);
 constexpr uint16_t kAirportDot = rgb(60, 110, 220), kAirportText = rgb(24, 44, 84);
-constexpr uint16_t kFlight = rgb(240, 245, 250), kSmall = rgb(120, 140, 160), kTime = rgb(70, 100, 110), kScale = rgb(30, 120, 110), kCard = rgb(6, 16, 26);
+constexpr uint16_t kFlight = rgb(240, 245, 250), kSmall = rgb(120, 140, 160), kTime = rgb(70, 100, 110), kScale = rgb(30, 120, 110);
 
 int index(int x, int y) { return y * 64 + x; }
 
@@ -65,24 +65,39 @@ int stepsBehind(int head, int angle) { return (head - angle + kTurn) % kTurn; }
 
 void line(MatrixPanel_I2S_DMA &d, const char *text, int x, int y, uint16_t colour) { miniText(d, text, x, y, colour); }
 
+// Which pixels are taken by something other than an airport label: one bit per pixel, a row per 64-bit word
+struct Taken {
+  uint64_t row[64] = {};
+  void mark(int x, int y) { if (x >= 0 && x < 64 && y >= 0 && y < 64) row[y] |= 1ULL << x; }
+  void markBox(int x, int y, int w, int h) { for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) mark(x + i, y + j); }
+  bool free(int x, int y, int w, int h) const {   // is the box on the panel and empty?
+    if (x < 0 || y < 0 || x + w > 64 || y + h > 64) return false;
+    for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) if (row[y + j] >> (x + i) & 1) return false;
+    return true;
+  }
+};
+
 // A plane is an arrow: the nose, two wings behind it, a soft glow and a fading tail along the track
-void drawPlane(MatrixPanel_I2S_DMA &d, float fx, float fy, float ux, float uy, uint16_t base, uint16_t nose) {
+void drawPlane(MatrixPanel_I2S_DMA &d, Taken &taken, float fx, float fy, float ux, float uy, uint16_t base, uint16_t nose) {
   static const uint8_t fade[5] = {117, 94, 70, 46, 23};
   const int x = (int)floorf(fx), y = (int)floorf(fy);
   auto inside = [&](int px, int py) { return px >= 0 && px <= 63 && py >= 0 && py <= 63 && angleOf[index(px, py)] != 255; };
   static const int8_t around[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-  for (const auto &a : around) if (inside(x + a[0], y + a[1])) put(d, x + a[0], y + a[1], dim(base, 46));
+  for (const auto &a : around) if (inside(x + a[0], y + a[1])) { put(d, x + a[0], y + a[1], dim(base, 46)); taken.mark(x + a[0], y + a[1]); }
   for (int k = 1; k <= 5; k++) {
     const int tx = (int)floorf(fx - ux * k), ty = (int)floorf(fy - uy * k);
     if ((tx == x && ty == y) || !inside(tx, ty)) continue;
     put(d, tx, ty, dim(base, fade[k - 1]));
+    taken.mark(tx, ty);
   }
   for (int side = -1; side <= 1; side += 2) {
     const int wx = (int)floorf(fx - ux * 1.4f - uy * side * 1.2f), wy = (int)floorf(fy - uy * 1.4f + ux * side * 1.2f);
     if ((wx == x && wy == y) || !inside(wx, wy)) continue;
     put(d, wx, wy, dim(base, 204));
+    taken.mark(wx, wy);
   }
   put(d, x, y, nose);
+  taken.mark(x, y);
 }
 
 // The mark round the chosen plane: a steady diamond
@@ -124,25 +139,33 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
   const int head = (int)((s.now % kSweepMs) * kTurn / kSweepMs);
 
   // the sweep with its trail, and the smooth rings where they are brighter than the trail
+  const bool card = s.selected >= 0;
   for (int y = 0; y < 64; y++)
     for (int x = 0; x < 64; x++) {
       const int a = angleOf[index(x, y)], tone = ringTone[index(x, y)];
       const int level = a == 255 ? 0 : trail[stepsBehind(head, a)] * 130 / 255;
       if (level <= 3 && tone <= 6) continue;
-      const uint16_t sweep = sweepColour(level), ring = ringColour(tone);
-      d.drawPixel(x, y, green(ring) > green(sweep) ? ring : sweep);
+      const uint16_t sweep = sweepColour(level), ring = ringColour(tone), shown = green(ring) > green(sweep) ? ring : sweep;
+      d.drawPixel(x, y, card && y >= 50 ? dim(shown, 70) : shown);   // behind the card text the scope is dimmed
     }
 
-  // airports: a small blue diamond with a dim code, on the left of it when the right would run past the scope
+  // what the labels keep clear of: the top line, the details at the bottom, the home dot, then the airport marks, the planes and the diamond
+  Taken taken;
+  taken.markBox(0, 0, 64, 7);
+  if (s.selected >= 0) taken.markBox(0, 51, 64, 13);
+  taken.markBox(30, 30, 4, 4);
+
+  // airports: a small blue diamond (their codes come after the planes, where there is room)
   const float pxPerKm = kScopePx / s.rangeKm;
-  for (int i = 0; i < s.markerCount; i++) {
+  int markX[16], markY[16];
+  for (int i = 0; i < s.markerCount && i < 16; i++) {
     const Marker &m = s.markers[i];
+    markX[i] = markY[i] = -100;
     if (!inScope(m.x, m.y, s.rangeKm)) continue;
     const int x = (int)floorf(kCentre + m.x * pxPerKm), y = (int)floorf(kCentre - m.y * pxPerKm);
-    const float edge = sqrtf(fmaxf(0, kScopePx * kScopePx - (y + 0.5f - kCentre) * (y + 0.5f - kCentre)));
-    const bool left = x + 0.5f - kCentre + 3 + 11 > edge;
-    line(d, m.code, left ? x - 12 : x + 3, y - 2, kAirportText);
+    markX[i] = x; markY[i] = y;
     put(d, x + 1, y, kAirportDot); put(d, x - 1, y, kAirportDot); put(d, x, y + 1, kAirportDot); put(d, x, y - 1, kAirportDot);
+    taken.markBox(x - 1, y - 1, 3, 3);
   }
 
   // the planes: arrows by altitude colour, which flash towards white as the sweep passes
@@ -165,15 +188,33 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
       if (behind < 24) flash = (24 - behind) * 255 / 24;
     }
     const uint16_t nose = mix(base, kWhite, flash * 9 / 10);
-    if (speed > 0.0001f) drawPlane(d, fx, fy, p.vx / speed, -p.vy / speed, base, nose);   // the way it flies on the screen
-    else put(d, x, y, nose);
+    if (speed > 0.0001f) drawPlane(d, taken, fx, fy, p.vx / speed, -p.vy / speed, base, nose);   // the way it flies on the screen
+    else { put(d, x, y, nose); taken.mark(x, y); }
     if (i == s.selected) { chosen = &p; chosenX = x; chosenY = y; }
   }
 
   // home: a small bright dot in the middle
   box(d, 31, 31, 2, 2, kHome);
 
-  if (chosen) drawDiamond(d, chosenX, chosenY, kWhiteDim);
+  if (chosen) {
+    drawDiamond(d, chosenX, chosenY, kWhiteDim);
+    for (int i = 0; i <= 4; i++) for (int sx = -1; sx <= 1; sx += 2) for (int sy = -1; sy <= 1; sy += 2) taken.mark(chosenX + sx * i, chosenY + sy * (4 - i));
+  }
+
+  // the airport codes: right of the diamond, else left, above or below; none when every place is taken or outside the scope
+  for (int i = 0; i < s.markerCount && i < 16; i++) {
+    if (markX[i] < -50) continue;
+    const int x = markX[i], y = markY[i], w = miniWidth(s.markers[i].code);
+    const int at[4][2] = {{x + 3, y - 2}, {x - 2 - w, y - 2}, {x - w / 2, y - 7}, {x - w / 2, y + 3}};
+    for (const auto &c : at) {
+      auto inScopePx = [](float px, float py) { return (px - kCentre) * (px - kCentre) + (py - kCentre) * (py - kCentre) <= (kScopePx + 0.5f) * (kScopePx + 0.5f); };
+      if (!taken.free(c[0] - 1, c[1] - 1, w + 2, 7)) continue;   // one pixel of room all round
+      if (!inScopePx(c[0] + 0.5f, c[1] + 0.5f) || !inScopePx(c[0] + w - 0.5f, c[1] + 0.5f) || !inScopePx(c[0] + 0.5f, c[1] + 4.5f) || !inScopePx(c[0] + w - 0.5f, c[1] + 4.5f)) continue;
+      line(d, s.markers[i].code, c[0], c[1], kAirportText);
+      taken.markBox(c[0] - 1, c[1] - 1, w + 2, 7);
+      break;
+    }
+  }
 
   // the scale and the time on top; the chosen plane gets a card at the bottom: flight and type, level and speed
   char scale[8], clock[8];
@@ -188,9 +229,9 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
     if (chosen->altitude == radar::kGround) strcpy(level, "GND");
     else if (chosen->altitude == radar::kNoAltitude) strcpy(level, "---");
     else snprintf(level, sizeof(level), "FL%03d", (int)(chosen->altitude / 100));
-    if (s.knots) snprintf(speed, sizeof(speed), "%uKT", (unsigned)chosen->knots);
+    if (s.speedUnit == 1) snprintf(speed, sizeof(speed), "%uKT", (unsigned)chosen->knots);
+    else if (s.speedUnit == 2) snprintf(speed, sizeof(speed), "%dMPH", (int)(chosen->knots * radar::kKnotKmh * 0.621371f + 0.5f));
     else snprintf(speed, sizeof(speed), "%dKM/H", (int)(chosen->knots * radar::kKnotKmh + 0.5f));
-    box(d, 4, 50, 56, 1, kCard); box(d, 3, 51, 58, 11, kCard); box(d, 4, 62, 56, 1, kCard);   // rounded corners
     line(d, flight, 5, 52, kFlight);
     line(d, chosen->type, 59 - miniWidth(chosen->type), 52, kSmall);
     line(d, level, 5, 58, altitudeColour(chosen->altitude));

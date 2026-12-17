@@ -1218,7 +1218,7 @@ components:
         nflMinutes: { type: integer, description: 'Colour of the big clock minutes: 0 the face''s own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white' }
         radarMin: { type: integer, minimum: 5, maximum: 100, multipleOf: 5, description: 'Radar face: smallest range the scope zooms to, in km (default 15; not above radarMax)' }
         radarMax: { type: integer, minimum: 5, maximum: 100, multipleOf: 5, description: 'Radar face: widest range the scope zooms to, in km (default 100)' }
-        radarUnits: { type: integer, description: 'Radar face: speed unit, 0 km/h (default), 1 knots' }
+        radarUnits: { type: integer, minimum: 0, maximum: 2, description: 'Radar face: speed unit, 0 km/h (default), 1 knots, 2 mph' }
         radarAirports: { type: integer, description: 'Radar face: airport dots and codes on the scope, 1 show (default), 0 hide' }
         radarCustom: { type: string, maxLength: 160, description: 'Radar face: your own airports, at most 8, comma separated, each as three letters, latitude and longitude (for example RTM 51.96 4.44). Added to the built-in list of large airports' }
         tetrisStyle: { type: integer, minimum: 0, maximum: 1, description: 'Tetris face: 0 the time and date fall in as blocks, 1 a playable game with the time, date, next piece, score and level beside the board' }

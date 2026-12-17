@@ -1102,7 +1102,7 @@ static void saveSettings() {
 #endif
 #ifdef UM_RADAR
   {
-    const struct { const char *name; uint8_t *value; long low, high; } radarFields[] = {{"radarUnits", &s.radar.units, 0, 1}, {"radarAirports", &s.radar.airports, 0, 1}, {"radarMin", &s.radar.minKm, 5, 100}, {"radarMax", &s.radar.maxKm, 5, 100}};
+    const struct { const char *name; uint8_t *value; long low, high; } radarFields[] = {{"radarUnits", &s.radar.units, 0, 2}, {"radarAirports", &s.radar.airports, 0, 1}, {"radarMin", &s.radar.minKm, 5, 100}, {"radarMax", &s.radar.maxKm, 5, 100}};
     for (const auto &f : radarFields) {
       if (!server.hasArg(f.name)) continue;
       long choice;

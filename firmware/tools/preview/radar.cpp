@@ -68,10 +68,10 @@ static std::vector<radar::Plane> busySky() {
   };
 }
 
-static void render(const std::vector<radar::Plane> &planes, float rangeKm, uint32_t now, float age, int selected, const std::vector<radarview::Marker> &markers, bool knots = false) {
+static void render(const std::vector<radar::Plane> &planes, float rangeKm, uint32_t now, float age, int selected, const std::vector<radarview::Marker> &markers, int speedUnit = 0) {
   radarview::Scene s;
   s.planes = planes.data(); s.count = planes.size(); s.age = age; s.rangeKm = rangeKm; s.scaleKm = (int)rangeKm; s.now = now; s.selected = selected;
-  s.markers = markers.data(); s.markerCount = markers.size(); s.hour = 21; s.minute = 34; s.knots = knots;
+  s.markers = markers.data(); s.markerCount = markers.size(); s.hour = 21; s.minute = 34; s.speedUnit = speedUnit;
   radarview::draw(display, s);
 }
 
@@ -103,7 +103,7 @@ int main(int argc, char **argv) {
   render(sky, 20, 1200, 0, 5, near);                capture("Plane near the edge, airport labels");
   render(sky, 50, 900, 2, 7, {{"AMS", -9, 5}, {"RTM", 12.5f, -9}, {"LEY", 17.5f, 6}, {"HLM", -18, 12}, {"UTC", 30, 40}, {"EIN", 70 * 0.4f, -26}}); capture("Scale 50 km");
   render(sky, 15, 2200, 4, 4, near);                capture("Scale 15 km, the smallest");
-  render(sky, 20, 1500, 0, 8, near, true);          capture("Knots");
+  render(sky, 20, 1500, 0, 8, near, 1);          capture("Knots");
   render({}, 20, 700, 0, -1, near);                 capture("No planes: only the sweep, the time on top");
   render({}, 20, 2800, 0, -1, {});                  capture("No planes, no airports");
   return 0;

@@ -116,7 +116,7 @@ void Clockface::update() {
 
   radarview::Scene scene;
   scene.now = now;
-  scene.knots = settings.radar.units == 1;
+  scene.speedUnit = settings.radar.units;
   scene.hour = _time->getHour();
   scene.minute = _time->getMinute();
   scene.markers = markers;
