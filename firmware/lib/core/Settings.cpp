@@ -118,8 +118,8 @@ void Settings::load() {
   if (radar.units > 2) radar.units = 0;
   radar.airports = p.getUChar("radAirp", 1) ? 1 : 0;
   radar.minKm = p.getUChar("radMin", 15);
-  radar.maxKm = p.getUChar("radMax", 100);
-  if (radar.minKm < 5 || radar.minKm > 100 || radar.maxKm < 5 || radar.maxKm > 100 || radar.minKm > radar.maxKm) { radar.minKm = 15; radar.maxKm = 100; }
+  radar.maxKm = p.getUChar("radMax", 100);   // up to 250 km (fits one byte)
+  if (radar.minKm < 5 || radar.minKm > 250 || radar.maxKm < 5 || radar.maxKm > 250 || radar.minKm > radar.maxKm) { radar.minKm = 15; radar.maxKm = 100; }
   radarCustom = p.getString("radCustom", "");
   if (radarCustom.length() > 160) radarCustom = "";
   binary = BinaryOptions();
