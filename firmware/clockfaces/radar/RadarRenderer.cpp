@@ -27,7 +27,7 @@ uint8_t trail[kTurn];                  // how bright the sweep leaves a pixel, b
 
 constexpr uint16_t kHome = rgb(215, 255, 245), kGrey = rgb(110, 110, 110), kWhite = rgb(255, 255, 255), kWhiteDim = rgb(150, 150, 150);
 constexpr uint16_t kAirportDot = rgb(60, 110, 220), kAirportText = rgb(24, 44, 84);
-constexpr uint16_t kFlight = rgb(240, 245, 250), kSmall = rgb(120, 140, 160), kTime = rgb(70, 100, 110), kScale = rgb(30, 120, 110);
+constexpr uint16_t kFlight = rgb(240, 245, 250), kSmall = rgb(120, 140, 160), kTime = rgb(210, 220, 235), kScale = rgb(240, 180, 60);
 
 int index(int x, int y) { return y * 64 + x; }
 
