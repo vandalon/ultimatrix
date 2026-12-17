@@ -25,7 +25,7 @@ uint8_t *angleOf = nullptr;            // per pixel: its bearing from north, clo
 uint8_t *ringTone = nullptr;           // per pixel: how bright the range rings are there (anti-aliased, so they look smooth)
 uint8_t trail[kTurn];                  // how bright the sweep leaves a pixel, by steps behind the sweep
 
-constexpr uint16_t kHome = rgb(215, 255, 245), kGrey = rgb(110, 110, 110), kWhite = rgb(255, 255, 255), kWhiteDim = rgb(90, 90, 90);
+constexpr uint16_t kHome = rgb(215, 255, 245), kGrey = rgb(110, 110, 110), kWhite = rgb(255, 255, 255), kWhiteDim = rgb(150, 150, 150);
 constexpr uint16_t kAirportDot = rgb(60, 110, 220), kAirportText = rgb(24, 44, 84);
 constexpr uint16_t kFlight = rgb(240, 245, 250), kSmall = rgb(120, 140, 160), kTime = rgb(70, 100, 110), kScale = rgb(30, 120, 110), kCard = rgb(6, 16, 26);
 
@@ -85,7 +85,7 @@ void drawPlane(MatrixPanel_I2S_DMA &d, float fx, float fy, float ux, float uy, u
   put(d, x, y, nose);
 }
 
-// The mark round the chosen plane: a diamond that blinks
+// The mark round the chosen plane: a steady diamond
 void drawDiamond(MatrixPanel_I2S_DMA &d, int x, int y, uint16_t colour) {
   for (int i = 0; i <= 4; i++)
     for (int sx = -1; sx <= 1; sx += 2)
@@ -173,7 +173,7 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
   // home: a small bright dot in the middle
   box(d, 31, 31, 2, 2, kHome);
 
-  if (chosen) drawDiamond(d, chosenX, chosenY, (s.now / 250) % 2 == 0 ? kWhite : kWhiteDim);
+  if (chosen) drawDiamond(d, chosenX, chosenY, kWhiteDim);
 
   // the scale and the time on top; the chosen plane gets a card at the bottom: flight and type, level and speed
   char scale[8], clock[8];
