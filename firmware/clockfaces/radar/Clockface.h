@@ -8,8 +8,8 @@
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #define CLOCKFACE_NAME "radar"
 
-// A live radar of the aircraft around the clock: a green sweep over range rings, one blip per plane (colour by altitude),
-// airports as blue dots, and every four seconds the details of the next nearest plane in the corners. The time sits small on top.
+// A live radar of the aircraft around the clock: a soft sweep over smooth range rings, one arrow per plane (colour by altitude),
+// airports as blue diamonds, and every four seconds the details of the next nearest plane in a card at the bottom. The scale and the time sit small on top.
 class Clockface : public IClockface {
 public:
   explicit Clockface(MatrixPanel_I2S_DMA *display) : _display(display) {}

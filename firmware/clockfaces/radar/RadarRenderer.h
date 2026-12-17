@@ -12,8 +12,7 @@
 namespace radarview {
 
 constexpr int kSweepMs = 4000;      // one turn of the sweep
-constexpr int kSelectMs = 6000;     // each plane gets this long in the corners
-constexpr int kSwapMs = 3000;       // top left shows the flight number, then the flight level, in turns
+constexpr int kSelectMs = 4000;     // each plane gets this long in the card
 constexpr float kScopePx = 25.5f;   // radius of the scope
 
 struct Marker { char code[4]; float x, y; };   // an airport: its code and km from the clock (east, north)
@@ -24,9 +23,8 @@ struct Scene {
   float age = 0;                  // seconds since the plane positions were true
   float rangeKm = 20;             // radius of the scope now (moves smoothly while the scope zooms)
   int scaleKm = 20;               // the range the scope zooms to: shown bottom left
-  uint32_t selectedMs = 0;        // how long the chosen plane has been chosen
   uint32_t now = 0;               // millis()
-  int selected = -1;              // plane with the corner brackets and the text, or -1
+  int selected = -1;              // plane with the diamond and the card, or -1
   const Marker *markers = nullptr;
   int markerCount = 0;
   int hour = 0, minute = 0;

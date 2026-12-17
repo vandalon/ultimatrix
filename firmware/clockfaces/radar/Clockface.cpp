@@ -160,7 +160,7 @@ void Clockface::update() {
   scene.rangeKm = shownKm;
   scene.scaleKm = targetKm;
 
-  // The planes in the scope, nearest first; each gets radarview::kSelectMs in the corners, then the next one
+  // The planes in the scope, nearest first; each gets radarview::kSelectMs in the card, then the next one
   int order[radar::kMaxPlanes], inside = 0;
   float distance[radar::kMaxPlanes];
   for (int i = 0; i < scene.count; i++) {
@@ -180,7 +180,6 @@ void Clockface::update() {
     selectedAt = now;
   }
   scene.selected = inside && rank >= 0 ? order[rank] : -1;
-  scene.selectedMs = now - selectedAt;
 
   radarview::draw(*_display, scene);
   _display->flipDMABuffer();
