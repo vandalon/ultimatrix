@@ -77,7 +77,7 @@ struct Taken {
   }
 };
 
-// The translucent panels behind the text in the corners: what is drawn under them shows through, dimmed
+// The boxes behind the text in the corners (the airport codes keep clear of them; shade() dims what is under them when "on", which is off now)
 constexpr uint16_t kPanel = rgb(10, 22, 34);
 struct Panels {
   int n = 0;
@@ -214,7 +214,7 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
   const int scaleW = miniWidth(scale), clockW = miniWidth(clock);
   const int leftW = fmaxf(miniWidth(flight), miniWidth(level)), rightW = fmaxf(miniWidth(type), miniWidth(speed));
   Panels panels;
-  panels.on = !s.crispRings;
+  panels.on = false;   // no background behind the text; the rectangles only keep the airport codes clear of it
   panels.add(0, 0, scaleW + 3, 6);
   panels.add(60 - clockW, 0, 63, 6);
   if (sel) { panels.add(0, 51, leftW + 3, 63); panels.add(60 - rightW, 51, 63, 63); }
