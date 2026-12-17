@@ -694,7 +694,7 @@ static void settingsState() {
   json += ",\"nightEnd\":" + jsonText(minuteText(s.nightEnd)) + ",\"nightBrightness\":" + String(s.nightBrightness);
   json += ",\"nightSun\":" + String(s.nightSun ? "true" : "false") + ",\"nightClock\":" + String(s.nightClock ? "true" : "false") + ",\"nightBinary\":" + String(s.nightBinary ? "true" : "false");
   json += String(",\"hasLocation\":") + (s.hasLocation ? "true" : "false") + ",\"latitude\":" + String(s.latitude, 4) + ",\"longitude\":" + String(s.longitude, 4) + ",\"locationManual\":" + (s.locationManual ? "true" : "false") + ",\"wifiLocate\":" + (s.wifiLocate ? "true" : "false") +
-          ",\"locationSource\":\"" + (s.locationManual ? "own" : !s.hasLocation ? "none" : s.locationWifi ? "wifi" : s.manualTimezone ? "zone" : "network") + "\"";
+          ",\"locationSource\":\"" + (s.locationManual ? "own" : !s.hasLocation ? "none" : s.locationWifi ? "wifi" : s.manualTimezone && !s.locationNetwork ? "zone" : "network") + "\"";
   json += ",\"timezone\":" + jsonText(s.timezone) + ",\"autoTimezone\":" + String(s.manualTimezone ? "false" : "true") + ",\"matchSecs\":" + String(s.matchSecs);
   json += ",\"resultMins\":" + String(s.resultMins) + ",\"timeStyle\":" + String(s.timeStyle);
   json += ",\"dither\":" + String(s.dither ? "true" : "false") + ",\"swapBlueGreen\":" + String(s.swapBlueGreen ? "true" : "false") + ",\"telnet\":" + String(s.telnet ? "true" : "false") + ",\"hiddenWifi\":" + String(s.hiddenWifi ? "true" : "false") + ",\"autoUpdate\":" + String(s.autoUpdate ? "true" : "false") + ",\"usagePing\":" + String(s.usagePing ? "true" : "false");
@@ -972,7 +972,7 @@ static bool accessAllowed(IPAddress ip, uint8_t scope) {
 // With a timezone chosen by hand the clock is not where the network lookup puts it, so sunrise and sunset follow the zone's main city
 static bool applyZonePlace(Settings &s) {
   float latitude, longitude;
-  if (s.locationManual || s.locationWifi || !s.manualTimezone || !ultime::placeForZone(s.timezone.c_str(), latitude, longitude)) return false;
+  if (s.locationManual || s.locationWifi || s.locationNetwork || !s.manualTimezone || !ultime::placeForZone(s.timezone.c_str(), latitude, longitude)) return false;
   if (s.hasLocation && fabsf(latitude - s.latitude) <= 0.05f && fabsf(longitude - s.longitude) <= 0.05f) return false;
   s.latitude = latitude; s.longitude = longitude; s.hasLocation = true;
   return true;
@@ -1052,7 +1052,7 @@ static void saveSettings() {
   }
   s.brightness = bright; s.rotation = rotation;
   if (autoZone) { if (s.manualTimezone) { geoWanted = true; geoFails = 0; } }  // the network's zone is applied once it has been looked up
-  else s.timezone = zone;
+  else { if (s.timezone != zone) s.locationNetwork = false; s.timezone = zone; }
   s.manualTimezone = !autoZone;
   {   // a location typed by hand ("52.3676", "4.9041") stays; without the tick it comes from the zone or the network again
     const bool own = server.hasArg("locationManual");
@@ -2469,7 +2469,7 @@ static void nvsEraseKeys(const char *name, const char *const *keys, size_t count
 // Anything else there is left over from older firmware. Add a key here when the code starts storing a new one.
 static const char *const kKnownKeys[] = {
   "usagePing", "pingDay", "welcomeHidden", "welcomePending", "onboarded", "setupWifi", "setupRefresh", "adminPin",                                 // main.cpp
-  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "dither", "birthdays", "sports", "sportsLog", "pongBg", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radUnits", "radAirp", "locMan", "wifiLoc", "locWifi", "radMin", "radMax", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv",                        // Settings.cpp
+  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "dither", "birthdays", "sports", "sportsLog", "pongBg", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radUnits", "radAirp", "locMan", "wifiLoc", "locWifi", "locNet", "radMin", "radMax", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv",                        // Settings.cpp
   "mqOn", "mqCam", "mqHost", "mqPort", "mqUser", "mqPass",                                                                 // Mqtt.cpp
   "wledS", "wledP", "wledT", "searchId", "searchTok",                                                                                    // WledState.cpp
   "haCfg", "haTile4", "haTile5", "haTile6", "haWasher", "haMedia", "haTok", "haEn", "haBarV", "haIcnV", "haWeather", "haOrder", "haPhono", "haNoInfo", "haCover", "haWeeks", "haExport", "haThin",  // HaConfig.cpp
@@ -2933,7 +2933,7 @@ void loop() {
     auto &s = *Settings::getInstance();
     if (!geoSettled && !geoWanted && geoState.load() == 0) {  // once per start: the network's zone and location
       if (applyZonePlace(s)) s.save();  // clocks saved before the zone's place was used
-      geoSettled = !(!s.manualTimezone || !s.hasLocation);
+      geoSettled = !(!s.manualTimezone || !s.hasLocation || (!s.locationNetwork && !s.locationWifi && !s.locationManual));   // a place from the zone is checked against the network once
       geoWanted = !geoSettled;
     }
     if (geoWanted && geoState.load() == 0 && (int32_t)(now - geoRetryAt) >= 0 && !wledBusy(now)) { geoWanted = false; startGeo(); }
@@ -2942,9 +2942,10 @@ void loop() {
         bool changed = false, zoneChanged = false;
         if (!s.manualTimezone && geoZone != s.timezone) { s.timezone = geoZone; changed = zoneChanged = true; }
         float zoneLatitude, zoneLongitude;
-        const bool zonePlaced = s.manualTimezone && ultime::placeForZone(s.timezone.c_str(), zoneLatitude, zoneLongitude);  // the chosen zone keeps its own place
+        // a zone chosen by hand keeps its own place, unless the network lookup is in the same zone: then the network is nearer
+        const bool zonePlaced = s.manualTimezone && geoZone != s.timezone && ultime::placeForZone(s.timezone.c_str(), zoneLatitude, zoneLongitude);
         if (!zonePlaced && !s.locationManual && !s.locationWifi && (!s.hasLocation || fabsf(geoLatitude - s.latitude) > 0.05f || fabsf(geoLongitude - s.longitude) > 0.05f)) {
-          s.latitude = geoLatitude; s.longitude = geoLongitude; s.hasLocation = true; changed = true;
+          s.latitude = geoLatitude; s.longitude = geoLongitude; s.hasLocation = true; s.locationNetwork = true; changed = true;
         }
         if (changed) s.save();
         if (zoneChanged && face) clockTime.begin(s.timezone.c_str(), s.use24h, s.ntpServer.c_str(), "");

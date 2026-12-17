@@ -113,6 +113,7 @@ void Settings::load() {
   locationManual = p.getBool("locMan", false);
   wifiLocate = p.getBool("wifiLoc", true);
   locationWifi = p.getBool("locWifi", false);
+  locationNetwork = p.getBool("locNet", false);
   radar.units = p.getUChar("radUnits", 0);
   if (radar.units > 2) radar.units = 0;
   radar.airports = p.getUChar("radAirp", 1) ? 1 : 0;
@@ -284,7 +285,7 @@ bool Settings::save() {
   if (saved) p.putUChar("nflIdle", nflIdle);
   if (saved) p.putUChar("nflLive", nflLiveOnly ? 1 : 0);
   if (saved) p.putUChar("nflExtra", nflExtra ? 1 : 0);
-  if (saved) { p.putBool("locMan", locationManual); p.putBool("wifiLoc", wifiLocate); p.putBool("locWifi", locationWifi); p.putUChar("radUnits", radar.units); p.putUChar("radAirp", radar.airports); p.putUChar("radMin", radar.minKm); p.putUChar("radMax", radar.maxKm); p.putString("radCustom", radarCustom); }
+  if (saved) { p.putBool("locMan", locationManual); p.putBool("wifiLoc", wifiLocate); p.putBool("locWifi", locationWifi); p.putBool("locNet", locationNetwork); p.putUChar("radUnits", radar.units); p.putUChar("radAirp", radar.airports); p.putUChar("radMin", radar.minKm); p.putUChar("radMax", radar.maxKm); p.putString("radCustom", radarCustom); }
   if (saved) p.putBytes("binCfg", &binary, sizeof(binary));
   if (saved) p.putUChar("pongBg", pongBackdrop);  // and this one: the record's size must not change
   p.end();
