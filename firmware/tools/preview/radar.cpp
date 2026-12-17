@@ -87,16 +87,27 @@ int main(int argc, char **argv) {
     std::vector<int> order;
     for (int i = 0; i < (int)sky.size(); i++) if (radarview::inScope(sky[i].x, sky[i].y, 20)) order.push_back(i);
     std::sort(order.begin(), order.end(), [&](int a, int b) { return sky[a].x * sky[a].x + sky[a].y * sky[a].y < sky[b].x * sky[b].x + sky[b].y * sky[b].y; });
+    std::ofstream timing(outDir + "/frames.tsv");
     for (int f = 0; f < 12000 / 50; f++) {
       const uint32_t t = f * 50;
       render(sky, 20, t, t / 1000.0f, order[(t / radarview::kSelectMs) % order.size()], near);
       char name[48];
       snprintf(name, sizeof(name), "/frame-%04d.ppm", f);
       writePpm(outDir + name);
+      timing << (name + 1) << '\t' << t << '\n';
     }
+    timing << "end\t" << 12000 << '\n';
     return 0;
   }
 
+  if (argc > 2 && std::string(argv[2]) == "post") {   // true airport positions (home near Hilversum): AMS and LEY are 55 km apart, so scale 60 km
+    auto wide = sky;
+    std::vector<radar::Plane> few;
+    for (auto &p : wide) { p.x *= 2.5f; p.y *= 2.5f; if (p.altitude != radar::kGround && p.altitude != radar::kNoAltitude && radarview::inScope(p.x, p.y, 58) && few.size() < 9) few.push_back(p); }
+    render(few, 60, 900, 2, 2, {{"AMS", -28, 12}, {"LEY", 25, 28}, {"RTM", -50, -28}, {"UTC", -8, -17}});
+    writePpm(outDir + "/post.ppm");
+    return 0;
+  }
   render(sky, 20, 500, 0, 1, near);                 capture("Busy sky, sweep in the north-east, the nearest planes in turn");
   render(sky, 20, 1700, 3, 4, near);                capture("Sweep in the south-east, another plane chosen");
   render(sky, 20, 2900, 6, 12, near);               capture("A plane on the ground (GND, grey)");

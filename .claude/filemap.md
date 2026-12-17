@@ -112,7 +112,7 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 16 clock fa
 - football-catalog/generate.py: adds leagues (+ ESPN club lists) to lib/core/FootballCatalog.h and regroups the picker by continent; re-runnable
 - gzip_asset.py: gzip -9 (fixed timestamp) of one web asset for embedding
 - gen_airports.py: writes lib/radar-feed/Airports.h from OurAirports airports.csv (public domain)
-- preview/radar.cpp, preview/radar.py: Radar face with the real RadarRenderer and made-up aircraft, contact sheet via ffmpeg; --gif, --thumb (web/faces/radar.png)
+- preview/radar.cpp, preview/radar.py: Radar face with the real RadarRenderer and made-up aircraft, contact sheet via ffmpeg; --gif, --thumb (web/faces/radar.png), --web-gif (LED-dot GIF; web-flasher/img/radar.gif is that GIF shrunk with ffmpeg to 10 fps, 96 colours); the Binary web-flasher GIF comes from faces.py --face binary --size 256
 - gen_icons.py: renders BootScreen's U logo into web app icons
 - gen_tzdb.py, zones.csv: generate the build-time timezone table from zone rules
 - preview/faces.cpp, preview/faces.py, preview/faces-scenarios.h: native pixel-art face runner, GIF generation and scenarios

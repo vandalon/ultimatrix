@@ -31,6 +31,7 @@ def main():
     parser.add_argument("--columns", type=int, default=6)
     parser.add_argument("--gif", action="store_true", help="also write radar.gif: 12 seconds of the sweep and the plane after plane round")
     parser.add_argument("--thumb", type=Path, help="also write the 64x64 face picture (the settings page's face list) to this PNG")
+    parser.add_argument("--web-gif", type=Path, help="with --gif: also write the LED-dot GIF for the web flasher (256 px) here")
     parser.add_argument("--keep", type=Path, help="also keep the scene PPMs in this folder")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -43,6 +44,10 @@ def main():
             frames = work / "frames"
             frames.mkdir()
             subprocess.run([str(build(work)), str(frames), "gif"], check=True)
+            if args.web_gif:
+                import showcase
+                showcase.animate(frames, args.web_gif, 256)
+                print("wrote", args.web_gif)
             subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-framerate", "20", "-i", str(frames / "frame-%04d.ppm"), "-vf",
                             "scale=256:256:flags=neighbor,split[a][b];[a]palettegen=max_colors=64[p];[b][p]paletteuse=dither=none", str(args.out / "radar.gif")], check=True)
             print("wrote", args.out / "radar.gif")
