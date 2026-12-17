@@ -104,7 +104,7 @@ int main(int argc, char **argv) {
   render(sky, 50, 900, 2, 7, {{"AMS", -9, 5}, {"RTM", 12.5f, -9}, {"LEY", 17.5f, 6}, {"HLM", -18, 12}, {"UTC", 30, 40}, {"EIN", 70 * 0.4f, -26}}); capture("Range 50 km");
   render(sky, 10, 2200, 4, 4, near);                capture("Range 10 km");
   render(sky, 20, 1500, 0, 8, near, true);          capture("Knots");
-  render({}, 20, 700, 0, -1, near);                 capture("No planes: a dim N, the time on top");
+  render({}, 20, 700, 0, -1, near);                 capture("No planes: only the sweep, the time on top");
   render({}, 20, 2800, 0, -1, {});                  capture("No planes, no airports");
   return 0;
 }

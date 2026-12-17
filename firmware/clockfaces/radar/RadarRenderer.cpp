@@ -29,7 +29,7 @@ uint8_t trail[kTurn];                  // how bright the sweep leaves a pixel, b
 
 constexpr uint16_t kHome = rgb(190, 255, 190), kRing = rgb(0, 46, 6), kCross = rgb(0, 30, 4), kGrey = rgb(110, 110, 110);
 constexpr uint16_t kAirportDot = rgb(30, 90, 255), kAirportText = rgb(16, 28, 62);
-constexpr uint16_t kFlight = rgb(235, 235, 235), kSmall = rgb(120, 130, 150), kTime = rgb(60, 66, 80), kNorth = rgb(40, 76, 44);
+constexpr uint16_t kFlight = rgb(235, 235, 235), kSmall = rgb(120, 130, 150), kTime = rgb(60, 66, 80);
 
 int index(int x, int y) { return y * 64 + x; }
 
@@ -209,13 +209,6 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
   snprintf(clock, sizeof(clock), "%d:%02d", s.hour, s.minute);
   const int from = left[0] ? miniWidth(left) + 2 : 0, to = right[0] ? 64 - miniWidth(right) - 2 : 64;
   if (to - from >= miniWidth(clock)) line(d, clock, from + (to - from - miniWidth(clock)) / 2, 0, kTime);
-  int visible = 0;
-  for (int i = 0; i < s.count; i++) {
-    float px, py;
-    position(s.planes[i], s.age, px, py);
-    visible += inScope(px, py, s.rangeKm);
-  }
-  if (!visible) line(d, "N", 31, 8, kNorth);   // nothing in the sky: the scope still shows where north is
 }
 
 }  // namespace radarview
