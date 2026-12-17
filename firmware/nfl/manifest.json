@@ -1,0 +1,9 @@
+{
+  "name": "Ultimatrix nfl",
+  "version": "v0.10.1-nfl",
+  "new_install_prompt_erase": true,
+  "builds": [
+    { "chipFamily": "ESP32", "parts": [ { "path": "ultimatrix-nfl-bootloader.bin", "offset": 4096 }, { "path": "ultimatrix-nfl-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-nfl-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-nfl.bin", "offset": 65536 } ] },
+    { "chipFamily": "ESP32-S3", "parts": [ { "path": "ultimatrix-nfl-s3-bootloader.bin", "offset": 0 }, { "path": "ultimatrix-nfl-s3-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-nfl-s3-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-nfl-s3.bin", "offset": 65536 } ] }
+  ]
+}

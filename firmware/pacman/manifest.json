@@ -1,0 +1,9 @@
+{
+  "name": "Ultimatrix pacman",
+  "version": "v0.10.1-pacman",
+  "new_install_prompt_erase": true,
+  "builds": [
+    { "chipFamily": "ESP32", "parts": [ { "path": "ultimatrix-pacman-bootloader.bin", "offset": 4096 }, { "path": "ultimatrix-pacman-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-pacman-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-pacman.bin", "offset": 65536 } ] },
+    { "chipFamily": "ESP32-S3", "parts": [ { "path": "ultimatrix-pacman-s3-bootloader.bin", "offset": 0 }, { "path": "ultimatrix-pacman-s3-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-pacman-s3-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-pacman-s3.bin", "offset": 65536 } ] }
+  ]
+}
