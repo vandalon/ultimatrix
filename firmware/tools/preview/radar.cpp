@@ -70,6 +70,7 @@ static std::vector<radar::Plane> busySky() {
 
 static void render(const std::vector<radar::Plane> &planes, float rangeKm, uint32_t now, float age, int selected, const std::vector<radarview::Marker> &markers, int speedUnit = 0) {
   radarview::Scene s;
+  s.crispRings = getenv("PREVIEW_DIM") != nullptr;
   s.planes = planes.data(); s.count = planes.size(); s.age = age; s.rangeKm = rangeKm; s.scaleKm = (int)rangeKm; s.now = now; s.selected = selected;
   s.markers = markers.data(); s.markerCount = markers.size(); s.hour = 21; s.minute = 34; s.speedUnit = speedUnit;
   radarview::draw(display, s);

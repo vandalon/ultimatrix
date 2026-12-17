@@ -21,6 +21,7 @@ constexpr float kCentre = 32.0f;       // the scope's centre between pixels 31 a
 constexpr int kTurn = 255;             // angle steps in a turn; 255 in the table means outside the scope
 
 uint8_t *angleOf = nullptr;            // per pixel: its bearing from north, clockwise, in 1/255 turns; 255 = outside
+uint8_t *ringCrisp = nullptr;           // the same, for a dimmed panel: one pixel wide and unbroken, no smooth edge
 uint8_t *ringTone = nullptr;           // per pixel: how bright the range rings are there (anti-aliased, so they look smooth)
 uint8_t trail[kTurn];                  // how bright the sweep leaves a pixel, by steps behind the sweep
 
@@ -80,9 +81,11 @@ struct Taken {
 constexpr uint16_t kPanel = rgb(10, 22, 34);
 struct Panels {
   int n = 0;
+  bool on = true;   // off on a dimmed panel: the text stands without a background
   int8_t x0[4], y0[4], x1[4], y1[4];   // inclusive boxes
   void add(int xa, int ya, int xb, int yb) { if (n < 4) { x0[n] = xa; y0[n] = ya; x1[n] = xb; y1[n] = yb; n++; } }
   bool has(int x, int y) const {
+    if (!on) return false;
     for (int i = 0; i < n; i++)
       if (x >= x0[i] && x <= x1[i] && y >= y0[i] && y <= y1[i] && !((x == x0[i] || x == x1[i]) && (y == y0[i] || y == y1[i]))) return true;   // the corners are cut
     return false;
@@ -162,7 +165,8 @@ void init() {
   if (angleOf) return;
   uint8_t *angles = new (std::nothrow) uint8_t[64 * 64];
   ringTone = new (std::nothrow) uint8_t[64 * 64];
-  if (!angles || !ringTone) { delete[] angles; delete[] ringTone; ringTone = nullptr; return; }
+  ringCrisp = new (std::nothrow) uint8_t[64 * 64];
+  if (!angles || !ringTone || !ringCrisp) { delete[] angles; delete[] ringTone; delete[] ringCrisp; ringTone = ringCrisp = nullptr; return; }
   for (int y = 0; y < 64; y++)
     for (int x = 0; x < 64; x++) {
       const float dx = x + 0.5f - kCentre, dy = y + 0.5f - kCentre, distance = sqrtf(dx * dx + dy * dy);
@@ -170,6 +174,11 @@ void init() {
       tone = fmaxf(tone, 128 * coverage(distance, kScopePx / 2));
       tone = fmaxf(tone, 87 * coverage(distance, kScopePx / 4));
       ringTone[index(x, y)] = (uint8_t)tone;
+      // a pixel is on when its centre is within 0.62 of the ring: that never leaves a gap, even where the ring runs along a row or column
+      float crisp = fabsf(distance - kScopePx) <= 0.62f ? 255 : 0;
+      if (fabsf(distance - kScopePx / 2) <= 0.62f) crisp = fmaxf(crisp, 140);
+      if (fabsf(distance - kScopePx / 4) <= 0.62f) crisp = fmaxf(crisp, 100);
+      ringCrisp[index(x, y)] = (uint8_t)crisp;
       if (distance > kScopePx + 0.7f) { angles[index(x, y)] = 255; continue; }
       float turns = atan2f(dx, -dy) / 6.2831853f;
       if (turns < 0) turns += 1;
@@ -205,6 +214,7 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
   const int scaleW = miniWidth(scale), clockW = miniWidth(clock);
   const int leftW = fmaxf(miniWidth(flight), miniWidth(level)), rightW = fmaxf(miniWidth(type), miniWidth(speed));
   Panels panels;
+  panels.on = !s.crispRings;
   panels.add(0, 0, scaleW + 3, 6);
   panels.add(60 - clockW, 0, 63, 6);
   if (sel) { panels.add(0, 51, leftW + 3, 63); panels.add(60 - rightW, 51, 63, 63); }
@@ -213,8 +223,7 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
   for (int y = 0; y < 64; y++)
     for (int x = 0; x < 64; x++) {
       const int a = angleOf[index(x, y)];
-      int tone = ringTone[index(x, y)];
-      if (s.crispRings) tone = tone >= 128 ? 255 : 0;   // dimmed: a pixel is on the ring or it is not
+      const int tone = (s.crispRings ? ringCrisp : ringTone)[index(x, y)];   // dimmed: a pixel is on the ring or it is not
       const int level = a == 255 ? 0 : trail[stepsBehind(head, a)] * 200 / 255;
       const bool none = level <= 3 && tone <= 6;
       if (none && !panels.has(x, y)) continue;
