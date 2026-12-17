@@ -28,6 +28,38 @@ constexpr float kRoundingKm = 8;     // the request is centred up to 0.05 degree
 constexpr float kKmPerDegree = 111.2f;
 
 // ac.N.<key>: the aircraft of one answer. A plane is finished when the next index starts (or the text ends)
+// The body of the answer. adsb.lol refuses HTTP/1.0 (error 426), so the request is HTTP/1.1 and the answer can come in chunks:
+// each chunk is a hex size line, the bytes, a line break; a chunk of size 0 ends it. This unwraps them one byte at a time.
+struct Body {
+  YieldingReader &in;
+  bool chunked;
+  long left = 0;
+  bool end = false;
+  int read() {
+    if (!chunked) return in.read();
+    if (end) return -1;
+    while (left == 0) {
+      long size = 0;
+      int digits = 0;
+      bool extension = false;
+      for (;;) {
+        const int c = in.read();
+        if (c < 0) return -1;
+        if (c == '\n') { if (digits) break; continue; }   // a line break after the bytes of the last chunk has no digits yet
+        if (c == '\r' || extension) continue;
+        if (c == ';') { extension = true; continue; }
+        const int v = (c >= '0' && c <= '9') ? c - '0' : ((c | 32) >= 'a' && (c | 32) <= 'f') ? (c | 32) - 'a' + 10 : -1;
+        if (v < 0 || ++digits > 7) return -1;
+        size = size * 16 + v;
+      }
+      if (size == 0) { end = true; return -1; }
+      left = size;
+    }
+    left--;
+    return in.read();
+  }
+};
+
 struct Scan {
   Snapshot *out;
   double lat0, lon0;
@@ -137,7 +169,9 @@ bool Ticker::refresh() {
     std::unique_ptr<HTTPClient> http(new (std::nothrow) HTTPClient);
     if (!client || !http) return false;
     client->setInsecure();   // public aircraft data; the request holds a rounded position only
-    http->useHTTP10(true);   // no chunked encoding, so the JSON can be streamed
+    http->setReuse(false);   // Connection: close
+    const char *keys[] = {"Transfer-Encoding"};
+    http->collectHeaders(keys, 1);
     http->setTimeout(10000);
     http->setUserAgent("Ultimatrix");
     if (!http->begin(*client, url)) return false;
@@ -148,7 +182,8 @@ bool Ticker::refresh() {
       return false;
     }
     YieldingReader reader(http->getStream(), 10000);
-    ok = JsonScan::read([](void *r) { return ((YieldingReader *)r)->read(); }, &reader, Scan::leaf, scan.get());
+    Body body{reader, http->header("Transfer-Encoding").indexOf("chunked") >= 0};
+    ok = JsonScan::read([](void *r) { return ((Body *)r)->read(); }, &body, Scan::leaf, scan.get());
     http->end();
     if (!ok) consoleLog("[RADAR] %s after %u bytes\n", reader.dry ? "the connection stopped sending" : "not valid JSON", (unsigned)reader.count);
   }
