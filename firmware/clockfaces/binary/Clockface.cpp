@@ -56,7 +56,6 @@ float ease(float u) { return u * u * (3.0f - 2.0f * u); }   // smoothstep: slow 
 
 void Clockface::setup(ClockTime *time) {
   _time = time;
-  _display->setRotation(0);
   _ready = false;
 }
 
