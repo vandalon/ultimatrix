@@ -14,7 +14,13 @@ How to connect an ESP32 to a 64×64 HUB75 LED panel and power it. For flashing t
 | USB data cable | For the first flash. Charge-only cables do not work. |
 | Optional: LDR and 10 kΩ resistor | For automatic brightness. |
 
-Not supported: 64×32 panels, ESP32-S2, S3, C3 and C6 boards (the driver uses the classic ESP32's I2S peripheral), and boards with PSRAM modules (WROVER, see [Pin conflicts](#pin-conflicts)).
+Also supported: the Adafruit Matrix Portal S3 (see [ESP32-S3](#esp32-s3)). Not supported: 64×32 panels, ESP32-S2, C3 and C6 boards, and classic ESP32 boards with PSRAM modules (WROVER, see [Pin conflicts](#pin-conflicts)).
+
+## ESP32-S3
+
+The S3 images are built for the Adafruit Matrix Portal S3 (8 MB flash, 2 MB quad PSRAM). The panel plugs into its HUB75 socket, so there are no jumper wires. Other ESP32-S3 boards use different pins and memory, and these images do not start on them. For automatic brightness, wire a [light sensor](#light-sensor-optional).
+
+The pin map below is for the classic ESP32 only.
 
 ## Default wiring
 
@@ -119,7 +125,9 @@ The firmware is built and tested on a classic ESP32 Dev Module with 4 MiB flash.
 | ESP32 Trinity (Brian Lough) | Yes | Has a HUB75 connector wired to this exact pinout, so no jumper wires are needed. |
 | Other WROOM-32 boards | Usually | Check that GPIO 4, 5, 12–19, 23, 25–27 are all brought out. Some small boards (Lolin D32, Feather-style, mini boards) do not expose every pin or label them differently. |
 | ESP32-WROVER boards, ESP32-CAM | No | They use GPIO 16 and 17 for PSRAM or the camera. |
-| ESP32-S2, S3, C3, C6 | No | Not supported by the panel driver. |
+| Adafruit Matrix Portal S3 | Yes | Its own images, see [ESP32-S3](#esp32-s3). |
+| Other ESP32-S3 boards | No | The S3 images are built for the Matrix Portal S3 pins and memory. |
+| ESP32-S2, C3, C6 | No | Not supported by the panel driver. |
 
 Boards other than the DevKit V1 class have not been tested by the project. If you get one working, a note in an issue helps others.
 
@@ -167,6 +175,8 @@ Automatic brightness needs a light-dependent resistor. Wire a voltage divider:
                   GND
 ```
 
+On the Matrix Portal S3, use A1 (GPIO 3, default), A2 (GPIO 9) or A3 (GPIO 10) and the board's 3.3 V. Automatic brightness is off until you switch it on. The rest of this paragraph is for the classic ESP32.
+
 GPIO 35 is the default. The settings page accepts GPIO 32, 33, 34, 35, 36 or 39, which are the ADC1 pins. GPIO 34 to 39 are input-only, which suits a sensor. After wiring, open the settings page and turn on Automatic brightness. Set the dark and light calibration values while the sensor is in each condition.
 
 ## Dim colours (optional)
@@ -209,6 +219,7 @@ If the board refuses to boot only with the panel plugged in, disconnect the HUB7
 | Random reboots at high brightness | Power supply too weak or wires too thin. Power the panel directly from the supply, and use a stronger supply. |
 | Board does not boot with the panel connected | A strapping pin is being held. See [Pin conflicts](#pin-conflicts). |
 | Dim, washed-out colours | Supply voltage sags under load. Measure 5 V at the panel connector. |
+| The setup QR code shows on a clock that was already set up | The saved Wi-Fi network was not there when the clock started (router off or still starting). The clock looks for it once a minute and restarts into normal use when it is back; no action is needed. If the network changed, join **UM-SETUP** and choose the new one. |
 
 ## Chaining and other sizes
 

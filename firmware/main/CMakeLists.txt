@@ -89,6 +89,13 @@ elseif(ULTIMATRIX_MODE STREQUAL "nfl")
         "${root}/lib/${sport}/NflTicker.cpp"
         "${root}/clockfaces/nfl/NflRenderer.cpp")
     set(mode_definitions UM_SIMPLE_FACE UM_NFL UM_MODE_NAME="NFL")
+elseif(ULTIMATRIX_MODE STREQUAL "radar")
+    # Radar: aircraft around the clock from adsb.fi (its own small feed task) and the face
+    set(sport "radar-feed")
+    list(APPEND sources
+        "${root}/lib/${sport}/RadarTicker.cpp"
+        "${root}/clockfaces/radar/RadarRenderer.cpp")
+    set(mode_definitions UM_SIMPLE_FACE UM_RADAR UM_MODE_NAME="Flight Radar")
 elseif(ULTIMATRIX_MODE STREQUAL "home")
     # The Home Assistant face: its own client (WebSocket, one template subscription) and renderer
     set(sport "ha-feed")
@@ -211,7 +218,7 @@ add_dependencies(${COMPONENT_LIB} web_gz)
 # Installable-app manifest and its LED-matrix U icons.
 target_add_binary_data(${COMPONENT_LIB} "${root}/web/manifest.webmanifest" TEXT)
 # Clock face thumbnails for the face picker (64x64, one frame of each face).
-foreach(thumb football f1 motogp tetris word mario luigi pacman invaders pong binary nba mlb nfl home)
+foreach(thumb football f1 motogp tetris word mario luigi pacman invaders pong binary nba mlb nfl radar home)
     target_add_binary_data(${COMPONENT_LIB} "${root}/web/faces/${thumb}.png" BINARY)
 endforeach()
 foreach(icon icon-192 icon-512 icon-maskable-192 apple-touch-icon favicon-32)

@@ -23,7 +23,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [football, f1, motogp, tetris, word, mario, luigi, pacman, invaders, pong, binary, nba, mlb, nfl, home]
+        mode: [football, f1, motogp, tetris, word, mario, luigi, pacman, invaders, pong, binary, nba, mlb, nfl, radar, home]
+        chip: [esp32, esp32s3]
+    env:
+      BUILD: ${{ matrix.mode }}${{ matrix.chip == 'esp32s3' && '-s3' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Check that every stored settings key is in the boot allowlist
@@ -32,33 +35,29 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: firmware/managed_components
-          key: components-${{ hashFiles('firmware/main/idf_component.yml', 'firmware/dependencies.lock') }}
-      - name: Cache the compiler results of ${{ matrix.mode }}
+          key: components-${{ matrix.chip }}-${{ hashFiles('firmware/main/idf_component.yml', 'firmware/dependencies.lock*') }}
+      - name: Cache the compiler results of ${{ matrix.mode }} (${{ matrix.chip }})
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
-          key: ccache-${{ matrix.mode }}-${{ github.sha }}
-          restore-keys: ccache-${{ matrix.mode }}-
-      - name: Build ${{ matrix.mode }}
+          key: ccache-${{ env.BUILD }}-v2-${{ github.sha }}
+          restore-keys: ccache-${{ env.BUILD }}-v2-
+      - name: Build ${{ matrix.mode }} (${{ matrix.chip }})
         uses: espressif/esp-idf-ci-action@9d38657f3d789ca759b2b37aaf5ceffbc42c4f0d # v1
         with:
           esp_idf_version: v5.5.5
-          target: esp32
+          target: ${{ matrix.chip }}
           path: firmware
           # The fresh checkout has new file times, so ccache compares the preprocessed source instead.
           extra_docker_args: -e CCACHE_DIR=/app/${{ github.repository }}/.ccache -e CCACHE_NODIRECT=1 -e CCACHE_MAXSIZE=120M
-          command: idf.py -B build/${{ matrix.mode }} -DULTIMATRIX_MODE=${{ matrix.mode }} -DULTIMATRIX_VERSION=${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'dev' }} build
-      - name: Merge the full-flash image for the web flasher
-        uses: espressif/esp-idf-ci-action@9d38657f3d789ca759b2b37aaf5ceffbc42c4f0d # v1
-        with:
-          esp_idf_version: v5.5.5
-          target: esp32
-          command: bash firmware/tools/build-webflasher.sh ${{ matrix.mode }}
+          command: idf.py -B build/${{ env.BUILD }} -DIDF_TARGET=${{ matrix.chip }} -DULTIMATRIX_MODE=${{ matrix.mode }} -DULTIMATRIX_VERSION=${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'dev' }} build
+      - name: Collect the flash parts for the web flasher
+        run: UM_ALL_CHIPS=1 bash firmware/tools/build-webflasher.sh ${{ matrix.mode }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: build-${{ matrix.mode }}
+          name: build-${{ env.BUILD }}
           path: |
-            firmware/build/${{ matrix.mode }}/ultimatrix.bin
+            firmware/build/${{ env.BUILD }}/ultimatrix.bin
             web-flasher/firmware/${{ matrix.mode }}
   sign:
     # Only this job holds the signing key. It installs hash-pinned packages and runs nothing but the packaging script.
@@ -175,11 +174,18 @@ jobs:
           git commit -q -m "Stable site $GITHUB_REF_NAME"
           git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" pages-stable
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+      # The artifact name carries the attempt number: a retried job uploads again, and deploy-pages refuses two artifacts with one name
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: web-flasher
+      # GitHub sometimes lists a new artifact a moment after the upload; deploy-pages then finds none and fails
+      - name: Wait for the artifact to be listed
+        run: sleep 20
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
   beta-pages:
     # A beta tag publishes a beta web flasher and the beta API docs under /beta/. A Pages deploy replaces the whole site, so the stable
     # site is restored first from the pages-stable branch (written by the stable release job). Without that branch nothing is deployed.
@@ -226,7 +232,13 @@ jobs:
         if: steps.stable.outputs.found == 'true'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
+          name: github-pages-${{ github.run_attempt }}  # see the release job: one name per attempt
           path: site
+      - name: Wait for the artifact to be listed
+        if: steps.stable.outputs.found == 'true'
+        run: sleep 20
       - id: deployment
         if: steps.stable.outputs.found == 'true'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}

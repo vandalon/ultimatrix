@@ -56,7 +56,6 @@ float ease(float u) { return u * u * (3.0f - 2.0f * u); }   // smoothstep: slow 
 
 void Clockface::setup(ClockTime *time) {
   _time = time;
-  _display->setRotation(0);
   _ready = false;
 }
 
@@ -91,7 +90,7 @@ void Clockface::update() {
     cell(*_display, x, y, L.dot, shapes[group], lit(groupOwn[group]), unlitOf(groupOwn[group]), edgeOf(groupOwn[group]), amount);
   };
 
-  if (o.rows) {
+  if (o.rows == 1 || (o.rows == 2 && _display->height() < 64)) {
     // Rows: hours (5 bits), minutes (6) and seconds (6) as the columns turned clockwise: smallest bit (1) left, then 2, 4, 8..., left-aligned; a value's bits fade together
     const int count = o.showSeconds ? 3 : 2;
     const int top = L.rowTop + (3 - count) * L.rowPitchY / 2;

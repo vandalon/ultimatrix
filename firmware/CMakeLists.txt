@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
-set(ULTIMATRIX_MODE "football" CACHE STRING "Clock mode: football, f1, motogp, tetris, word, mario, luigi, pacman, invaders, pong, binary, nba, mlb, nfl, home, bridge or scanner")
-set_property(CACHE ULTIMATRIX_MODE PROPERTY STRINGS football f1 motogp tetris word mario luigi pacman invaders pong binary nba mlb nfl home bridge scanner)
-if(NOT ULTIMATRIX_MODE MATCHES "^(football|f1|motogp|tetris|word|mario|luigi|pacman|invaders|pong|binary|nba|mlb|nfl|home|bridge|scanner)$")
-    message(FATAL_ERROR "ULTIMATRIX_MODE must be football, f1, motogp, tetris, word, mario, luigi, pacman, invaders, pong, binary, nba, mlb, nfl, home, bridge or scanner")
+set(ULTIMATRIX_MODE "football" CACHE STRING "Clock mode: football, f1, motogp, tetris, word, mario, luigi, pacman, invaders, pong, binary, nba, mlb, nfl, radar, home, bridge or scanner")
+set_property(CACHE ULTIMATRIX_MODE PROPERTY STRINGS football f1 motogp tetris word mario luigi pacman invaders pong binary nba mlb nfl radar home bridge scanner)
+if(NOT ULTIMATRIX_MODE MATCHES "^(football|f1|motogp|tetris|word|mario|luigi|pacman|invaders|pong|binary|nba|mlb|nfl|radar|home|bridge|scanner)$")
+    message(FATAL_ERROR "ULTIMATRIX_MODE must be football, f1, motogp, tetris, word, mario, luigi, pacman, invaders, pong, binary, nba, mlb, nfl, radar, home, bridge or scanner")
 endif()
 set(SDKCONFIG "${CMAKE_BINARY_DIR}/sdkconfig")
 # Only the Pac-Man face carries the Bluetooth stack (a game controller); its extra settings come after the shared ones.
@@ -11,6 +11,10 @@ if(ULTIMATRIX_MODE STREQUAL "pacman" AND ULTIMATRIX_BLUETOOTH)
     set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.bt")
 endif()
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+# One component lock file per chip: with one shared file, a change of target resolves every component again to its newest version.
+if(IDF_TARGET STREQUAL "esp32s3")
+    idf_build_set_property(DEPENDENCIES_LOCK "dependencies.lock.esp32s3")
+endif()
 # esp_insights/esp_rainmaker (unused arduino-esp32 dependencies) call git_describe(), which fails in a
 # repository without commits. They only use it for a version message, so stub it.
 function(git_describe _var _repo_dir)
@@ -43,6 +47,9 @@ if(TARGET ultimatrix.elf)
     set(ULTIMATRIX_STATIC_RAM_KB 62 CACHE STRING "Static RAM budget (KB) per face")
     if(ULTIMATRIX_MODE STREQUAL "pacman" AND ULTIMATRIX_BLUETOOTH)
         set(ULTIMATRIX_STATIC_RAM_KB 70)  # the Bluetooth stack (game controller) reserves about 10 KB more
+    endif()
+    if(IDF_TARGET STREQUAL "esp32s3")
+        set(ULTIMATRIX_STATIC_RAM_KB 72)  # the S3 has far more internal RAM, plus PSRAM; its drivers reserve a little more
     endif()
     add_custom_command(TARGET ultimatrix.elf POST_BUILD
         COMMAND ${PYTHON} "${CMAKE_CURRENT_LIST_DIR}/tools/check-static-ram.py" "$<TARGET_FILE:ultimatrix.elf>" "${CMAKE_OBJDUMP}" "${ULTIMATRIX_MODE}" "${ULTIMATRIX_STATIC_RAM_KB}"

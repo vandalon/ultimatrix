@@ -89,10 +89,12 @@ const Entity kEntities[E_COUNT] = {
     {"sensor", "light_level", "Light level", STATE, "\"stat_cla\":\"measurement\",\"icon\":\"mdi:brightness-5\""},
     {"sensor", "wifi_signal", "Wi-Fi signal", STATE | DIAGNOSTIC, "\"dev_cla\":\"signal_strength\",\"unit_of_meas\":\"dBm\",\"stat_cla\":\"measurement\""},
     {"sensor", "free_memory", "Free memory", STATE | DIAGNOSTIC, "\"unit_of_meas\":\"kB\",\"stat_cla\":\"measurement\""},
-    {"camera", "screen", "Screen", CUSTOM, "\"topic\":\"~/screen\",\"encoding\":\"\""},
+    // The empty encoding (binary picture) also makes Home Assistant read the status as bytes, which never equal the text "online":
+    // the template turns them into text again, or the camera stays unavailable
+    {"camera", "screen", "Screen", CUSTOM, "\"topic\":\"~/screen\",\"encoding\":\"\",\"avty_tpl\":\"{{'online' if 'online' in value|string else 'offline'}}\""},
     {"sensor", "cpu_usage", "CPU usage", STATE | DIAGNOSTIC, "\"unit_of_meas\":\"%\",\"stat_cla\":\"measurement\",\"icon\":\"mdi:chip\""},
     {"sensor", "display_cpu", "Display refill CPU", STATE | DIAGNOSTIC, "\"unit_of_meas\":\"%\",\"stat_cla\":\"measurement\",\"icon\":\"mdi:led-on\""},
-    {"select", "face", "Face", STATE | COMMAND | CONFIG, "\"options\":[\"Home\",\"Football\",\"F1\",\"MotoGP\",\"Tetris\",\"Words\",\"Mario\",\"Luigi\",\"Pac-Man\",\"Invaders\",\"Pong\",\"Binary\",\"NBA\",\"MLB\",\"NFL\"],\"icon\":\"mdi:swap-horizontal\""},
+    {"select", "face", "Face", STATE | COMMAND | CONFIG, "\"options\":[\"Home\",\"Football\",\"F1\",\"MotoGP\",\"Tetris\",\"Words\",\"Mario\",\"Luigi\",\"Pac-Man\",\"Invaders\",\"Pong\",\"Binary\",\"NBA\",\"MLB\",\"NFL\",\"Radar\"],\"icon\":\"mdi:swap-horizontal\""},
     {"sensor", "display", "Display", CUSTOM, "\"stat_t\":\"~/display\",\"icon\":\"mdi:led-on\""},
 #ifdef UM_WLED_OVERLAY
     {"select", "canvas", "Saved picture", COMMAND | CUSTOM, "\"stat_t\":\"~/canvas\",\"icon\":\"mdi:image\""},
@@ -338,7 +340,7 @@ bool Mqtt::publish(const char *topic, const char *payload, bool retain) {
 // The Face select: the label Home Assistant shows and the mode name the updater knows
 struct FaceChoice { const char *label, *mode; };
 constexpr FaceChoice kFaces[] = {{"Home", "home"}, {"Football", "football"}, {"F1", "f1"}, {"MotoGP", "motogp"}, {"Tetris", "tetris"},
-                                 {"Words", "word"}, {"Mario", "mario"}, {"Luigi", "luigi"}, {"Pac-Man", "pacman"}, {"Invaders", "invaders"}, {"Pong", "pong"}, {"Binary", "binary"}, {"NBA", "nba"}, {"MLB", "mlb"}, {"NFL", "nfl"}};
+                                 {"Words", "word"}, {"Mario", "mario"}, {"Luigi", "luigi"}, {"Pac-Man", "pacman"}, {"Invaders", "invaders"}, {"Pong", "pong"}, {"Binary", "binary"}, {"NBA", "nba"}, {"MLB", "mlb"}, {"NFL", "nfl"}, {"Flight Radar", "radar"}};
 
 // One command from Home Assistant: validated like the settings page does, then applied to the settings (the caller
 // notices the change and runs the follow-ups). Bad values are ignored.

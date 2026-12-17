@@ -1,4 +1,5 @@
 #pragma once
+#include <sdkconfig.h>
 #include <Arduino.h>
 #include <Preferences.h>
 #include <algorithm>
@@ -7,6 +8,15 @@
 
 #define UM_DEFAULT_FOOTBALL_LEAGUES "ned.1,ned.cup"
 #define UM_DEFAULT_FOOTBALL_TEAMS "449:NED:n"
+
+// Light sensor pins (ADC1, so they read while Wi-Fi is on). The Matrix Portal S3 brings out A1 to A3.
+#ifdef CONFIG_IDF_TARGET_ESP32S3
+constexpr uint8_t kLdrPin = 3;
+inline bool ldrPinAllowed(long pin) { return pin == 3 || pin == 9 || pin == 10; }
+#else
+constexpr uint8_t kLdrPin = 35;
+inline bool ldrPinAllowed(long pin) { return pin == 32 || pin == 33 || pin == 34 || pin == 35 || pin == 36 || pin == 39; }
+#endif
 
 struct Settings {
   uint8_t accessScope = 1;  // who may reach the web interface: 0 everything, 1 private (RFC 1918) networks (default), 2 the clock's own subnet
@@ -19,7 +29,7 @@ struct Settings {
   bool use24h = true;
   String ntpServer = "time.cloudflare.com";
   bool autoBrightness = false;
-  uint8_t ldrPin = 35;
+  uint8_t ldrPin = kLdrPin;
   uint16_t ldrDark = 50, ldrLight = 2500;
   uint8_t minimumBrightness = 1;  // the lowest the slider allows; 0 would switch the panel off
   bool nightEnabled = false;
@@ -27,6 +37,10 @@ struct Settings {
   uint8_t nightBrightness = 3;
   bool nightSun = false;  // night from sunset to sunrise at the detected location instead of the fixed hours
   float latitude = 0, longitude = 0;
+  bool wifiLocate = true;       // find the location from the Wi-Fi networks nearby (their IDs go to beaconDB)
+  bool locationNetwork = false; // the saved location came from the network lookup, which agrees with the chosen time zone
+  bool locationWifi = false;    // the saved location came from that
+  bool locationManual = false;  // the user typed the location: the time zone and the network lookup leave it alone
   bool hasLocation = false;  // set once the network's location has been looked up
   bool swapBlueGreen = false;
   uint8_t matchSecs = 8;
@@ -43,7 +57,10 @@ struct Settings {
   uint8_t pongSpeed = 2;     // Pong: game speed while the computer plays, 0 slowest to 4 fastest (50 75 100 125 150 %); own NVS key
   uint8_t tetrisStyle = 0, tetrisLevel = 5;   // Tetris: 0 falling-digit clock, 1 playable board; how well the computer plays, 0 easiest to 8 hardest; own NVS keys
   // Binary face: colours (pacmancolors list, 0 = the face's own), unlit-dot brightness (0 hidden to 5 brightest, 3 medium), seconds and date row on/off; one NVS blob "binCfg" (the older "binOpt" is read once to carry settings over)
-  struct BinaryOptions { uint8_t hours = 0, minutes = 0, seconds = 0, day = 0, month = 0, unlit = 3, showSeconds = 1, showDate = 1, shape = 0, shapeMinutes = 0, shapeSeconds = 0, rows = 0; } binary;   // shape (hours), shapeMinutes, shapeSeconds: 0 dots, 1 rounded tiles, 2 filled/hollow squares, 3 discs/rings, 4 diamonds, 5 crosses; rows: 0 columns, 1 Tokyoflash-style rows
+  struct BinaryOptions { uint8_t hours = 0, minutes = 0, seconds = 0, day = 0, month = 0, unlit = 3, showSeconds = 1, showDate = 1, shape = 0, shapeMinutes = 0, shapeSeconds = 0, rows = 2; } binary;   // shape (hours), shapeMinutes, shapeSeconds: 0 dots, 1 rounded tiles, 2 filled/hollow squares, 3 discs/rings, 4 diamonds, 5 crosses; rows: 0 columns, 1 Tokyoflash-style rows, 2 automatic (rows on a 32-row panel, columns on 64 rows)
+  // Radar face: smallest and widest scope range in km (5 to 250, steps of 5; the scope zooms between them), speed unit (0 km/h, 1 knots, 2 mph), the airport labels on or off, and the user's own airports as "AMS 52.31 4.76, RTM 51.96 4.44" (at most 8; three letters, latitude, longitude). Own NVS keys "radRange", "radUnits", "radAirp", "radCustom"
+  struct RadarOptions { uint8_t units = 0, airports = 1, minKm = 15, maxKm = 100; } radar;
+  String radarCustom;
   uint8_t pongBackdrop = 3;  // Pong: brightness of the clock behind the court, 0 off to 5 brightest; own NVS key, outside the record
   bool nbaExtra = false;  // NBA: the extra pages in the round (today's games, quarter scores, favourites, tables); off: only the next-up page / big clock, and the live games; own NVS key "nbaExtra"
   bool nbaLiveOnly = true;  // NBA: while a game is live only the live games (and their quarters) are shown; own NVS key "nbaLive"
@@ -70,6 +87,12 @@ struct Settings {
   bool hiddenWifi = false;  // the saved Wi-Fi network is hidden: a scan cannot find it, so it is tried a few times instead
   bool usagePing = true;   // once a day tell the project the face and version, nothing else (counts active clocks)
   bool autoUpdate = true;  // check once a day and install a newer signed image by itself
+#ifdef UM_BINARY
+  static constexpr bool kNightBinaryDefault = true;   // the Binary face shows its night clock in binary unless switched off
+#else
+  static constexpr bool kNightBinaryDefault = false;
+#endif
+  bool nightBinary = kNightBinaryDefault;  // the night clock shows the time in binary (red dots, no seconds) instead of block digits; own NVS key "nightBin"
   bool nightClock = false;  // off: the dim red night clock never replaces the face (not by schedule, not in a dark room); own NVS key
   bool dither = false;  // smoother dark colours at low brightness (HUB75 ordered dithering); own NVS key
   bool telnet = false;  // LAN console on port 23, unauthenticated: off unless switched on

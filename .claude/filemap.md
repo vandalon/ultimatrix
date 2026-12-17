@@ -1,12 +1,12 @@
 # Ultimatrix file map
-ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 15 clock faces (home, football, f1, motogp, tetris, word, mario, luigi, pacman, invaders, pong, binary, nba, mlb, nfl) plus a bridge image, web settings UI. Use this index to choose targeted reads. Skips dependency internals, build output, generated files and binary assets.
+ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 16 clock faces (home, football, f1, motogp, tetris, word, mario, luigi, pacman, invaders, pong, binary, nba, mlb, nfl, radar) plus a bridge image, web settings UI. Use this index to choose targeted reads. Skips dependency internals, build output, generated files and binary assets.
 
 ## Root
 - AGENTS.md -> CLAUDE.md: shared Codex/Claude project rules (one source)
 - .claude/filemap.md: this routing index; update affected entries when files change purpose
 - HANDOFF.txt, WORKLOG.txt: current shared session handoff (read first); local work log (both gitignored)
 - README.md: user docs for all clock faces and the HTTP API (links the OpenAPI docs). LICENSE*, THIRD_PARTY_NOTICES.md, LICENSE_SCOPE.md: licensing
-- .github/workflows/release.yml: release CI
+- .github/workflows/release.yml: release CI (every face for esp32 and esp32s3)
 - .gitignore: local tooling, build output and handoff/log exclusions
 - docs/openapi.yaml: OpenAPI 3.0 description of the clock's HTTP API (routes, parameters, access rules); .github/workflows/api-docs.yml builds it with Redoc and publishes it with GitHub Pages
 - docs/: HARDWARE.md (wiring, boards, power, LDR, troubleshooting), ARCHITECTURE.md (runtime/design), UPDATES.md (signed OTA)
@@ -18,8 +18,9 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 15 clock fa
 ## firmware/
 - CMakeLists.txt, main/idf_component.yml: ESP-IDF project and Arduino dependency
 - main/CMakeLists.txt: mode/source selection, generated timezone table, embedded web assets; MotoGP selects the F1 face
-- components/clock-libraries/CMakeLists.txt: vendored display/Wi-Fi libraries and shared panel colour-depth setting
+- components/clock-libraries/CMakeLists.txt: vendored display/Wi-Fi libraries and shared panel colour-depth setting; picks the panel bus per chip (I2S, or LCD_CAM on ESP32-S3)
 - partitions.csv, sdkconfig.defaults, dependencies.lock: partition table, IDF config, deps
+- partitions-esp32s3.csv, sdkconfig.defaults.esp32s3, dependencies.lock.esp32s3: ESP32-S3 overrides (Adafruit Matrix Portal S3: 8 MB flash, quad PSRAM) and its own component lock, used for that target
 - src/main.cpp: app entry (setup/loop), service wiring, dim-colour options and the calibrated brightness floor (GET/POST /api/dim-colour, NVS blob dimColour; panelBrightness() spreads user brightness 1..255 over floor..255; night level for the red night clock via dimColour night=, preview POST /api/night-test), mDNS peer detection with MAC-suffixed hostnames for multiple clocks, boot/geo-IP/update flow and web/API routes, read-only /api/screen BMP preview
 - HANDOFF.txt: older firmware-local notes; root HANDOFF.txt holds current state
 
@@ -35,7 +36,8 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 15 clock fa
 - nba/: NBA face (UM_NBA, UM_SIMPLE_FACE; settings in Settings: nbaTeams favourites, nbaTables, nbaLiveOnly, nbaExtra, nbaIdle = what to show while no game is live): Clockface.cpp builds the page round (live game pages, quarters, today, upcoming, East/West tables, big clock), slides pages, plays the basket animation and builds the big clock's next-game line; NbaRenderer.cpp draws every page (thin 5x9 capitals textThin, alternative number font for clocks/scores, 4-wide Q qText, stands background, scoreboard grid on the quarters page, sub-pixel ball with 13 plays on the big clock, basket animation with the score rolling to the new one) and is shared with tools/preview/nba.py; feed: lib/nba-feed
 - mlb/: MLB face (UM_MLB, UM_SIMPLE_FACE), the NBA face for baseball: same page round (live games, line score, today, next up, AL/NL tables, big clock) in Clockface.cpp, MlbRenderer.cpp draws it (ball-park stands background, bases/count/outs, ball into a catcher's mitt on the clock page, ball over the fence on a run; shared with tools/preview/mlb.py); settings mlbTeams, mlbTables, mlbLiveOnly, mlbExtra, mlbIdle (NVS mlbTeams/mlbTab/mlbLive/mlbExtra/mlbIdle); feed: lib/mlb-feed
 - nfl/: NFL face (UM_NFL, UM_SIMPLE_FACE): Clockface.cpp page round (live games, line score, next-up + AFC/NFC seeds, tables, big clock), score text flash (TOUCHDOWN/FIELD GOAL); NflRenderer.cpp draws everything (field strip, 9x5 analytic football, 4x6/5x6 title fonts, stands with ad boards)
-- binary/: binary clock (UM_BINARY, UM_SIMPLE_FACE): six BCD columns of rounded 7 px dots (hours/minutes/seconds, rows 8-4-2-1) with slow light-up/dim bit changes, day (5 bits) top left and month (4 bits) top right, standard night clock (no own night variant); settings Settings::binary (NVS blob binCfg (binOpt = older layout, read once): 5 colours, a shape each for hours/minutes/seconds, columns or rows layout, unlit brightness, seconds/date on/off; settings.html data-binary block); 32-row layout chosen from display height
+- radar/: Radar face (UM_RADAR, UM_SIMPLE_FACE): Clockface.cpp (glue: snapshot copy, auto zoom between the settings radarMin and radarMax (5-250 km) (smallest range holding the 3 nearest planes), nearest-first choice of the plane in the card every 4 s, airport markers from Airports.h + the user's own, kept in a hash-keyed list), RadarRenderer.cpp/.h (scope, sweep trail from a 255-step angle table, smooth rings (per-pixel tone table), altitude colours, solid dart planes (16 headings) with tails, diamond, bottom card, text; shared with tools/preview/radar.py)
+- binary/: binary clock (UM_BINARY, UM_SIMPLE_FACE): six BCD columns of rounded 7 px dots (hours/minutes/seconds, rows 8-4-2-1) with slow light-up/dim bit changes, day (5 bits) top left and month (4 bits) top right, standard night clock (no own night variant); settings Settings::binary (NVS blob binCfg (binOpt = older layout, read once): 5 colours, a shape each for hours/minutes/seconds, columns, rows or automatic layout (default: rows on 32 rows, columns on 64), unlit brightness, seconds/date on/off; settings.html data-binary block); 32-row layout chosen from display height
 - pong/: big dim time backdrop, score on top (the left player misses at the minute, the right one at the hour, which changes the clock; points reset at 10); backdrop brightness = Settings::pongBackdrop (NVS key pongBg); playable left paddle, match to 7; steer(): up/down/stop
 - f1/: shared F1/MotoGP face; F1Renderer draws, F1Screens controls pages/timing, LoadingTyre.h holds the loading tyre bitmap
 - football/: sports face; FootballRenderer draws, FootballScreens controls pages/timing; releases display snapshot during WLED and restores it on return (feed: lib/football-feed)
@@ -46,7 +48,7 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 15 clock fa
 - Settings.cpp/.h: persisted settings (NVS), including the shared clock name used by MQTT/WLED/mDNS and an optional name-derived mDNS hostname (default off). JsonScan: lightweight JSON scanning
 - Birthdays.h: birthday setting parse/clean/lookup. BirthdayCanvas.h: 3 KB band renderer + fonts; BirthdayParty.h: the birthday screen (24 s story loop)
 - FirmwareUpdate.cpp/.h, UpdateTrust.h: OTA update + trust/verification
-- TimeService, ClockTime, NightClock, SunTimes: time, timezone, night mode, sunrise/sunset
+- TimeService, ClockTime, NightClock, SunTimes: time, timezone, night mode, sunrise/sunset; NightClock also draws a binary variant (Settings::nightBinary, NVS nightBin)
 - PanelTier.h: the panel colour quality (8 bit, 20 MHz, 100 Hz; a light one for the update-only boot); no levels or fall-back
 - DisplayControl, PanelLayout, BootScreen, ScreenTimer, FlipDigits, NumericFont, LapFonts: display/panel helpers, fonts
 - TelnetConsole.cpp/.h, Console.h: remote logging console
@@ -76,7 +78,7 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 15 clock fa
 - WledCanvas.cpp and web/canvas.html: canvas editor (/canvas) and dedicated GIF loader (/gifs; same embedded asset, separate views); GIF search runs in the browser straight against the Cloudflare Worker (own private repo vandalon/ultimatrix-gifs-worker, kept at ~/ultimatrix-gifs-worker: worker.js, registry.js Durable Object, vm.js, rules.js; holds the KLIPY key); the clock only signs the page in: POST /api/canvas/auth (WledCanvas.cpp, bytecode interpreter lib/wled/SearchVm.h), with RAM animations and copyable slugs; explicit Save played GIF keeps up to 24 frames / 5 seconds in a vacant flash slot for HA playback; GIF imports use a shared 32-colour RGB888 palette (no dithering), adjustable import contrast and packed/RLE/delta/LZ/XOR-LZ indexes and bounded upload chunks; playback reuses the canvas buffer; import budget follows available data heap with reserved headroom; abandoned imports are reaped independently of the visible effect.
 
 ### lib/wled/ (optional WLED overlay, compiled into every face but the bridge; main.cpp UM_WLED_OVERLAY blocks)
-- Wled.h: API (state, options, effects, overlay poll/wanted/draw/hidden, realtime, JSON API). WledState.cpp: state, presets/playlists, timers, nightlight, fades (NVS wledS/P/T). WledEffects.cpp: 36 effects + palettes (draw into the back buffer). WledRealtime.cpp: DDP/WLED UDP/Art-Net/E1.31 listeners (non-blocking, drop when not on the panel), panel lock, overlay glue. WledApi.cpp: WLED JSON API, /win, /api/wled options, mDNS _wled._tcp. WledPaint.cpp: 8 KB Paint buffer for the "i" pixel array
+- Wled.h: API (state, options, effects, overlay poll/wanted/draw/hidden, realtime, JSON API). WledState.cpp: state, presets/playlists, timers, nightlight, fades (NVS wledS/P/T). WledEffects.cpp: 39 effects + palettes (draw into the back buffer). WledRealtime.cpp: DDP/WLED UDP/Art-Net/E1.31 listeners (non-blocking, drop when not on the panel), panel lock, overlay glue. WledApi.cpp: WLED JSON API, /win, /api/wled options, mDNS _wled._tcp. WledPaint.cpp: 8 KB Paint buffer for the "i" pixel array
 
 ### lib/ feeds and face kits
 - f1-feed/: F1Live (SignalR/WebSocket live timing), F1LiveState (message/state parser), F1Ticker (calendar/results/snapshots)
@@ -85,6 +87,7 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 15 clock fa
 - nba-feed/: NbaTypes.h (fixed-size Snapshot: games with quarter scores, coming fixtures, two tables), NbaTicker (one feed task: ESPN basketball/nba scoreboard 20 s live / 5 min, next 3 days one request per day, standings every 30 min; JsonScan; snapshot copied under a lock)
 - mlb-feed/: MlbTypes.h (Snapshot: games with runs per inning, bases/count/outs, hits/errors; fixtures of today and 3 days; AL and NL tables ordered by ESPN's playoff seed), MlbTicker (one feed task like NbaTicker: ESPN baseball/mlb scoreboard 20 s live / 5 min, standings every 30 min)
 - nfl-feed/: NflTypes.h (Snapshot: week's games with quarters/down/spot/timeouts, fixtures, AFC and NFC tables), NflTicker (one feed task: scoreboard of the whole week 15 s live / 5 min idle, next week's schedule when this one is over, standings every 30 min)
+- radar-feed/: RadarTicker (one feed task, HTTPS GET opendata.adsb.fi/api/v3/lat/<lat 0.1°>/lon/<lon 0.1°>/dist/<nm> every 10 s through JsonScan, keeps the nearest 128 planes in km from the clock), RadarTypes.h (Plane/Snapshot), Airlines.h (ICAO->IATA table, iataFlight), Airports.h (generated by tools/gen_airports.py from OurAirports: large airports with service)
 - tetris/: TetrisDigits, TetrisLayout, TetrisShapes (digit animation, layout and block shapes)
 - ha-feed/: HaConfig (slot settings in one NVS blob, separate fourth-tile/legacy-weather/washer-alert keys, token write-only), HaDefaults (defaults and entity rules), HaTemplate (builds the Jinja template, parses the result line), HaClient (WebSocket task: auth, render_template subscriptions, reconnect), HaMedia (Now playing: players template/parser, album-art fetch + ROM JPEG decode to 36x36), HaPrices (today + tomorrow hourly prices template/parser for the Energy price strip)
 - firmware/lib/ha-feed/HaDevices.cpp/.h — Devices page: names of low-battery and offline devices (own HA template + parser)
@@ -95,9 +98,9 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 15 clock fa
 - wled.html: effects/presets controls and navigation; canvas.html: canvas and GIF views, visible-only live screen in the drawing editor, LED dot styling and pause-on-edit; static panel-ready UMIMG download from the editor; opening a page does not take over the panel
 
 ### tools/
-- idf.sh, setup-idf.sh: per-mode IDF command wrapper and SDK setup
+- idf.sh, setup-idf.sh: per-mode IDF command wrapper and SDK setup; UM_TARGET=esp32s3 builds into build/<mode>-s3
 - build-bridge.sh: builds/packages the migration bridge image
-- build-webflasher.sh: merges full-flash images and ESP Web Tools manifests into web-flasher/firmware/ (generated)
+- build-webflasher.sh: copies the flash parts (kept separate so NVS settings survive) and writes ESP Web Tools manifests into web-flasher/firmware/ (generated)
 - release-notes.py: release notes for a tag from the commit messages since the previous tag (stable: previous stable); CI puts them on the GitHub release (beta tags get a file-less pre-release); the settings update banner links to it
 - package-firmware.py: packages application images and signed OTA manifests into dist/ (generated)
 - check-nvs-keys.py: fails when a key stored in the "ultimatrix" NVS namespace is missing from kKnownKeys (main.cpp) or the Home cleanup list; runs in CI
@@ -108,6 +111,8 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 15 clock fa
 - img2base64.py: JPEG/PNG -> 64x64 rgb565_base64 JSON payload for MQTT pixels/set (Pillow)
 - football-catalog/generate.py: adds leagues (+ ESPN club lists) to lib/core/FootballCatalog.h and regroups the picker by continent; re-runnable
 - gzip_asset.py: gzip -9 (fixed timestamp) of one web asset for embedding
+- gen_airports.py: writes lib/radar-feed/Airports.h from OurAirports airports.csv (public domain)
+- preview/radar.cpp, preview/radar.py: Radar face with the real RadarRenderer and made-up aircraft, contact sheet via ffmpeg; --gif, --thumb (web/faces/radar.png)
 - gen_icons.py: renders BootScreen's U logo into web app icons
 - gen_tzdb.py, zones.csv: generate the build-time timezone table from zone rules
 - preview/faces.cpp, preview/faces.py, preview/faces-scenarios.h: native pixel-art face runner, GIF generation and scenarios

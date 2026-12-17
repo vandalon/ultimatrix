@@ -31,6 +31,7 @@
 #include <BirthdayParty.h>
 #include <FirmwareUpdate.h>
 #include <NetworkBudget.h>
+#include <PanelLevel.h>
 #include <PanelTier.h>
 #ifdef UM_FOOTBALL_ONLY
 #include <FootballCatalog.h>
@@ -87,6 +88,16 @@ std::atomic<bool> liveFavouriteOn{false};
 volatile bool faceBootDone = false;
 
 static MatrixPanel_I2S_DMA *display = nullptr;
+// The row-streaming statistics exist only in the classic ESP32 driver (HUB75_RING_STREAM); other chips report them as inactive.
+#ifdef HUB75_RING_STREAM
+using RingStatsT = MatrixPanel_I2S_DMA::RingStats;
+static RingStatsT ringStats() { return display->getRingStats(); }
+static bool ringLateEvent(uint32_t &seen, uint32_t &gapUs, uint32_t &pc, char *task, uint32_t *ms) { return display->nextLateEvent(seen, gapUs, pc, task, ms); }
+#else
+struct RingStatsT { bool active; uint32_t rows, missed, maxCycles, meanCycles, rowPeriodUs, gapMaxUs, late[4], flips, waits, waitUs, waitMaxUs; };
+static RingStatsT ringStats() { return RingStatsT{}; }
+static bool ringLateEvent(uint32_t &, uint32_t &, uint32_t &, char *, uint32_t *) { return false; }
+#endif
 static Clockface *face = nullptr;
 static ClockTime clockTime;
 static WebServer server(80);
@@ -608,6 +619,7 @@ UM_FACE(binary);
 UM_FACE(nba);
 UM_FACE(mlb);
 UM_FACE(nfl);
+UM_FACE(radar);
 UM_FACE(home);
 static void sendIcon(const uint8_t *start, const uint8_t *end) {
   server.sendHeader("Cache-Control", "public, max-age=86400");
@@ -681,7 +693,9 @@ static void settingsState() {
   json += ",\"minimumBrightness\":" + String(s.minimumBrightness) + ",\"ldrDark\":" + String(s.ldrDark) + ",\"ldrLight\":" + String(s.ldrLight);
   json += ",\"nightEnabled\":" + String(s.nightEnabled ? "true" : "false") + ",\"nightStart\":" + jsonText(minuteText(s.nightStart));
   json += ",\"nightEnd\":" + jsonText(minuteText(s.nightEnd)) + ",\"nightBrightness\":" + String(s.nightBrightness);
-  json += ",\"nightSun\":" + String(s.nightSun ? "true" : "false") + ",\"nightClock\":" + String(s.nightClock ? "true" : "false");
+  json += ",\"nightSun\":" + String(s.nightSun ? "true" : "false") + ",\"nightClock\":" + String(s.nightClock ? "true" : "false") + ",\"nightBinary\":" + String(s.nightBinary ? "true" : "false");
+  json += String(",\"hasLocation\":") + (s.hasLocation ? "true" : "false") + ",\"latitude\":" + String(s.latitude, 4) + ",\"longitude\":" + String(s.longitude, 4) + ",\"locationManual\":" + (s.locationManual ? "true" : "false") + ",\"wifiLocate\":" + (s.wifiLocate ? "true" : "false") +
+          ",\"locationSource\":\"" + (s.locationManual ? "own" : !s.hasLocation ? "none" : s.locationWifi ? "wifi" : s.manualTimezone && !s.locationNetwork ? "zone" : "network") + "\"";
   json += ",\"timezone\":" + jsonText(s.timezone) + ",\"autoTimezone\":" + String(s.manualTimezone ? "false" : "true") + ",\"matchSecs\":" + String(s.matchSecs);
   json += ",\"resultMins\":" + String(s.resultMins) + ",\"timeStyle\":" + String(s.timeStyle);
   json += ",\"dither\":" + String(s.dither ? "true" : "false") + ",\"swapBlueGreen\":" + String(s.swapBlueGreen ? "true" : "false") + ",\"telnet\":" + String(s.telnet ? "true" : "false") + ",\"hiddenWifi\":" + String(s.hiddenWifi ? "true" : "false") + ",\"autoUpdate\":" + String(s.autoUpdate ? "true" : "false") + ",\"usagePing\":" + String(s.usagePing ? "true" : "false");
@@ -718,6 +732,9 @@ static void settingsState() {
 #ifdef UM_BINARY
   json += ",\"binHours\":" + String(s.binary.hours) + ",\"binMinutes\":" + String(s.binary.minutes) + ",\"binSeconds\":" + String(s.binary.seconds) + ",\"binDay\":" + String(s.binary.day) + ",\"binMonth\":" + String(s.binary.month);
   json += ",\"binShapeHours\":" + String(s.binary.shape) + ",\"binShapeMinutes\":" + String(s.binary.shapeMinutes) + ",\"binShapeSeconds\":" + String(s.binary.shapeSeconds) + ",\"binRows\":" + String(s.binary.rows) + ",\"binUnlit\":" + String(s.binary.unlit) + ",\"binShowSeconds\":" + String(s.binary.showSeconds ? "true" : "false") + ",\"binShowDate\":" + String(s.binary.showDate ? "true" : "false");
+#endif
+#ifdef UM_RADAR
+  json += ",\"radarUnits\":" + String(s.radar.units) + ",\"radarAirports\":" + String(s.radar.airports) + ",\"radarMin\":" + String(s.radar.minKm) + ",\"radarMax\":" + String(s.radar.maxKm) + ",\"radarCustom\":" + jsonText(s.radarCustom);
 #endif
 #ifdef UM_PONG
   json += ",\"pongBackdrop\":" + String(s.pongBackdrop);
@@ -837,6 +854,62 @@ static void startGeo() {
   if (xTaskCreatePinnedToCore(geoTask, "geoip", 4096, nullptr, 1, nullptr, 0) != pdPASS) geoState = 0;
 }
 
+// Location from the Wi-Fi networks nearby: the IDs (MAC addresses) and signal strengths of up to 12 of them go to beaconDB
+// (api.beacondb.net, free, no key), which answers a place. Once per start, on its own task: the scan and the call take seconds.
+static std::atomic<int> wifiState{0};   // 0 idle, 1 looking, 2 result waiting
+static bool wifiTried = false;
+static uint8_t wifiFails = 0;
+static uint32_t wifiRetryAt = 0;
+static bool wifiFound = false;
+static float wifiLatitude = 0, wifiLongitude = 0;
+
+static void wifiLocateTask(void *) {
+  wifiFound = false;
+  const int found = WiFi.scanNetworks(false, false, false, 300);
+  String payload;
+  int used = 0;
+  for (int i = 0; i < found && used < 12; i++) {
+    const uint8_t *bssid = WiFi.BSSID(i);
+    if (!bssid || (bssid[0] & 2)) continue;                        // an address made up by a phone or a repeater
+    if (WiFi.SSID(i).endsWith("_nomap")) continue;                  // the owner asks not to be used for this
+    char mac[18];
+    snprintf(mac, sizeof(mac), "%02x:%02x:%02x:%02x:%02x:%02x", bssid[0], bssid[1], bssid[2], bssid[3], bssid[4], bssid[5]);
+    payload += String(used ? "," : "") + "{\"macAddress\":\"" + mac + "\",\"signalStrength\":" + String(WiFi.RSSI(i)) + ",\"channel\":" + String(WiFi.channel(i)) + "}";
+    used++;
+  }
+  WiFi.scanDelete();
+  if (used >= 2) {
+    payload = "{\"considerIp\":false,\"wifiAccessPoints\":[" + payload + "]}";
+    std::lock_guard<std::mutex> download(networkBudget());
+    if (!firmwareUpdating && heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) >= 36000) {
+      std::unique_ptr<WiFiClientSecure> client(new (std::nothrow) WiFiClientSecure);
+      std::unique_ptr<HTTPClient> http(new (std::nothrow) HTTPClient);
+      if (client && http) {
+        client->setInsecure();   // public service; the request holds Wi-Fi IDs only
+        http->setTimeout(10000);
+        http->setUserAgent("Ultimatrix");
+        if (http->begin(*client, "https://api.beacondb.net/v1/geolocate")) {
+          http->addHeader("Content-Type", "application/json");
+          const int code = http->POST(payload);
+          if (code == HTTP_CODE_OK) {
+            const String body = http->getString();
+            const int la = body.indexOf("\"lat\""), lo = body.indexOf("\"lng\""), ac = body.indexOf("\"accuracy\"");
+            if (la >= 0 && lo >= 0) {
+              const float accuracy = ac >= 0 ? body.substring(body.indexOf(':', ac) + 1).toFloat() : 0;
+              wifiLatitude = body.substring(body.indexOf(':', la) + 1).toFloat();
+              wifiLongitude = body.substring(body.indexOf(':', lo) + 1).toFloat();
+              wifiFound = (wifiLatitude != 0 || wifiLongitude != 0) && (accuracy == 0 || accuracy <= 3000);
+            }
+          } else consoleLog("[LOCATE] beaconDB HTTP %d\n", code);
+          http->end();
+        }
+      }
+    }
+  } else consoleLog("[LOCATE] only %d usable Wi-Fi networks\n", used);
+  wifiState = 2;
+  vTaskDelete(nullptr);
+}
+
 static void dismissWelcome() {
   Preferences prefs;
   bool saved = prefs.begin("ultimatrix", false) && prefs.putBool("welcomeHidden", true) > 0;
@@ -900,7 +973,7 @@ static bool accessAllowed(IPAddress ip, uint8_t scope) {
 // With a timezone chosen by hand the clock is not where the network lookup puts it, so sunrise and sunset follow the zone's main city
 static bool applyZonePlace(Settings &s) {
   float latitude, longitude;
-  if (!s.manualTimezone || !ultime::placeForZone(s.timezone.c_str(), latitude, longitude)) return false;
+  if (s.locationManual || s.locationWifi || s.locationNetwork || !s.manualTimezone || !ultime::placeForZone(s.timezone.c_str(), latitude, longitude)) return false;
   if (s.hasLocation && fabsf(latitude - s.latitude) <= 0.05f && fabsf(longitude - s.longitude) <= 0.05f) return false;
   s.latitude = latitude; s.longitude = longitude; s.hasLocation = true;
   return true;
@@ -964,7 +1037,7 @@ static void saveSettings() {
   }
   if (server.hasArg("ldrPin")) {
     long pin, dark, light, minimum;
-    if (!number("ldrPin", 32, 39, pin) || (pin != 32 && pin != 33 && pin != 34 && pin != 35 && pin != 36 && pin != 39) ||
+    if (!number("ldrPin", 0, 39, pin) || !ldrPinAllowed(pin) ||
         !number("ldrDark", 0, 4094, dark) || !number("ldrLight", 1, 4095, light) || light <= dark ||
         !number("minimumBrightness", 1, 255, minimum) ||
         !clockMinute("nightStart", s.nightStart) || !clockMinute("nightEnd", s.nightEnd)) {
@@ -974,13 +1047,32 @@ static void saveSettings() {
     s.minimumBrightness = minimum; s.nightEnabled = server.hasArg("nightEnabled");
     s.nightSun = server.hasArg("nightSun");
     s.nightClock = server.hasArg("nightClock");
+    s.nightBinary = server.hasArg("nightBinary");
     if (s.nightSun && !s.hasLocation) { geoWanted = true; geoFails = 0; }  // sunrise and sunset need the network's location: looked up in the background
     if (s.nightEnabled && !s.nightSun && s.nightStart == s.nightEnd) { settingsResponse(400, "Choose different start and end times for night mode."); return; }
   }
   s.brightness = bright; s.rotation = rotation;
   if (autoZone) { if (s.manualTimezone) { geoWanted = true; geoFails = 0; } }  // the network's zone is applied once it has been looked up
-  else s.timezone = zone;
+  else { if (s.timezone != zone) s.locationNetwork = false; s.timezone = zone; }
   s.manualTimezone = !autoZone;
+  {   // a location typed by hand ("52.3676", "4.9041") stays; without the tick it comes from the zone or the network again
+    const bool own = server.hasArg("locationManual");
+    if (own) {
+      const String latText = server.arg("latitude"), lonText = server.arg("longitude");
+      char *latEnd = nullptr, *lonEnd = nullptr;
+      const double lat = strtod(latText.c_str(), &latEnd), lon = strtod(lonText.c_str(), &lonEnd);
+      if (latText.isEmpty() || lonText.isEmpty() || *latEnd || *lonEnd || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+        settingsResponse(400, "Write the latitude (-90 to 90) and the longitude (-180 to 180) as numbers, for example 52.3676 and 4.9041.");
+        return;
+      }
+      s.latitude = (float)lat; s.longitude = (float)lon; s.hasLocation = true;
+    } else if (s.locationManual) { geoWanted = true; geoFails = 0; }
+    s.locationManual = own;
+    const bool wifiOn = server.hasArg("wifiLocate");
+    if (wifiOn && !s.wifiLocate) wifiTried = false;   // turned on: look once now
+    s.wifiLocate = wifiOn;
+    if (!wifiOn || own) s.locationWifi = false;
+  }
   applyZonePlace(s);
 #if !defined(UM_SIMPLE_FACE) || defined(UM_NBA) || defined(UM_MLB) || defined(UM_NFL)
   s.matchSecs = seconds; s.resultMins = results;
@@ -1069,7 +1161,7 @@ static void saveSettings() {
     }
     if (server.hasArg("binRows")) {
       long choice;
-      if (!number("binRows", 0, 1, choice)) { settingsResponse(400, "Choose a layout from the list."); return; }
+      if (!number("binRows", 0, 2, choice)) { settingsResponse(400, "Choose a layout from the list."); return; }
       s.binary.rows = choice;
     }
     const struct { const char *name; uint8_t *value; } binLevels[] = {{"binUnlit", &s.binary.unlit}};
@@ -1082,6 +1174,35 @@ static void saveSettings() {
     if (server.hasArg("binUnlit")) {   // the page posts every field; a checkbox that is off is left out
       s.binary.showSeconds = server.hasArg("binShowSeconds");
       s.binary.showDate = server.hasArg("binShowDate");
+    }
+  }
+#endif
+#ifdef UM_RADAR
+  {
+    const struct { const char *name; uint8_t *value; long low, high; } radarFields[] = {{"radarUnits", &s.radar.units, 0, 2}, {"radarAirports", &s.radar.airports, 0, 1}, {"radarMin", &s.radar.minKm, 5, 250}, {"radarMax", &s.radar.maxKm, 5, 250}};
+    for (const auto &f : radarFields) {
+      if (!server.hasArg(f.name)) continue;
+      long choice;
+      if (!number(f.name, f.low, f.high, choice)) { settingsResponse(400, "Choose a unit and the airports from the lists, and ranges from 5 to 250 km."); return; }
+      *f.value = choice;
+    }
+    if (s.radar.minKm % 5 || s.radar.maxKm % 5 || s.radar.minKm > s.radar.maxKm) { settingsResponse(400, "Choose the smallest and widest range in steps of 5 km, the smallest not above the widest."); return; }
+    if (server.hasArg("radarCustom")) {   // "AMS 52.31 4.76, RTM 51.96 4.44": at most 8 airports of three letters, latitude and longitude
+      String custom = server.arg("radarCustom");
+      custom.trim();
+      bool valid = custom.length() <= 160;
+      int entries = 0;
+      for (const char *p = custom.c_str(); valid && *p; ) {
+        char code[4];
+        float lat, lon;
+        int used = 0;
+        if (sscanf(p, " %3[A-Za-z] %f %f%n", code, &lat, &lon, &used) != 3 || strlen(code) != 3 || lat < -90 || lat > 90 || lon < -180 || lon > 180 || ++entries > 8) { valid = false; break; }
+        p += used;
+        while (*p == ' ') p++;
+        if (*p == ',') p++; else if (*p) valid = false;
+      }
+      if (!valid) { settingsResponse(400, "Write the airports as three letters, latitude and longitude, separated by commas (at most 8), for example AMS 52.31 4.76, RTM 51.96 4.44."); return; }
+      s.radarCustom = custom;
     }
   }
 #endif
@@ -1386,6 +1507,7 @@ static uint32_t pingToday = 0;
 static void usagePingTask(void *) {
   char body[96];
   snprintf(body, sizeof(body), "{\"face\":\"%s\",\"v\":\"%s\"}", UM_MODE_ID, firmwareUpdate.version());
+  {  // the download lock must be given back before vTaskDelete: a deleted task never runs its destructors, and the lock stayed taken for good
   std::unique_lock<std::mutex> budget(networkBudget(), std::try_to_lock);
   const size_t block = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
   if (!budget.owns_lock() || firmwareUpdating || block < 45000) consoleLog("[Ping] skipped (%s), retry in 30 min\n", !budget.owns_lock() ? "download busy" : firmwareUpdating ? "updating" : "low memory");
@@ -1405,6 +1527,7 @@ static void usagePingTask(void *) {
         pingDay = pingToday;
       }
     } else consoleLog("[Ping] could not connect, retry in 30 min\n");
+  }
   }
   pingBusy = false;
   vTaskDelete(nullptr);
@@ -1617,7 +1740,7 @@ static void reportCpu() {
     unsigned busy0 = 100 - std::min(100u, (unsigned)(100ull * (uint32_t)(idle[0] - lastIdle[0]) / wall));
     unsigned busy1 = 100 - std::min(100u, (unsigned)(100ull * (uint32_t)(idle[1] - lastIdle[1]) / wall));
     unsigned ring = 0;
-    MatrixPanel_I2S_DMA::RingStats rs = display->getRingStats();
+    RingStatsT rs = ringStats();
     if (rs.active) ring = (unsigned)(100ull * (uint32_t)(rs.rows - lastRows) * rs.meanCycles / ((uint64_t)getCpuFrequencyMhz() * wall));
     if (rs.active) lastRows = rs.rows;
     consoleLog("[Cpu] core0 busy %u%%, core1 busy %u%% (ring refill %u%% of one core is counted as idle: add it to its core)\n", busy0, busy1, ring);
@@ -1633,7 +1756,7 @@ static void mqttCpuUsage(Mqtt::CpuInfo &out) {
   static uint32_t lastIdle[2] = {0, 0}, lastRows = 0;
   const uint32_t idle[2] = {ulTaskGetIdleRunTimeCounterForCore(0), ulTaskGetIdleRunTimeCounterForCore(1)};
   const int64_t now = esp_timer_get_time();
-  const auto rs = display->getRingStats();
+  const auto rs = ringStats();
   if (lastUs && now > lastUs) {
     const uint64_t wall = now - lastUs;
     unsigned total = 0;
@@ -1667,7 +1790,7 @@ static void reportMemory() {
       (unsigned)uxTaskGetStackHighWaterMark(nullptr), (unsigned)failures, (unsigned)walkUs, (unsigned)millis());
   if (displayReady) reportCpu();
   if (displayReady) {
-    MatrixPanel_I2S_DMA::RingStats rs = display->getRingStats();
+    RingStatsT rs = ringStats();
     if (rs.active)
       consoleLog("[Ring] rows=%u missed=%u mean=%u longest=%u us of %u us per row\n", (unsigned)rs.rows, (unsigned)rs.missed,
           (unsigned)(rs.meanCycles / getCpuFrequencyMhz()), (unsigned)(rs.maxCycles / getCpuFrequencyMhz()), (unsigned)rs.rowPeriodUs);
@@ -1679,7 +1802,7 @@ static void reportMemory() {
           (unsigned)rs.late[0], (unsigned)rs.late[1], (unsigned)rs.late[2], (unsigned)rs.late[3]);
     static uint32_t lateSeen = 0;
     uint32_t gapUs, pc, at; char task[9];
-    while (rs.active && display->nextLateEvent(lateSeen, gapUs, pc, task, &at))
+    while (rs.active && ringLateEvent(lateSeen, gapUs, pc, task, &at))
       consoleLog("[Ring] late: at=%u ms gap=%u us pc=0x%08x task=%s\n", (unsigned)at, (unsigned)gapUs, (unsigned)pc, task);
   }
 }
@@ -2119,6 +2242,57 @@ static bool startupHealthy() {
 
 static bool provisioningRestart = false;  // the pending restart is into or out of Wi-Fi setup
 
+// The setup portal came up because the saved network was gone at start (router still starting after a power cut, or a restart
+// while the Wi-Fi was down). The portal itself never tries that network again, so the clock stayed off the network until a power
+// cycle. Once a minute, while no phone is on the setup access point: look for the saved networks, and close the portal when one
+// that was missing is back (the restart out of the setup display then connects as usual). A network that was there all the time
+// does not close it (wrong password: the user needs the portal). A hidden network cannot be seen: it gets a connection attempt.
+static void portalRetrySaved(bool portalNow) {
+  static uint32_t nextAt = 0;
+  static bool scanning = false, wasMissing = false, trying = false;
+  if (!portalNow || !setupRefreshRestart || portalCloseAt || restartAt) { scanning = false; return; }
+  const uint32_t now = millis();
+  if (WiFi.softAPgetStationNum() > 0) {  // someone is doing the setup: leave the radio alone
+    if (trying) { WiFi.disconnect(false, false); trying = false; }
+    scanning = false;
+    nextAt = now + 60000;
+    return;
+  }
+  if (scanning) {
+    const int found = WiFi.scanComplete();
+    if (found == WIFI_SCAN_RUNNING) return;
+    scanning = false;
+    if (found < 0) return;
+    wifinets::List known;
+    wifinets::load(known);
+    wifi_config_t conf = {};
+    const bool haveConf = esp_wifi_get_config(WIFI_IF_STA, &conf) == ESP_OK && conf.sta.ssid[0];
+    bool seen = false;
+    for (int i = 0; i < found && !seen; i++) {
+      const String ssid = WiFi.SSID(i);
+      if (haveConf && ssid == (const char *)conf.sta.ssid) seen = true;
+      for (int k = 0; k < known.count && !seen; k++) seen = ssid == known.net[k].ssid;
+    }
+    if (!seen) { wasMissing = true; return; }
+    if (wasMissing) { consoleLog("[Portal] the saved network is back: closing the setup portal\n"); portalCloseAt = now; }
+    return;
+  }
+  if (nextAt && (int32_t)(now - nextAt) < 0) return;
+  nextAt = now + 60000;
+  wifi_config_t conf = {};
+  if (esp_wifi_get_config(WIFI_IF_STA, &conf) != ESP_OK || !conf.sta.ssid[0]) return;  // nothing saved: the first setup
+  if (hiddenWifiSaved()) {
+    if (WiFi.status() == WL_CONNECTED) { consoleLog("[Portal] the saved hidden network connected: closing the setup portal\n"); portalCloseAt = now; return; }
+    if (trying) WiFi.disconnect(false, false);  // end the last attempt before the next one
+    WiFi.begin();
+    trying = true;
+    return;
+  }
+  if (WiFi.scanComplete() == WIFI_SCAN_RUNNING) return;  // the portal page is scanning
+  WiFi.scanNetworks(true);
+  scanning = true;
+}
+
 static void background() {
   wifi.process();
   if (portalCloseAt && (int32_t)(millis() - portalCloseAt) >= 0) {
@@ -2136,6 +2310,7 @@ static void background() {
   if (setupRefresh && !welcomeMode && !portalNow && !restartAt) { restartAt = millis() + 1000; provisioningRestart = true; consoleLog("[Portal] setup over: restarting out of the fast display\n"); }  // setup is over: restart out of the fast display (the face needs the memory and colour depth)
   if (portalActive && !portalNow && WiFi.status() != WL_CONNECTED) WiFi.begin();
   portalActive = portalNow;
+  portalRetrySaved(portalNow);
   if (!settingsServerStarted && WiFi.status() == WL_CONNECTED && !wifi.getConfigPortalActive()) {
     server.begin();
     settingsServerStarted = true;
@@ -2295,7 +2470,7 @@ static void nvsEraseKeys(const char *name, const char *const *keys, size_t count
 // Anything else there is left over from older firmware. Add a key here when the code starts storing a new one.
 static const char *const kKnownKeys[] = {
   "usagePing", "pingDay", "welcomeHidden", "welcomePending", "onboarded", "setupWifi", "setupRefresh", "adminPin",                                 // main.cpp
-  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "dither", "birthdays", "sports", "sportsLog", "pongBg", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv",                        // Settings.cpp
+  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "dither", "birthdays", "sports", "sportsLog", "pongBg", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radUnits", "radAirp", "locMan", "wifiLoc", "locWifi", "locNet", "radMin", "radMax", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv",                        // Settings.cpp
   "mqOn", "mqCam", "mqHost", "mqPort", "mqUser", "mqPass",                                                                 // Mqtt.cpp
   "wledS", "wledP", "wledT", "searchId", "searchTok",                                                                                    // WledState.cpp
   "haCfg", "haTile4", "haTile5", "haTile6", "haWasher", "haMedia", "haTok", "haEn", "haBarV", "haIcnV", "haWeather", "haOrder", "haPhono", "haNoInfo", "haCover", "haWeeks", "haExport", "haThin",  // HaConfig.cpp
@@ -2389,7 +2564,15 @@ void setup() {
     consoleLog("[Boot] reset reason %d, setupWifi=%d setupRefreshRestart=%d welcomeMode=%d -> %s display\n", (int)esp_reset_reason(), (int)asked, (int)setupRefreshRestart, (int)welcomeMode, setupRefresh ? "fast setup" : "normal");
   }
   HUB75_I2S_CFG panel(layout::width, layout::height, 1);
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  // Adafruit Matrix Portal S3: the HUB75 socket is wired to fixed pins
+  panel.gpio.r1 = 42; panel.gpio.g1 = 41; panel.gpio.b1 = 40;
+  panel.gpio.r2 = 38; panel.gpio.g2 = 39; panel.gpio.b2 = 37;
+  panel.gpio.a = 45; panel.gpio.b = 36; panel.gpio.c = 48; panel.gpio.d = 35; panel.gpio.e = 21;
+  panel.gpio.lat = 47; panel.gpio.oe = 14; panel.gpio.clk = 2;
+#else
   panel.gpio.e = 18;
+#endif
   panel.clkphase = false;
   panel.double_buff = !setupRefresh;  // the setup and welcome display is single buffered (static screens, half the DMA memory)
   {  // The colour quality (PanelTier.h). The update-only boot has no face and every KB goes to the download: it takes the light level
@@ -2412,8 +2595,12 @@ void setup() {
     panel.setPixelColorDepthBits(2);  // the setup QR is white on black: fewer bit planes give the fastest refresh, so cameras see no stripes (the library's minimum). The restart after setup returns to UM_PIXEL_DEPTH_BITS
   }
   if (s.swapBlueGreen) {
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+    std::swap(panel.gpio.b1, panel.gpio.g1); std::swap(panel.gpio.b2, panel.gpio.g2);
+#else
     panel.gpio.b1 = 26; panel.gpio.b2 = 12;
     panel.gpio.g1 = 27; panel.gpio.g2 = 13;
+#endif
   }
   display = new MatrixPanel_I2S_DMA(panel);
   if (display->begin()) {
@@ -2593,6 +2780,7 @@ var attempts=0,timer=setInterval(function(){if(++attempts>30){clearInterval(time
   server.on("/faces/nba.png", HTTP_GET, []() { sendIcon(nbaStart, nbaEnd); });
   server.on("/faces/mlb.png", HTTP_GET, []() { sendIcon(mlbStart, mlbEnd); });
   server.on("/faces/nfl.png", HTTP_GET, []() { sendIcon(nflStart, nflEnd); });
+  server.on("/faces/radar.png", HTTP_GET, []() { sendIcon(radarStart, radarEnd); });
   server.on("/faces/home.png", HTTP_GET, []() { sendIcon(homeStart, homeEnd); });
   server.on("/api/screen", HTTP_GET, screenPreview);
   server.on("/api/dim-colour", HTTP_GET, sendDimColour);
@@ -2746,7 +2934,7 @@ void loop() {
     auto &s = *Settings::getInstance();
     if (!geoSettled && !geoWanted && geoState.load() == 0) {  // once per start: the network's zone and location
       if (applyZonePlace(s)) s.save();  // clocks saved before the zone's place was used
-      geoSettled = !(!s.manualTimezone || !s.hasLocation);
+      geoSettled = !(!s.manualTimezone || !s.hasLocation || (!s.locationNetwork && !s.locationWifi && !s.locationManual));   // a place from the zone is checked against the network once
       geoWanted = !geoSettled;
     }
     if (geoWanted && geoState.load() == 0 && (int32_t)(now - geoRetryAt) >= 0 && !wledBusy(now)) { geoWanted = false; startGeo(); }
@@ -2755,9 +2943,10 @@ void loop() {
         bool changed = false, zoneChanged = false;
         if (!s.manualTimezone && geoZone != s.timezone) { s.timezone = geoZone; changed = zoneChanged = true; }
         float zoneLatitude, zoneLongitude;
-        const bool zonePlaced = s.manualTimezone && ultime::placeForZone(s.timezone.c_str(), zoneLatitude, zoneLongitude);  // the chosen zone keeps its own place
-        if (!zonePlaced && (!s.hasLocation || fabsf(geoLatitude - s.latitude) > 0.05f || fabsf(geoLongitude - s.longitude) > 0.05f)) {
-          s.latitude = geoLatitude; s.longitude = geoLongitude; s.hasLocation = true; changed = true;
+        // a zone chosen by hand keeps its own place, unless the network lookup is in the same zone: then the network is nearer
+        const bool zonePlaced = s.manualTimezone && geoZone != s.timezone && ultime::placeForZone(s.timezone.c_str(), zoneLatitude, zoneLongitude);
+        if (!zonePlaced && !s.locationManual && !s.locationWifi && (!s.hasLocation || fabsf(geoLatitude - s.latitude) > 0.05f || fabsf(geoLongitude - s.longitude) > 0.05f)) {
+          s.latitude = geoLatitude; s.longitude = geoLongitude; s.hasLocation = true; s.locationNetwork = true; changed = true;
         }
         if (changed) s.save();
         if (zoneChanged && face) clockTime.begin(s.timezone.c_str(), s.use24h, s.ntpServer.c_str(), "");
@@ -2765,6 +2954,22 @@ void loop() {
       } else if (++geoFails < 5) { geoWanted = true; geoRetryAt = now + 60000; }
       else geoSettled = true;
       geoState = 0;
+    }
+    // the Wi-Fi location: once after the start (again later when it failed), unless the place was typed by hand
+    if (!wifiTried && s.wifiLocate && !s.locationManual && now > 20000 && (int32_t)(now - wifiRetryAt) >= 0 && geoState.load() == 0 && wifiState.load() == 0 && !wledBusy(now)) {
+      wifiTried = true;
+      wifiState = 1;
+      if (xTaskCreatePinnedToCore(wifiLocateTask, "wifiloc", 8192, nullptr, 1, nullptr, 0) != pdPASS) wifiState = 0;
+    }
+    if (wifiState.load() == 2) {
+      wifiState = 0;
+      if (wifiFound && !s.locationManual) {
+        if (!s.hasLocation || !s.locationWifi || fabsf(wifiLatitude - s.latitude) > 0.002f || fabsf(wifiLongitude - s.longitude) > 0.002f) {
+          s.latitude = wifiLatitude; s.longitude = wifiLongitude; s.hasLocation = true; s.locationWifi = true;
+          s.save();
+        }
+        wifiFails = 0;
+      } else if (++wifiFails < 3) { wifiTried = false; wifiRetryAt = now + 300000; }
     }
   }
   // Without a known location (the first start) the face waits a few seconds for the lookup, so it does not start in the wrong zone
@@ -2793,10 +2998,10 @@ void loop() {
 #endif
   if ((int32_t)(now - nextFrame) >= 0) {
     uint8_t brightness = displayControl.update(*Settings::getInstance(), now, ultime::timeStatus() == timeSet,
-        clockTime.getHour24() * 60 + clockTime.getMinute(), !bootDone || portalActive, face && face->handlesNight());
+        clockTime.getHour24() * 60 + clockTime.getMinute(), !bootDone || portalActive);
     const bool nightTesting = nightTest.until && (int32_t)(nightTest.until - now) > 0;
     if (nightTest.until && !nightTesting) nightTest.until = 0;
-    const bool nightMode = nightTesting || displayControl.nightDimmed(face && face->handlesNight());  // the night schedule or a dark room: the red night clock, or the face when the night clock is off
+    const bool nightMode = nightTesting || displayControl.nightActive();  // the night schedule or a dark room: the red night clock, or the face when the night clock is off
     if (nightTesting) brightness = nightTest.brightness;
     else if (nightMode && dimColour.nightB) brightness = dimColour.nightB == 255 ? 0 : dimColour.nightB;  // the tuned night mode level; without it night mode follows the Minimum slider
     if ((face && face->alertFullBrightness()) || notice::fullBrightness(now)) brightness = 255;  // a popup that asked for full brightness
@@ -2805,14 +3010,22 @@ void loop() {
     if (hueTesting) brightness = hueTest.brightness;
     const bool deepDim = nightTesting || (hueTesting ? hueTest.deep : true);  // every face may dim past the safe window width, as night mode does, so the Brightness slider reaches the same darkness
     uint8_t panel = panelBrightness(brightness, nightMode || hueTesting);  // night mode (an explicit level) and the test grid are not stretched over the calibrated floor
-    if (panel != appliedBrightness || deepDim != appliedDeepDim) {
+    auto usePanel = [&](uint8_t level) {
+      if (level == appliedBrightness && deepDim == appliedDeepDim) return;
       const uint8_t dimFloor = display->brightnessFloor();
       display->setDeepDim(deepDim);
-      display->setBrightness8(panel);
+      display->setBrightness8(level);
       appliedDeepDim = deepDim;
-      if (panel < dimFloor || appliedBrightness < dimFloor) { nightClock.reset(); if (face) face->invalidate(); }  // dimming below the floor changes the pixel values; the night clock draws once a minute
-      appliedBrightness = panel;
-    }
+      if (level < dimFloor || appliedBrightness < dimFloor) { nightClock.reset(); if (face) face->invalidate(); }  // dimming below the floor changes the pixel values; the night clock draws once a minute
+      appliedBrightness = level;
+      ultime::panelDimmed = level < dimFloor;
+    };
+#ifdef UM_WLED_OVERLAY
+    // While WLED has the panel it is at full: only the WLED brightness scales the light (no slider, auto or night level)
+    usePanel(wled::shown() && wled::wanted(now) ? 255 : panel);
+#else
+    usePanel(panel);
+#endif
     {  // the setting, unless the face knows better (Pac-Man never, Mario and Luigi per world); the gain table is rebuilt with or without the pattern, then the face repaints
       const int policy = face ? face->ditherPolicy() : -1;
       const bool dither = policy < 0 ? Settings::getInstance()->dither : policy == 1;
@@ -2842,7 +3055,7 @@ void loop() {
       mqttPixelsShown = Mqtt::instance().pixelsActive();
       const bool popup = face->alertOverridesNight();  // an alert that must show through the night clock and the birthday screen
       const bool night = ((nightTesting && Settings::getInstance()->nightClock) || displayControl.nightClockShown(face->handlesNight())) && !popup;  // the tuning only shows the red clock when the night clock is on, else the face at that brightness
-      if (!btMode() && !playing(now) && notice::active(now, displayControl.nightDimmed(face->handlesNight()) && !popup)) {  // a message sent from Home Assistant takes the panel, whatever the face; a normal one waits out the night
+      if (!btMode() && !playing(now) && notice::active(now, displayControl.nightActive() && !popup)) {  // a message sent from Home Assistant takes the panel, whatever the face; a normal one waits out the night
         mqttDisplayMode = "notification";
         notice::draw(*display, now);
         noticeShown = true;
@@ -2874,6 +3087,7 @@ void loop() {
 #ifdef UM_WLED_OVERLAY
       } else if (wled::wanted(now)) {  // WLED content takes the panel below the Notice and the night clock; the face is not updated meanwhile
         mqttDisplayMode = "wled";
+        usePanel(255);
         wled::draw(*display, now);
         wledDrawn = wledShown = true;
 #endif
@@ -2906,7 +3120,10 @@ void loop() {
       }
       if (!dlnaDrawn) dlna::hidden();
 #ifdef UM_WLED_OVERLAY
-      if (!wledDrawn) wled::hidden();  // something above took the panel, or the content ended: the listeners stop drawing before anyone else does
+      if (!wledDrawn) {
+        wled::hidden();  // something above took the panel, or the content ended: the listeners stop drawing before anyone else does
+        usePanel(panel);  // on the first frame without WLED, back to the clock's brightness
+      }
 #endif
     }
     Mqtt::instance().afterFrame(mqttDisplayMode, now);

@@ -7,7 +7,7 @@
   <img src="docs/photos/home-assistant-now-playing.jpg" alt="Home Assistant Now playing page on the LED matrix clock" width="24%">
 </p>
 
-Ultimatrix is an LED matrix clock for an ESP32 and a 64×64 HUB75 panel. It can show live sports, build the time from falling Tetris blocks, spell it out in words, or run an animated Mario or Luigi scene, or play Pac-Man, Space Invaders or Pong while it tells the time. Those three games you can [play yourself](#playable-games) from your phone.
+Ultimatrix is an LED matrix clock for an ESP32 and a 64×64 HUB75 panel. It can show live sports, a live radar of the aircraft overhead, build the time from falling Tetris blocks, spell it out in words, or run an animated Mario or Luigi scene, or play Pac-Man, Space Invaders or Pong while it tells the time. Those three games you can [play yourself](#playable-games) from your phone.
 
 Ultimatrix is inspired by the original [Clockwise](https://github.com/jnthas/clockwise) project by Jonathan Thas. Thank you for the idea and the groundwork.
 
@@ -30,7 +30,8 @@ There are fifteen clock faces, three of them [games](#playable-games), six of th
 - **NFL** (`nfl`): This week's games from ESPN, one at a time on a stands background: both teams with record and score, the quarter and game clock, a strip of field with the ball, the down and distance and the timeouts left. A touchdown, field goal or safety plays a short text flash. Between games: the coming days next to the AFC and NFC seeds, the conference tables and a big clock with the next game and a football flying about. Choose favourite teams in settings and they come first; there is a demo that plays every screen on the clock.
 - **Tetris** (`tetris`): Falling pieces that form the time and date. Set the style to Game and the computer plays a real game of Tetris on the left (10 columns, next piece, score, level, lines flash when they clear) with the hours and minutes side by side, the date (like 25 OCT) and the score in the column beside it; the difficulty goes from 1 to 9. Take over from the settings page (swipe to move, tap to turn, flick down to drop; arrow keys and a browser game controller work too); the computer plays again after 20 seconds without a move.
 - **Words** (`word`): The time in 16 languages, with a weekday, date and minute bar. Choose letter shuffle, letter lift, pixel dissolve, soft wipe, all four in rotation, or no transition.
-- **Binary** (`binary`): Hours, minutes and seconds as six columns of dots, each digit in binary (rows 8, 4, 2, 1; blue hours, green minutes, orange seconds), with the day (5 bits, violet) top left and the month (4 bits, teal) top right; each date group counts 1, 2, 4, 8, 16 from the left. A bit that changes lights up or dims slowly (about half a second). The 32×64 panel gets a tighter layout (4 px dots) automatically. Settings: a colour each for hours, minutes, seconds, day and month; a layout (columns, one per digit, or Tokyoflash-style rows with hours on 5 bits and minutes and seconds on 6); the shape of a bit for hours, minutes and seconds separately (dots, rounded tiles, squares, discs, diamonds or crosses; squares and discs are hollow when unlit); the brightness of the unlit dots; and switches for the seconds and the date row.
+- **Flight Radar** (`radar`): A live flight radar of the aircraft around the clock. A soft teal sweep turns once every 4 seconds over smooth range rings at a quarter, a half and the full range (north is up, the clock is the bright dot in the middle) and leaves a fading trail. The scope zooms by itself between a smallest and a widest range (default 15 and 250 km, in steps of 5): it picks the smallest range that holds the three nearest planes (the widest with no planes) and shows it bottom left. It zooms out at once and in after 5 seconds, so it does not flicker. Every plane is a small solid arrowhead with a fading tail, pointing the way it flies and coloured by altitude from orange (low) through yellow and green to cyan (40,000 ft), grey on the ground, and it flashes when the sweep passes. Every 4 seconds the next nearest plane gets a diamond and its details at the bottom over the dimmed scope: the flight number in IATA form (DLH954 shows as LH954) and the aircraft type on the first line, the flight level (FL320 or GND) and the ground speed (786KM/H, knots or mph) on the second. Large airports in range show as a small blue diamond with their three-letter code. The scale is at the top left and the time at the top right; with no planes the scope keeps sweeping at the widest range. The data is the free [adsb.fi open data](https://github.com/adsbfi/opendata) ADS-B feed (for personal, non-commercial use), read every 10 seconds, with the clock's own latitude and longitude (set it on the settings page; the clock needs it). The clock sends adsb.fi only its position rounded to 0.1 degree (about 10 km), never the exact one; distances are worked out on the clock. Settings: smallest and widest range (5 to 250 km), speed unit (km/h, knots or mph), airports on or off, and your own extra airports (three letters, latitude, longitude, at most 8). The built-in airport list is the large airports with passenger service from [OurAirports](https://ourairports.com/data/) (public domain). The planes come over HTTPS, so this face uses about 40 KB of free memory while it reads; it has no other feed.
+- **Binary** (`binary`): Hours, minutes and seconds as six columns of dots, each digit in binary (rows 8, 4, 2, 1; blue hours, green minutes, orange seconds), with the day (5 bits, violet) top left and the month (4 bits, teal) top right; each date group counts 1, 2, 4, 8, 16 from the left. A bit that changes lights up or dims slowly (about half a second). The 32×64 panel gets a tighter layout (4 px dots) automatically. Settings: a colour each for hours, minutes, seconds, day and month; a layout (automatic, which is rows on a 32×64 panel and columns on a 64×64 one; columns, one per digit; or Tokyoflash-style rows with hours on 5 bits and minutes and seconds on 6); the shape of a bit for hours, minutes and seconds separately (dots, rounded tiles, squares, discs, diamonds or crosses; squares and discs are hollow when unlit); the brightness of the unlit dots; and switches for the seconds and the date row.
 - **Mario** (`mario`): Mario in scrolling worlds, with clock blocks showing the time.
 - **Luigi** (`luigi`): A Luigi version of the scrolling-world clock.
 
@@ -99,7 +100,7 @@ The current target is a classic ESP32 Dev Module with 4 MiB of flash and one 64�
 
 You can change the display orientation and swap blue and green in settings. Automatic brightness needs a light sensor; its default pin is GPIO 35.
 
-64×32 panels and other ESP32 variants are not current build targets.
+The Adafruit Matrix Portal S3 is also a [build target](docs/HARDWARE.md#esp32-s3). 64×32 panels and other ESP32 variants are not build targets.
 
 ## Install
 
@@ -127,7 +128,7 @@ cd firmware
 ./tools/idf.sh football build
 ```
 
-Replace `football` with any build name in the table above. Each image is written to `firmware/build/<mode>/ultimatrix.bin`, with a separate build directory and SDK configuration for each mode.
+Replace `football` with any build name in the table above. For an ESP32-S3, put `UM_TARGET=esp32s3` before the `idf.sh` command. Each image is written to `firmware/build/<mode>/ultimatrix.bin` (`build/<mode>-s3/` for the S3), with a separate build directory and SDK configuration for each mode.
 
 For a first USB install, stay in `firmware/` and replace `PORT` with your board's serial port:
 
@@ -148,7 +149,7 @@ The installer above is the page in [web-flasher/](web-flasher/index.html). To ru
 ./tools/build-webflasher.sh football f1
 ```
 
-This writes a full flash image and a manifest for each built face into `web-flasher/firmware/`. From the repository root, you can serve the page locally:
+This writes the flash parts for each built face and chip, and a manifest for each face, into `web-flasher/firmware/`. From the repository root, you can serve the page locally:
 
 ```sh
 python3 -m http.server 8000 --directory web-flasher
@@ -175,7 +176,7 @@ Set **Network → Clock name** to identify each clock in MQTT and WLED, for exam
 
 Open the clock's address from a phone or computer on the same network. Most changes save automatically and apply while the clock runs. Swapping blue and green needs **Save & restart**. Changing Wi-Fi or installing a face also restarts the clock.
 
-The page has controls for brightness, rotation, time format, timezone, time server and the current face. Sports faces add page timing and favourites. Words adds language and transition choices. Mario and Luigi add the world picker and the Play yourself card. Pac-Man, Space Invaders and Pong add their colour and game controls and the Play yourself card (see [Playable games](#playable-games)).
+The page has controls for brightness, rotation, time format, timezone, time server, the location (it shows the location in use and where it comes from, and you can set your own latitude and longitude) and the current face. Sports faces add page timing and favourites. Words adds language and transition choices. Radar adds the range limits, speed unit and airports. Mario and Luigi add the world picker and the Play yourself card. Pac-Man, Space Invaders and Pong add their colour and game controls and the Play yourself card (see [Playable games](#playable-games)).
 
 The page and its assets are stored in firmware flash. A new setting only appears after installing firmware that contains it. If an updated page still looks old, reload it without using the browser cache.
 
@@ -183,15 +184,15 @@ The page and its assets are stored in firmware flash. A new setting only appears
 
 **Who may open the clock** (Advanced) limits the settings pages, the APIs (including Home Assistant and the WLED app) and the telnet console to **private networks** (10.x, 172.16-31.x, 192.168.x; the default), **only the clock's own network**, or **everything that can reach it**. If the clock sits on a network with public addresses (some universities), private-only allows everything. Saving a choice that would lock out the computer you save from is refused. **Allow public host names** is off by default: the clock then refuses requests that arrive under a public domain name (a name under a real top-level domain), which stops a web page on the internet from steering your browser at the clock (DNS rebinding). Addresses, `.local`, `fritz.box` and internal names such as `joris.panel` keep working. Turn it on only if you reach the clock through a public name, for example a reverse proxy.
 
-**Change Wi-Fi** opens provisioning again. The saved network stays available until you choose another one. The clock remembers up to five networks (for example home and work): at start it tries the one that connected last, then the strongest of the others. When a sixth is added, the one that connected longest ago is forgotten. If none connects, the setup portal opens.
+**Change Wi-Fi** opens provisioning again. The saved network stays available until you choose another one. The clock remembers up to five networks (for example home and work): at start it tries the one that connected last, then the strongest of the others. When a sixth is added, the one that connected longest ago is forgotten. If none connects, the setup portal opens. A clock that starts while its Wi-Fi is down (for example a router that is still starting after a power cut) also shows the setup portal. It then looks for its saved networks once a minute, as long as no phone is on **UM-SETUP**, and goes back to normal by itself when the network is there again. A hidden network gets a connection attempt each minute instead.
 
 ### Brightness and night display
 
 Brightness can be fixed or follow a light sensor. With automatic brightness enabled, the panel dims to the minimum brightness, and the night clock comes on, when the sensor reads dark and also during the night hours or from sunset to sunrise, if you set those (switch the night clock off to keep the face up while it dims); use the live sensor reading to set the dark and bright limits. Readings are averaged, and small changes are ignored to reduce flicker.
 
-Most faces can switch to a dim numeric clock during chosen hours, from sunset to sunrise, or when the sensor detects a dark room. These work together, also with automatic brightness on. It is dark red by default. Pac-Man uses the border colour for its night clock.
+Most faces can switch to a dim numeric clock during chosen hours, from sunset to sunrise, or when the sensor detects a dark room. These work together, also with automatic brightness on. It is dark red by default. Pac-Man uses the border colour for its night clock. The **Binary night clock** switch shows it as binary dots instead (hours and minutes, no seconds; filled discs for 1, empty rings for 0), on every face; it is on by default on the Binary face.
 
-Mario and Luigi scenes follow sunrise and sunset rather than the night schedule. A dark room can switch them to the dim numeric clock.
+Mario and Luigi scenes follow sunrise and sunset. On these two faces the night schedule only dims the panel; only a dark room switches them to the dim numeric clock.
 
 Changes tied to sunrise and sunset need a detected location. Automatic brightness and the night schedule are off by default.
 
@@ -272,6 +273,7 @@ Every face can be controlled from Home Assistant over MQTT. It is off until you 
 Canvas has a **Download picture** button for the current editor image. It exports a static 64×64 `.bmp`. Upload it in Home Assistant under Media, then pick the clock's media player (the DLNA Digital Media Renderer integration finds it automatically) and use Browse media > Play; the picture stays until Stop. You can also serve the file at a reachable HTTP(S) URL and use it in a notification's `image` field. Animation frames are not exported. A BMP played with Home Assistant's Play media has been checked on a real clock; PNG and JPEG over DLNA have not. Home Assistant's Internal URL must be reachable from the clock (when Home Assistant runs in Docker, use the Docker host's LAN address).
 
 - **Face** (Configuration): a dropdown of the fourteen faces that shows the face now running. Choosing another one installs that face's signed image over Wi-Fi and restarts the clock, exactly like the **Faces** category on the settings page. Choosing the current face does nothing. It is refused while a live match or session is running, and the install needs a reachable update source; if memory is too short it restarts first and installs before the feeds start. Because one click downloads and installs another image, don't wire it to an automation unless you mean it, and keep your MQTT broker closed to untrusted clients. Only signed images are accepted.
+- **WLED brightness**: while WLED has the panel, the panel is at full brightness and only the WLED brightness sets the light. The clock's brightness slider, automatic brightness and night level do not apply, and they return with the clock face. At 100% a full white panel draws much more current than a clock face, so use a power supply that can deliver it.
 - **Saved picture** (with WLED enabled in the firmware): a dropdown of pictures and animations saved on the clock. Choose an item to show it, or **Off** to return to the clock face. WLED must be enabled in settings. This uses WLED playback, so the normal night/live-sports rules still apply. Items play until switched off, replaced, or the configured WLED idle timeout expires; animations loop.
 
   Save pictures in **Canvas**. To keep a played KLIPY GIF, open **Animations**, load it, enter a name and press **Save played GIF**. New saved animations are limited to the first **24 frames or 5 seconds**, whichever is shorter. Temporary imports can still play up to 64 frames. There are **8 shared slots** and 128 KiB of filesystem space shared with other clock data; saving checks available space and never overwrites an occupied slot. Saved items survive restarts. Use the saved list on Canvas or Animations to remove them. Cached data left by the faces can be cleared under **Advanced → Storage**. HA's dropdown refreshes within about five seconds; labels include the slot number so duplicate names remain distinct.
@@ -330,7 +332,7 @@ python3 firmware/tools/package-firmware.py
 
 It writes the built faces and signed manifests to `dist/firmware/`, in the folder layout expected by a private server. Keep the signing key private. Self-hosted face installation has been confirmed on a device.
 
-The [release workflow](.github/workflows/release.yml) builds all fourteen faces when a `v*` tag is pushed. It signs the update manifests, creates a GitHub release and deploys the browser flasher and an update-file mirror to GitHub Pages. It needs the `UPDATE_SIGNING_KEY` repository secret and GitHub Pages configured for Actions. This workflow has not yet been checked end to end.
+The [release workflow](.github/workflows/release.yml) builds all fifteen faces for the ESP32 and the ESP32-S3 when a `v*` tag is pushed. It signs the update manifests, creates a GitHub release and deploys the browser flasher and an update-file mirror to GitHub Pages. It needs the `UPDATE_SIGNING_KEY` repository secret and GitHub Pages configured for Actions. This workflow has not yet been checked end to end.
 
 ## Display quality
 
@@ -374,7 +376,7 @@ These images were rendered from the current code on 14 October 2026. They help r
 
 As of 2 November 2026 (v0.9.2 betas), the firmware builds with ESP-IDF and Arduino as a component. The shared runtime, local setup and settings, brightness and night display, signed updater, fourteen faces, Home Assistant and MQTT control, the WLED overlay, Canvas and GIF saving, picture notifications and the Storage page are implemented. The drawing and feed code are still being cleaned up.
 
-The release workflow builds all fourteen faces, and the v0.8.0 release built successfully. A build does not mean every face has been checked on a panel after every change. The recent Words transitions have been checked in native previews and browser mocks. Pac-Man is now the former Pac-Man Classic (the older random-maze Pac-Man is gone) and has been flashed and run on a panel. Space Invaders and Pong have been flashed and played on a panel during development; the Invaders update after the last changes (fonts, date backdrop, ship icons) has been flashed but not played through.
+The release workflow builds all faces, and the v0.8.0 release built successfully. A build does not mean every face has been checked on a panel after every change. The recent Words transitions have been checked in native previews and browser mocks. Pac-Man is now the former Pac-Man Classic (the older random-maze Pac-Man is gone) and has been flashed and run on a panel. Space Invaders and Pong have been flashed and played on a panel during development; the Invaders update after the last changes (fonts, date backdrop, ship icons) has been flashed but not played through.
 
 Football and Home have had device checks, including feeds, saved settings, telnet, picture notifications, GIF search, the Storage page. A clock has updated itself over Wi-Fi from a GitHub release. F1 has had a short device check of memory use, update checking and its cache.
 

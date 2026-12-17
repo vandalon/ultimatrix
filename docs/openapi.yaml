@@ -803,7 +803,7 @@ paths:
     post:
       tags: [WLED]
       summary: Set WLED state
-      description: Open without a PIN. Body is a WLED state object. Answers `{"success":true}`.
+      description: Open without a PIN. While WLED has the panel, the panel is at full brightness and only `bri` scales the light (clock brightness settings do not apply). Body is a WLED state object. Answers `{"success":true}`.
       requestBody:
         required: true
         content:
@@ -837,7 +837,7 @@ paths:
   /json/si:
     get: { tags: [WLED], summary: WLED state and info, responses: { '200': { description: JSON, content: { application/json: { schema: { type: object, additionalProperties: true } } } } } }
   /json/eff:
-    get: { tags: [WLED], summary: Effect names, responses: { '200': { description: JSON array, content: { application/json: { schema: { type: array, items: { type: string } } } } } } }
+    get: { tags: [WLED], summary: Effect names, description: 'Indexes and names follow WLED (for example 102 Candle Multi, 149 Firenoise, 166 Sun Radiation); unused indexes read RSVD.', responses: { '200': { description: JSON array, content: { application/json: { schema: { type: array, items: { type: string } } } } } } }
   /json/effects:
     get: { tags: [WLED], summary: Effect names (alias of /json/eff), responses: { '200': { description: JSON array, content: { application/json: { schema: { type: array, items: { type: string } } } } } } }
   /json/pal:
@@ -1155,16 +1155,17 @@ components:
         use24h: { type: integer, enum: [0, 1], description: 'Time format. 1 = 24-hour, 0 = 12-hour (the status JSON reports it as a boolean, true = 24-hour)' }
         ntpServer: { type: string, description: 'Host name of the primary time server (NTP)' }
         autoBrightness: { type: boolean, description: 'Set the brightness from the light sensor on `ldrPin`' }
-        ldrPin: { type: integer, minimum: 32, maximum: 39, description: 'GPIO pin the light sensor (LDR) is connected to: 32 to 39' }
+        ldrPin: { type: integer, minimum: 3, maximum: 39, description: 'GPIO pin the light sensor (LDR) is connected to. ESP32: 32 to 36 or 39 (default 35). ESP32-S3: 3, 9 or 10 (default 3)' }
         minimumBrightness: { type: integer, minimum: 1, maximum: 255, default: 1, description: 'Brightness the clock shows at the darkest sensor reading, 1 to 255. With calibration (`floor` in `/api/dim-colour`) the slider starts at the calibrated lowest level' }
         ldrDark: { type: integer, minimum: 0, maximum: 4094, default: 50, description: 'Sensor reading of your darkest room. At or below it the brightness is `minimumBrightness` and the red night clock shows' }
         ldrLight: { type: integer, minimum: 1, maximum: 4095, default: 2500, description: 'Sensor reading of your brightest room. At or above it the brightness is `brightness`' }
-        nightEnabled: { type: boolean, description: Night mode on a schedule }
+        nightEnabled: { type: boolean, description: 'Night mode on a schedule. It dims every face; on Mario and Luigi it does not show the night clock (only a dark room does)' }
         nightStart: { type: string, description: 'HH:MM, default 22:00' }
         nightEnd: { type: string, description: 'HH:MM, default 07:00' }
         nightBrightness: { type: integer, description: 'Panel brightness while night mode is on, 1 to 255 (default 3)' }
         nightSun: { type: boolean, description: Night from sunset to sunrise }
         nightClock: { type: boolean, default: false, description: Show the red night clock in night mode }
+        nightBinary: { type: boolean, default: false, description: 'Default true on the Binary face. The night clock shows hours and minutes as binary dots (no seconds) instead of block digits. On POST the checkbox is left out when off, sent together with ldrPin' }
         timezone: { type: string, description: 'Timezone name, for example `Europe/Amsterdam`. Ignored while `autoTimezone` is on' }
         autoTimezone: { type: boolean, description: 'Detect the timezone from the network location each time the clock starts' }
         matchSecs: { type: integer, minimum: 3, maximum: 60, description: 'Seconds each page (a game, a list or a table) stays on the sports faces before the next one: 3 to 60' }
@@ -1215,6 +1216,16 @@ components:
         nflExtra: { type: boolean, description: 'Extra pages: line scores and your favourites. Off keeps the clock on the next-up page or big clock' }
         nflHours: { type: integer, description: 'Colour of the big clock hours: 0 the face''s own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white' }
         nflMinutes: { type: integer, description: 'Colour of the big clock minutes: 0 the face''s own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white' }
+        locationManual: { type: boolean, description: 'On: the clock uses the latitude and longitude below and ignores the time zone and the network lookup. Off (default): the location comes from the chosen time zone or from the network. Needs latitude and longitude when on.' }
+        latitude: { type: number, minimum: -90, maximum: 90, description: 'Location in use, degrees (writable with locationManual)' }
+        longitude: { type: number, minimum: -180, maximum: 180, description: 'Location in use, degrees (writable with locationManual)' }
+        hasLocation: { type: boolean, readOnly: true, description: 'Whether the clock knows a location yet' }
+        locationSource: { type: string, enum: [own, zone, network, none], readOnly: true, description: 'Where the location comes from: your own entry, the time zone main city, the network lookup, or unknown' }
+        radarMin: { type: integer, minimum: 5, maximum: 250, multipleOf: 5, description: 'Radar face: smallest range the scope zooms to, in km (default 15; not above radarMax)' }
+        radarMax: { type: integer, minimum: 5, maximum: 250, multipleOf: 5, description: 'Radar face: widest range the scope zooms to, in km (default 100)' }
+        radarUnits: { type: integer, minimum: 0, maximum: 2, description: 'Radar face: speed unit, 0 km/h (default), 1 knots, 2 mph' }
+        radarAirports: { type: integer, description: 'Radar face: airport dots and codes on the scope, 1 show (default), 0 hide' }
+        radarCustom: { type: string, maxLength: 160, description: 'Radar face: your own airports, at most 8, comma separated, each as three letters, latitude and longitude (for example RTM 51.96 4.44). Added to the built-in list of large airports' }
         tetrisStyle: { type: integer, minimum: 0, maximum: 1, description: 'Tetris face: 0 the time and date fall in as blocks, 1 a playable game with the time, date, next piece, score and level beside the board' }
         tetrisLevel: { type: integer, minimum: 0, maximum: 8, description: 'Tetris game: how well the computer plays, 0 (easiest) to 8 (shown as difficulty 1 to 9)' }
         pongBackdrop: { type: integer, minimum: 0, maximum: 5, description: 'Brightness of the big clock behind the court: 0 off, 1 very dim, 2 dim, 3 medium, 4 bright, 5 brightest' }
@@ -1233,7 +1244,7 @@ components:
         binShapeHours: { type: integer, minimum: 0, maximum: 5, description: 'Binary face, shape of the hours bits (also binShapeMinutes, binShapeSeconds): 0 dots (default), 1 rounded tiles, 2 squares (solid when lit, hollow outline when unlit), 3 discs (solid when lit, ring when unlit), 4 diamonds, 5 crosses' }
         binShapeMinutes: { type: integer, minimum: 0, maximum: 5, description: 'Binary face, shape of the minutes bits (same values as binShapeHours)' }
         binShapeSeconds: { type: integer, minimum: 0, maximum: 5, description: 'Binary face, shape of the seconds bits (same values as binShapeHours)' }
-        binRows: { type: integer, minimum: 0, maximum: 1, description: 'Binary face, layout: 0 columns, one per digit with rows 8-4-2-1 (default), 1 rows, hours 5 bits, minutes 6, seconds 6' }
+        binRows: { type: integer, minimum: 0, maximum: 2, description: 'Binary face, layout: 0 columns, one per digit with rows 8-4-2-1, 1 rows (hours 5 bits, minutes 6, seconds 6), 2 automatic (default): rows on a 32-row panel, columns on a 64-row panel' }
         binUnlit: { type: integer, minimum: 0, maximum: 5, description: 'Binary face, brightness of the unlit dots: 0 hidden, 1 very dim, 2 dim, 3 medium (default), 4 bright, 5 brightest' }
         binShowSeconds: { type: boolean, description: 'Binary face, show the seconds columns (default true); off centres hours and minutes. On POST the checkbox is left out when off, sent together with binUnlit' }
         binShowDate: { type: boolean, description: 'Binary face, show the day (5 bits) and month (4 bits) dot rows (default true)' }
@@ -1259,3 +1270,4 @@ components:
         minimumBrightness: { type: integer, minimum: 1, maximum: 255, description: 'Lowest brightness for the light sensor, 1 to 255' }
         f1Chequers: { type: string, description: 'Present: show the chequered background' }
         nightClock: { type: string, description: 'Present: the red night clock may replace the face' }
+        nightBinary: { type: string, description: 'Present: the night clock is drawn in binary' }

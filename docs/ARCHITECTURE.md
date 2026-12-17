@@ -17,11 +17,16 @@ are ready. A successful build does not establish hardware or live-feed reliabili
   snapshot) from the MotoGP results API and live timing, instead of ESPN, Jolpica and OpenF1. `main/CMakeLists.txt` builds
   the F1 face, renderer and screens unchanged with it (`UM_MOTOGP`); riders, codes and bike colours are in
   `MotoGpRiders.h`, the standings carry the rider's name (`F1Ticker::Standing::name`).
+- Radar (`clockfaces/radar`, `lib/radar-feed`, `UM_RADAR`) has one feed task (`RadarTicker`): every 10 s an HTTPS request to
+  opendata.adsb.fi with the clock's position rounded to 0.1 degree, parsed with `JsonScan` into at most 64 planes (the nearest
+  ones) in km from the exact position. The face copies the snapshot, moves every plane on from its speed and track between answers
+  (and drops them after 60 s without one), and `RadarRenderer` draws everything from a 4 KB angle table. The airport list is
+  generated from OurAirports (`tools/gen_airports.py`).
 - Words, Mario, Luigi, Pac-Man, Space Invaders and Pong are feedless faces (`UM_SIMPLE_FACE`): each is one `Clockface.cpp` that draws the whole
   panel every update from the wall clock and its own small state, with shared helpers in `lib/faces` (colours, sprites from
   text rows, a 3x5 font). Words keeps its language in the settings' `numberFont` byte (the Football "alternative digits"
   setting), so the stored settings record did not change. Mario takes the night over from the red night clock
-  (`IClockface::handlesNight/setNight`) and shows World 1-2 underground.
+  (`IClockface::handlesNight/setNight`, driven by the sun) and shows World 1-2 underground; the night schedule still dims it.
 - Pac-Man (`clockfaces/pacman`) is a feedless face whose maze is a random 8 x 7 lattice of lanes (3 px walls, dots 4 px apart)
   with the clock box in the middle; the ghosts follow the Pac-Man Dossier rules (arcade scatter/chase schedule per level, Blinky/Pinky/Inky/Clyde targets measured in 8 px lane steps, no turning back, random turns when frightened, per-level speeds and power-pellet times, Cruise Elroy, dot-counter ghost-house release); Pac-Man steps by elapsed time, so he keeps his speed on late frames; it replaced an older arcade-style Pac-Man, and the old `pacmanclassic` mode no longer exists.
   The computer player plays at a skill picked for each game (novice to expert). `Clockface::steer(dir)` (0 up, 1 right, 2 down, 3 left, -1 back
@@ -97,6 +102,10 @@ also still creates some short-lived `String` values.
    64×32 sports ticker remain unimplemented.
 
 ## Hardware baseline
+
+The Adafruit Matrix Portal S3 is a second target with its own images (8 MiB flash,
+quad PSRAM, fixed HUB75 pins, `sdkconfig.defaults.esp32s3`, `partitions-esp32s3.csv`, a separate
+`dependencies.lock.esp32s3`). The text here is for the classic target.
 
 ESP32 Dev Module, 4 MiB flash, one 64×64 HUB75 panel, E address pin 18,
 7-bit colour depth, double buffering, and a 50 ms target frame interval.

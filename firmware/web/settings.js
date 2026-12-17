@@ -5,7 +5,7 @@ const save = document.querySelector('#save');
 const saveBar = document.querySelector('.save-bar');
 const notice = document.querySelector('#notice');
 let invaders = false, pongSlide = false, tetris = false, plumber = false;  // the Invaders face: a tap on the controller fires
-let ownNight = false;  // Mario and Luigi paint their own night from the sun: no night schedule, only the dark-room clock
+let ownNight = false;  // Mario and Luigi paint their own night from the sun: the schedule only dims, the red clock needs a dark room
 let initial = '', busy = false, saving = false, savedSwap = false, saveTimer = 0, noticeTimer = 0;
 const field = name => form.elements.namedItem(name);
 const encoded = () => new URLSearchParams(new FormData(form));
@@ -79,12 +79,11 @@ function brightness(event) {
   dual.style.setProperty('--lo', auto ? (Number(low.value) - 1) / 254 : 0);
   dual.style.setProperty('--hi', (Number(high.value) - 1) / 254);
   const nightOn = field('nightEnabled').checked, clockOn = field('nightClock').checked;
-  document.querySelector('#night-fields').hidden = !clockOn || (!nightOn && !ownNight);
-  document.querySelector('#night-schedule').hidden = ownNight || !clockOn;
-  document.querySelector('#night-sun').hidden = ownNight || !clockOn;
-  document.querySelector('#own-night').hidden = !ownNight || !clockOn;
-  document.querySelector('#night-times').hidden = field('nightSun').checked || ownNight;
-  const sunHint = document.querySelector('#sun-hint'); sunHint.hidden = ownNight || !field('nightSun').checked || !sunHint.textContent;
+  document.querySelector('#night-binary').hidden = !clockOn;
+  document.querySelector('#night-fields').hidden = !nightOn;
+  document.querySelector('#own-night').hidden = !ownNight;
+  document.querySelector('#night-times').hidden = field('nightSun').checked;
+  const sunHint = document.querySelector('#sun-hint'); sunHint.hidden = !field('nightSun').checked || !sunHint.textContent;
   document.querySelector('#range-low').textContent = auto ? 'Dimmest' : 'Minimum';
   const minNum = rangeNums.find(([range]) => range === low); if (minNum) minNum[1].parentElement.hidden = !auto;
   syncNums();
@@ -103,6 +102,13 @@ function sensor(event) {
   syncNums();
   mark.hidden = lightNow < 0; box.style.setProperty('--mark', Math.min(lightNow, 4095) / 4095);
   document.querySelector('#sensor-reading').textContent = lightNow >= 0 ? 'Current sensor reading: ' + lightNow + (nightWhy ? ' · Night clock on: ' + (nightWhy === 'dark' ? 'the reading is below the dark value' : 'the night schedule says so') : '') : 'Sensor is off.';
+}
+function locationMode(data) {   // the place the clock uses, and the fields for a place typed by hand
+  const own = field('locationManual').checked;
+  field('latitude').disabled = !own; field('longitude').disabled = !own;
+  if (!data) return;
+  const s = data.settings, source = { own: 'set by you', wifi: 'from the Wi-Fi networks nearby', zone: 'from your time zone (its main city)', network: 'from your network', none: '' }[s.locationSource] || '';
+  document.querySelector('#location-now').textContent = s.hasLocation ? 'Current location: ' + s.latitude + ', ' + s.longitude + (source ? ' (' + source + ')' : '') : 'The clock does not know its location yet.';
 }
 function timezoneMode() {
   const auto = field('autoTimezone').checked;
@@ -441,12 +447,12 @@ async function load() {
     const pacman = data.mode === 'Pac-Man'; plumber = data.mode === 'Mario' || data.mode === 'Luigi'; const arcade = pacman || plumber || data.mode === 'Invaders' || data.mode === 'Pong' || data.mode === 'Tetris';   // faces you can play from this page
     const homeFace = data.mode === 'Home'; document.querySelector('#homeassistant').hidden = !homeFace; document.querySelector('#nav-ha').hidden = !homeFace;
     if (homeFace) { initHomeAssistant(); document.querySelector('.sidebar nav a.active')?.classList.remove('active'); document.querySelector('#nav-ha').classList.add('active'); }
-    section('[data-sports]', sporty || data.mode === 'NBA' || data.mode === 'MLB' || data.mode === 'NFL' || data.mode === 'Words' || data.mode === 'Mario' || data.mode === 'Luigi' || data.mode === 'Binary' || arcade); section('[data-sportfields]', sporty || data.mode === 'NBA' || data.mode === 'MLB' || data.mode === 'NFL'); section('[data-clockanim]', sporty); section('[data-word]', data.mode === 'Words'); section('[data-mario]', data.mode === 'Mario' || data.mode === 'Luigi'); section('[data-pacman]', arcade); section('[data-binary]', data.mode === 'Binary');
+    section('[data-radar]', data.mode === 'Flight Radar'); section('[data-sports]', sporty || data.mode === 'Flight Radar' || data.mode === 'NBA' || data.mode === 'MLB' || data.mode === 'NFL' || data.mode === 'Words' || data.mode === 'Mario' || data.mode === 'Luigi' || data.mode === 'Binary' || arcade); section('[data-sportfields]', sporty || data.mode === 'NBA' || data.mode === 'MLB' || data.mode === 'NFL'); section('[data-clockanim]', sporty); section('[data-word]', data.mode === 'Words'); section('[data-mario]', data.mode === 'Mario' || data.mode === 'Luigi'); section('[data-pacman]', arcade); section('[data-binary]', data.mode === 'Binary');
     section('[data-football]', data.mode === 'Football'); section('[data-f1]', racing); section('[data-nba]', data.mode === 'NBA'); section('[data-mlb]', data.mode === 'MLB'); section('[data-nfl]', data.mode === 'NFL');
     if (data.mode === 'NBA') choices('#nba-teams', 'nbaTeams', NBA_TEAMS, data.settings.nbaTeams);
     if (data.mode === 'MLB') { choices('#mlb-teams', 'mlbTeams', MLB_TEAMS, data.settings.mlbTeams); for (const name of ['mlbHours', 'mlbMinutes']) field(name).replaceChildren(...['Pastel green', 'Pastel pink', 'Pastel blue', 'Lemon', 'Peach', 'Pastel purple', 'Red', 'Orange', 'Cyan', 'White'].map((label, i) => new Option(label, i + 1))); }
     if (data.mode === 'NFL') { choices('#nfl-teams', 'nflTeams', NFL_TEAMS, data.settings.nflTeams); for (const name of ['nflHours', 'nflMinutes']) field(name).replaceChildren(...['Pastel green', 'Pastel pink', 'Pastel blue', 'Lemon', 'Peach', 'Pastel purple', 'Red', 'Orange', 'Cyan', 'White'].map((label, i) => new Option(label, i + 1))); }
-    if (sporty || data.mode === 'NBA' || data.mode === 'MLB' || data.mode === 'NFL' || data.mode === 'Words' || data.mode === 'Mario' || data.mode === 'Luigi' || data.mode === 'Binary' || arcade) { document.querySelector('.sidebar nav a.active')?.classList.remove('active'); document.querySelector('.sidebar nav a[href="#mode"]').classList.add('active'); }
+    if (sporty || data.mode === 'Flight Radar' || data.mode === 'NBA' || data.mode === 'MLB' || data.mode === 'NFL' || data.mode === 'Words' || data.mode === 'Mario' || data.mode === 'Luigi' || data.mode === 'Binary' || arcade) { document.querySelector('.sidebar nav a.active')?.classList.remove('active'); document.querySelector('.sidebar nav a[href="#mode"]').classList.add('active'); }
     if (data.mode === 'Binary') for (const name of ['binHours', 'binMinutes', 'binSeconds', 'binDay', 'binMonth']) field(name).replaceChildren(...['Default', 'Pastel green', 'Pastel pink', 'Pastel blue', 'Lemon', 'Peach', 'Pastel purple', 'Red', 'Orange', 'Cyan', 'White'].map((label, value) => new Option(label, value)));
     invaders = data.mode === 'Invaders'; pongSlide = data.mode === 'Pong'; tetris = data.mode === 'Tetris'; for (const b of document.querySelectorAll('#ctrl-computer, #pad [data-dir="-1"]')) b.textContent = plumber ? 'Computer' : 'Show Time';   // the plumbers hand the game back to the computer player
     document.querySelector('#play').hidden = !arcade;
@@ -476,6 +482,7 @@ async function load() {
     if (data.mode === 'MotoGP') document.querySelector('[data-f1] .field > label').textContent = 'Favourite riders';
     if (racing) form.querySelector('[name=timeStyle] option[value="0"]').remove();
     for (const [name, outId] of [['pongLevel', '#pong-level-out'], ['tetrisLevel', '#tet-level-out']]) { const lv = field(name), out = document.querySelector(outId); if (lv && !lv.dataset.wired) { lv.dataset.wired = '1'; lv.addEventListener('input', () => { out.textContent = +lv.value + 1; }); } }
+    if (data.settings.ldrPin < 32) field('ldrPin').replaceChildren(...[['A1 (GPIO 3)', 3], ['A2 (GPIO 9)', 9], ['A3 (GPIO 10)', 10]].map(([label, pin]) => new Option(label, pin)));  // ESP32-S3
     Object.entries(data.settings).forEach(([name, value]) => { const input = field(name); if (!input) return; if (input.tagName === 'SELECT' && ![...input.options].some(o => o.value === String(value))) input.add(new Option(value, value)); if (input.type === 'checkbox') input.checked = Boolean(value); else input.value = name === 'use24h' ? (value ? '1' : '0') : name === 'timeStyle' && racing && Number(value) === 0 ? 2 : value; });
     for (const [name, outId] of [['pongLevel', '#pong-level-out'], ['tetrisLevel', '#tet-level-out']]) { const lv = field(name); if (lv) document.querySelector(outId).textContent = +lv.value + 1; }
     loadBirthdays(field('birthdays').value);
@@ -510,12 +517,12 @@ async function load() {
         select.value = data.settings.wordLanguage;
       } else choices('#drivers', 'f1Drivers', catalog, data.settings.f1Drivers);
     }
-    controls.disabled = false; save.disabled = false; savedSwap = field('swapBlueGreen').checked; ownNight = data.mode === 'Mario' || data.mode === 'Luigi'; brightness(); sensor(); timezoneMode(); countLeagues(); initial = payload(false).toString(); dirty();
+    controls.disabled = false; save.disabled = false; savedSwap = field('swapBlueGreen').checked; ownNight = data.mode === 'Mario' || data.mode === 'Luigi'; brightness(); sensor(); timezoneMode(); locationMode(data); countLeagues(); initial = payload(false).toString(); dirty();
     if (sessionStorage.getItem('ultimatrix-saved')) { sessionStorage.removeItem('ultimatrix-saved'); message('Settings saved. Your clock is ready.'); }
     jumpToHash();
   } catch (error) { message(error.message, true); document.querySelector('#save-status').textContent = 'Settings could not load'; saveBar.hidden = false; }
 }
-form.addEventListener('input', event => { brightness(event); sensor(event); timezoneMode(); if (!/^(text|search|url)$/.test(event.target.type)) dirty(); });  // typed text saves on change (blur)
+form.addEventListener('input', event => { brightness(event); sensor(event); timezoneMode(); locationMode(); if (!/^(text|search|url)$/.test(event.target.type)) dirty(); });  // typed text saves on change (blur)
 for (const [id, name] of [['#set-dark', 'ldrDark'], ['#set-light', 'ldrLight']]) {
   document.querySelector(id).addEventListener('click', () => { if (lightNow < 0) return; field(name).value = lightNow; sensor({ target: field(name) }); dirty(); });
 }

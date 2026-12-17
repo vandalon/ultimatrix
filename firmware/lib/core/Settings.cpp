@@ -66,6 +66,7 @@ void Settings::load() {
   autoUpdate = p.getBool("autoUpdate", true);
   usagePing = p.getBool("usagePing", true);
   nightClock = p.getBool("nightClock", false);
+  nightBinary = p.getBool("nightBin", kNightBinaryDefault);
   dither = p.getBool("dither", false);
   birthdays = p.getString("birthdays", "");
   if (birthdays.length() > 260) birthdays = "";
@@ -109,13 +110,25 @@ void Settings::load() {
   if (nflMinutes < 1 || nflMinutes > 10) nflMinutes = 3;
   nflTeams = p.getString("nflTeams", "");
   if (nflTeams.length() > 60) nflTeams = "";
+  locationManual = p.getBool("locMan", false);
+  wifiLocate = p.getBool("wifiLoc", true);
+  locationWifi = p.getBool("locWifi", false);
+  locationNetwork = p.getBool("locNet", false);
+  radar.units = p.getUChar("radUnits", 0);
+  if (radar.units > 2) radar.units = 0;
+  radar.airports = p.getUChar("radAirp", 1) ? 1 : 0;
+  radar.minKm = p.getUChar("radMin", 15);
+  radar.maxKm = p.getUChar("radMax", 100);   // up to 250 km (fits one byte)
+  if (radar.minKm < 5 || radar.minKm > 250 || radar.maxKm < 5 || radar.maxKm > 250 || radar.minKm > radar.maxKm) { radar.minKm = 15; radar.maxKm = 100; }
+  radarCustom = p.getString("radCustom", "");
+  if (radarCustom.length() > 160) radarCustom = "";
   binary = BinaryOptions();
   const size_t binLength = p.getBytesLength("binCfg"), oldLength = p.getBytesLength("binOpt");
   if (binLength == sizeof(binary) || binLength == 9) {   // 9 bytes: before the shape per group and the rows layout; its one shape applies to all three
     BinaryOptions loaded;
     p.getBytes("binCfg", &loaded, binLength);
-    if (binLength == 9) { loaded.shapeMinutes = loaded.shapeSeconds = loaded.shape; loaded.rows = 0; }
-    if (loaded.hours <= 10 && loaded.minutes <= 10 && loaded.seconds <= 10 && loaded.day <= 10 && loaded.month <= 10 && loaded.unlit <= 5 && loaded.shape <= 5 && loaded.shapeMinutes <= 5 && loaded.shapeSeconds <= 5 && loaded.rows <= 1) {
+    if (binLength == 9) { loaded.shapeMinutes = loaded.shapeSeconds = loaded.shape; loaded.rows = 2; }
+    if (loaded.hours <= 10 && loaded.minutes <= 10 && loaded.seconds <= 10 && loaded.day <= 10 && loaded.month <= 10 && loaded.unlit <= 5 && loaded.shape <= 5 && loaded.shapeMinutes <= 5 && loaded.shapeSeconds <= 5 && loaded.rows <= 2) {
       loaded.showSeconds = loaded.showSeconds != 0; loaded.showDate = loaded.showDate != 0;
       binary = loaded;
     }
@@ -156,7 +169,7 @@ void Settings::load() {
     brightness = record.brightness; rotation = record.rotation; matchSecs = record.matchSecs;
     memcpy(faceOptions, record.faceOptions, sizeof(faceOptions));
     numberFont = faceOptions[kNumberSlot]; timeStyle = faceOptions[kStyleSlot]; resultMins = record.resultMins;
-    ldrPin = record.ldrPin; minimumBrightness = record.minimumBrightness; nightBrightness = record.nightBrightness;
+    ldrPin = ldrPinAllowed(record.ldrPin) ? record.ldrPin : kLdrPin; minimumBrightness = record.minimumBrightness; nightBrightness = record.nightBrightness;
     ldrDark = record.ldrDark; ldrLight = record.ldrLight; nightStart = record.nightStart; nightEnd = record.nightEnd;
     swapBlueGreen = record.flags & (1U << 0); ballRoll = record.flags & (1U << 1);
     showRankings = record.flags & (1U << 2); f1Flags = record.flags & (1U << 3); telnet = record.flags & (1U << 4);
@@ -180,7 +193,11 @@ void Settings::load() {
   } else {
     // No valid record (a fresh or factory-reset clock; the keys of firmware before version 2 are erased at every start): the defaults
     rotation = 0; matchSecs = 8; resultMins = 120; timeStyle = 2; numberFont = 1;
+#ifdef CONFIG_IDF_TARGET_ESP32S3
+    autoBrightness = false;  // the board has no sensor wired, and an open pin can pass the probe: switched on by hand
+#else
     autoBrightness = lightSensorReadable(ldrPin);  // auto brightness on when a light sensor answers
+#endif
     minimumBrightness = 1;  // the lowest the slider allows
     brightness = autoBrightness ? 255 : 128;  // full with auto brightness, otherwise half
     swapBlueGreen = false; ballRoll = true; showRankings = true; f1Flags = false; telnet = false;
@@ -233,6 +250,7 @@ bool Settings::save() {
   if (saved) p.putBool("anyHost", anyHost);
   if (saved) p.putUChar("accessScope", accessScope);
   if (saved) p.putBool("dither", dither);
+  if (saved) p.putBool("nightBin", nightBinary);
   if (saved) p.putBool("nightClock", nightClock);  // own key too: the record stays as it is
   if (saved) p.putBool("f1Chequers", f1Chequers);
   if (saved) p.putBool("wifiHidden", hiddenWifi);  // own key: the boot reads it before the settings record
@@ -267,6 +285,7 @@ bool Settings::save() {
   if (saved) p.putUChar("nflIdle", nflIdle);
   if (saved) p.putUChar("nflLive", nflLiveOnly ? 1 : 0);
   if (saved) p.putUChar("nflExtra", nflExtra ? 1 : 0);
+  if (saved) { p.putBool("locMan", locationManual); p.putBool("wifiLoc", wifiLocate); p.putBool("locWifi", locationWifi); p.putBool("locNet", locationNetwork); p.putUChar("radUnits", radar.units); p.putUChar("radAirp", radar.airports); p.putUChar("radMin", radar.minKm); p.putUChar("radMax", radar.maxKm); p.putString("radCustom", radarCustom); }
   if (saved) p.putBytes("binCfg", &binary, sizeof(binary));
   if (saved) p.putUChar("pongBg", pongBackdrop);  // and this one: the record's size must not change
   p.end();

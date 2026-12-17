@@ -249,8 +249,10 @@ void drawLuigi(MatrixPanel_I2S_DMA &d, int x, int y, Pose pose, bool faceLeft, c
   const char *const *legs = pose == Pose::Walk1 ? kLuigiLegsWalk1 : pose == Pose::Walk2 ? kLuigiLegsWalk2 : pose == Pose::Walk3 ? kLuigiLegsWalk3
                           : pose == Pose::Jump ? kLuigiLegsJump : kLuigiLegsStand;
   for (int i = 0; i < 7; i++) rows[n++] = legs[i];
-  const Swatch palette[] = {{'r', c.cap}, {'s', c.skin}, {'b', c.hair}, {'u', c.overalls}, {'y', c.button}, {'k', c.eye}};
-  sprite(d, rows, n, x, y, palette, 6, faceLeft);
+  Swatch palette[] = {{'r', c.cap}, {'s', c.skin}, {'b', c.hair}, {'u', c.overalls}, {'y', c.button}, {'k', c.eye}};
+  sprite(d, rows, n - 7, x, y, palette, 6, faceLeft);
+  if (c.shoe) palette[2].color = c.shoe;  // in the leg rows 'b' is only shoes
+  sprite(d, rows + n - 7, 7, x, y + n - 7, palette, 6, faceLeft);
 }
 
 void drawGoomba(MatrixPanel_I2S_DMA &d, int x, int y, bool squashed, bool step, const Theme &t) {
@@ -1199,6 +1201,8 @@ void Clockface::update() {
     miniText(d, level, (W - miniWidth(level)) / 2, 6, rgb(255, 200, 32));
   }
 
+  // Brown shoes are lost against the dark or brown scenery of these worlds
+  if (world == Lava || world == Airship || world == Castle) colors.shoe = rgb(232, 176, 96);
   if (!wiping && mario.mode != Mode::FinaleHidden && mario.mode != Mode::FinaleDone && !(play.active && now < play.hurtUntil && (now / 90) % 2))
     drawLuigi(d, (int)(mario.x + 0.5f), kPlumberY - lift, pose, mario.dir < 0, colors);
   if (world == Finale && !wiping) {  // the castle stands in front of Luigi, so he walks in behind it

@@ -84,3 +84,8 @@ CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 
 # Detect other Ultimatrix clocks without blocking the display task.
 CONFIG_MDNS_ENABLE_BROWSE=y
+
+# The clock joins home networks (WPA2/WPA3 personal) only; nothing calls the WPA2-Enterprise (EAP) API, so leave that code out of the image
+# CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT is not set
+# The setup access point (UM-SETUP) is WPA2 or open, never WPA3-SAE; the station side keeps WPA3
+# CONFIG_ESP_WIFI_SOFTAP_SAE_SUPPORT is not set

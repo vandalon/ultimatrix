@@ -29,17 +29,21 @@ parser.add_argument('--flat', action='store_true', help='GitHub release layout: 
 args = parser.parse_args()
 key = serialization.load_pem_private_key((root / '.tools/update-signing.pem').read_bytes(), password=None)
 public = key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
-ALL = ('home', 'football', 'f1', 'motogp', 'tetris', 'word', 'mario', 'luigi', 'pacman', 'invaders', 'pong', 'binary', 'nba', 'mlb', 'nfl')
+ALL = ('home', 'football', 'f1', 'motogp', 'tetris', 'word', 'mario', 'luigi', 'pacman', 'invaders', 'pong', 'binary', 'nba', 'mlb', 'nfl', 'radar')
 unknown = [mode for mode in args.modes if mode not in ALL]
 if unknown: raise SystemExit('Unknown mode: ' + ', '.join(unknown))
-for mode in args.modes or ALL:
-    if not (root / 'firmware/build' / mode / 'ultimatrix.bin').is_file():
+# Release name suffix and chip id in the image header. The classic ESP32 keeps the bare face name, which released clocks read.
+CHIPS = (('', 0), ('-s3', 9))
+for mode, (suffix, chip) in ((mode + suffix, (suffix, chip)) for mode in args.modes or ALL for suffix, chip in CHIPS):
+    path = root / 'firmware/build' / mode / 'ultimatrix.bin'
+    if not path.is_file():
         print(f'{mode}: not built, skipped')
         continue
-    image = (root / 'firmware/build' / mode / 'ultimatrix.bin').read_bytes()
+    image = path.read_bytes()
     if len(image) < 288 or image[0] != 0xE9 or public not in image:
         raise SystemExit(f'{mode}: rebuild with the matching update key before packaging')
     version = image[48:80].split(bytes([0]), 1)[0].decode()
+    if int.from_bytes(image[12:14], 'little') != chip: raise SystemExit(f'{mode}: image is built for another chip')
     project = image[80:112].split(bytes([0]), 1)[0].decode()
     if project != 'ultimatrix': raise SystemExit(f'{mode}: not an Ultimatrix application image')
     digest = hashlib.sha256(image).hexdigest()
