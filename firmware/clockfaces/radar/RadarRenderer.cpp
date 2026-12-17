@@ -77,27 +77,52 @@ struct Taken {
   }
 };
 
-// A plane is an arrow: the nose, two wings behind it, a soft glow and a fading tail along the track
-void drawPlane(MatrixPanel_I2S_DMA &d, Taken &taken, float fx, float fy, float ux, float uy, uint16_t base, uint16_t nose) {
-  static const uint8_t fade[5] = {117, 94, 70, 46, 23};
+// A plane is a solid dart that points the way it flies (16 headings, made once by init()), with a fading tail behind it
+uint16_t dartMask[16][9];   // per heading, a row of nine bits per row of the 9x9 box round the plane
+
+bool inDart(float x, float y) {   // the shape with the nose up: an arrowhead with a notch in the back
+  static const float px[4] = {0, 2.3f, 0, -2.3f}, py[4] = {-3, 2.6f, 1.2f, 2.6f};
+  bool in = false;
+  for (int i = 0; i < 4; i++) {
+    const int j = (i + 1) % 4;
+    if ((py[i] > y) != (py[j] > y) && x < (px[j] - px[i]) * (y - py[i]) / (py[j] - py[i]) + px[i]) in = !in;
+  }
+  return in;
+}
+
+void buildDarts() {   // a pixel is lit when the shape covers about a third of it (4x4 samples)
+  for (int h = 0; h < 16; h++) {
+    const float t = h * 6.2831853f / 16, c = cosf(t), sn = sinf(t);
+    for (int oy = -4; oy <= 4; oy++) {
+      uint16_t row = 0;
+      for (int ox = -4; ox <= 4; ox++) {
+        int hits = 0;
+        for (int sy = 0; sy < 4; sy++)
+          for (int sx = 0; sx < 4; sx++) {
+            const float dx = ox + (sx + 0.5f) / 4 - 0.5f, dy = oy + (sy + 0.5f) / 4 - 0.5f;
+            hits += inDart(dx * c + dy * sn, -dx * sn + dy * c);
+          }
+        if (hits >= 7) row |= 1 << (ox + 4);
+      }
+      dartMask[h][oy + 4] = row;
+    }
+  }
+}
+
+void drawPlane(MatrixPanel_I2S_DMA &d, Taken &taken, float fx, float fy, float ux, float uy, uint16_t base, uint16_t colour) {
+  static const uint8_t fade[4] = {102, 76, 51, 26};
   const int x = (int)floorf(fx), y = (int)floorf(fy);
   auto inside = [&](int px, int py) { return px >= 0 && px <= 63 && py >= 0 && py <= 63 && angleOf[index(px, py)] != 255; };
-  static const int8_t around[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-  for (const auto &a : around) if (inside(x + a[0], y + a[1])) { put(d, x + a[0], y + a[1], dim(base, 46)); taken.mark(x + a[0], y + a[1]); }
-  for (int k = 1; k <= 5; k++) {
+  for (int k = 3; k <= 6; k++) {
     const int tx = (int)floorf(fx - ux * k), ty = (int)floorf(fy - uy * k);
-    if ((tx == x && ty == y) || !inside(tx, ty)) continue;
-    put(d, tx, ty, dim(base, fade[k - 1]));
+    if (!inside(tx, ty)) continue;
+    put(d, tx, ty, dim(base, fade[k - 3]));
     taken.mark(tx, ty);
   }
-  for (int side = -1; side <= 1; side += 2) {
-    const int wx = (int)floorf(fx - ux * 1.4f - uy * side * 1.2f), wy = (int)floorf(fy - uy * 1.4f + ux * side * 1.2f);
-    if ((wx == x && wy == y) || !inside(wx, wy)) continue;
-    put(d, wx, wy, dim(base, 204));
-    taken.mark(wx, wy);
-  }
-  put(d, x, y, nose);
-  taken.mark(x, y);
+  const int h = ((int)lroundf(atan2f(ux, -uy) * (16 / 6.2831853f))) & 15;
+  for (int oy = 0; oy < 9; oy++)
+    for (int ox = 0; ox < 9; ox++)
+      if (dartMask[h][oy] >> ox & 1 && inside(x + ox - 4, y + oy - 4)) { put(d, x + ox - 4, y + oy - 4, colour); taken.mark(x + ox - 4, y + oy - 4); }
 }
 
 // The mark round the chosen plane: a steady diamond
@@ -129,6 +154,7 @@ void init() {
       angles[index(x, y)] = (uint8_t)constrain((int)(turns * kTurn), 0, kTurn - 1);
     }
   for (int i = 0; i < kTurn; i++) trail[i] = (uint8_t)(255 * expf(-3.2f * i / kTrailSteps));
+  buildDarts();
   angleOf = angles;
 }
 
@@ -187,7 +213,7 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
       const int behind = stepsBehind(head, a);
       if (behind < 24) flash = (24 - behind) * 255 / 24;
     }
-    const uint16_t nose = mix(base, kWhite, flash * 9 / 10);
+    const uint16_t nose = mix(base, kWhite, flash * 7 / 10);   // the whole dart flashes
     if (speed > 0.0001f) drawPlane(d, taken, fx, fy, p.vx / speed, -p.vy / speed, base, nose);   // the way it flies on the screen
     else { put(d, x, y, nose); taken.mark(x, y); }
     if (i == s.selected) { chosen = &p; chosenX = x; chosenY = y; }

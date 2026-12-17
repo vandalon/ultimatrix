@@ -13,7 +13,7 @@ namespace radarview {
 
 constexpr int kSweepMs = 4000;      // one turn of the sweep
 constexpr int kSelectMs = 4000;     // each plane gets this long in the card
-constexpr float kScopePx = 25.5f;   // radius of the scope
+constexpr float kScopePx = 31.0f;   // radius of the scope: almost the whole panel
 
 struct Marker { char code[4]; float x, y; };   // an airport: its code and km from the clock (east, north)
 
