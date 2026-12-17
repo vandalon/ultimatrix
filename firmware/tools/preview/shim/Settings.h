@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <PacmanColors.h>
 struct Settings {
+  struct BinaryOptions { uint8_t hours = 0, minutes = 0, seconds = 0, day = 0, month = 0, unlit = 3, showSeconds = 1, showDate = 1, shape = 0, shapeMinutes = 0, shapeSeconds = 0, rows = 2; } binary;
   uint8_t matchSecs = 8;
   uint16_t resultMins = 120;
   String timezone = "Europe/Amsterdam";

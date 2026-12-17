@@ -101,3 +101,9 @@ static void scenarios() {
   show("the hour", 9000, at(2026, 10, 14, 9, 59, 53), false);
 }
 #endif
+
+#if defined(FACE_BINARY)
+static void scenarios() {   // twelve seconds: the seconds count up and the bits change slowly
+  show("binary", 12000, at(2026, 10, 14, 21, 34, 50));
+}
+#endif
