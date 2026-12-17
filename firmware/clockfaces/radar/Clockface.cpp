@@ -88,7 +88,6 @@ void buildMarkers(const Settings &s) {
 
 void Clockface::setup(ClockTime *time) {
   _time = time;
-  _display->setRotation(0);
   if (!snap) snap = new radar::Snapshot;
   if (!ticker) ticker = new radar::Ticker;
   radarview::init();
