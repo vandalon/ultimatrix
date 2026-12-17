@@ -22,8 +22,9 @@ Pinned firmware dependencies and preserved licence copies:
   (MIT), https://github.com/vandalon/clockwizer.
 - MotoGP data: the results and live-timing API of motogp.com (api.pulselive.motogp.com), read-only, public, unauthenticated.
   No licence is given for it here; check its terms before distributing a release.
-- Radar face (clockfaces/radar, lib/radar-feed): aircraft positions come from the free adsb.lol API (api.adsb.lol), read-only and
-  without a key. adsb.lol publishes its data under ODbL 1.0; the clock only reads and shows it and stores none. The built-in airport
+- Radar face (clockfaces/radar, lib/radar-feed): aircraft positions come from the free adsb.fi open data API (opendata.adsb.fi), read-only
+  and without a key (personal, non-commercial use only; at most 1 request a second). The clock only reads and shows the data and
+  stores none. The built-in airport
   list (lib/radar-feed/Airports.h, tools/gen_airports.py) is derived from OurAirports (https://ourairports.com/data/), which is
   released into the public domain. The airline code table is written for this project from public ICAO/IATA designators.
 - Pac-Man (clockfaces/pacman): grew out of the Pac-Man clockface of the MIT-licensed Clockwise project (cw-cf-0x05

@@ -28,7 +28,7 @@ constexpr float kRoundingKm = 8;     // the request is centred up to 0.05 degree
 constexpr float kKmPerDegree = 111.2f;
 
 // ac.N.<key>: the aircraft of one answer. A plane is finished when the next index starts (or the text ends)
-// The body of the answer. adsb.lol refuses HTTP/1.0 (error 426), so the request is HTTP/1.1 and the answer can come in chunks:
+// The body of the answer. the ADS-B servers (adsb.lol answers HTTP/1.0 with error 426) want HTTP/1.1, so the answer can come in chunks:
 // each chunk is a hex size line, the bytes, a line break; a chunk of size 0 ends it. This unwraps them one byte at a time.
 struct Body {
   YieldingReader &in;
@@ -152,7 +152,7 @@ bool Ticker::refresh() {
   const float limitKm = constrain((int)settings.radar.maxKm, kRangeLowKm, kRangeHighKm) + kMarginKm;   // the scope zooms by itself: read the widest range it can reach
   const int radiusNm = (int)ceilf((limitKm + kRoundingKm) / kKmPerDegree * 60.0f);   // nautical miles: 1 minute of latitude
   char url[96];
-  snprintf(url, sizeof(url), "https://api.adsb.lol/v2/point/%.1f/%.1f/%d", rounded((float)lat0), rounded((float)lon0), radiusNm);
+  snprintf(url, sizeof(url), "https://opendata.adsb.fi/api/v3/lat/%.1f/lon/%.1f/dist/%d", rounded((float)lat0), rounded((float)lon0), radiusNm);
 
   std::unique_ptr<Scan> scan(new Scan);
   std::unique_ptr<Snapshot> found(new Snapshot);

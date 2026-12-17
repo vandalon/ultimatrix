@@ -90,7 +90,7 @@ elseif(ULTIMATRIX_MODE STREQUAL "nfl")
         "${root}/clockfaces/nfl/NflRenderer.cpp")
     set(mode_definitions UM_SIMPLE_FACE UM_NFL UM_MODE_NAME="NFL")
 elseif(ULTIMATRIX_MODE STREQUAL "radar")
-    # Radar: aircraft around the clock from adsb.lol (its own small feed task) and the face
+    # Radar: aircraft around the clock from adsb.fi (its own small feed task) and the face
     set(sport "radar-feed")
     list(APPEND sources
         "${root}/lib/${sport}/RadarTicker.cpp"

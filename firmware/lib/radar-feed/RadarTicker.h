@@ -8,7 +8,7 @@
 #include <mutex>
 #include "RadarTypes.h"
 
-// The aircraft around the clock from adsb.lol (free ADS-B data, no key), one request every 10 seconds in one task.
+// The aircraft around the clock from adsb.fi (free ADS-B open data, no key, for personal use; 1 request a second at most), one request every 10 seconds in one task.
 // The request carries the clock's position rounded to 0.1 degree (about 10 km), never the exact one; the distances
 // are worked out here from the exact one. The result is a Snapshot the face copies out under a lock.
 namespace radar {
