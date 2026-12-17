@@ -104,6 +104,11 @@ int main(int argc, char **argv) {
   render(sky, 50, 900, 2, 7, {{"AMS", -9, 5}, {"RTM", 12.5f, -9}, {"LEY", 17.5f, 6}, {"HLM", -18, 12}, {"UTC", 30, 40}, {"EIN", 70 * 0.4f, -26}}); capture("Scale 50 km");
   render(sky, 15, 2200, 4, 4, near);                capture("Scale 15 km, the smallest");
   render(sky, 20, 1500, 0, 8, near, 1);          capture("Knots");
+  {   // a crowded sky: the darts get smaller; planes on the ground are one dim pixel
+    std::vector<radar::Plane> crowd;
+    for (int i = 0; i < 24; i++) crowd.push_back(plane("c", "KLM1", "A320", 3 + (i * 7) % 17, i * 47 % 360, i * 83 % 360, 300, i % 6 == 0 ? radar::kGround : 3000 + i * 1500));
+    render(crowd, 20, 1500, 0, 2, near);              capture("Crowded sky: small darts, planes on the ground as dim pixels");
+  }
   render({}, 20, 700, 0, -1, near);                 capture("No planes: only the sweep, the time on top");
   render({}, 20, 2800, 0, -1, {});                  capture("No planes, no airports");
   return 0;

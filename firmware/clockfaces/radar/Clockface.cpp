@@ -131,6 +131,7 @@ void Clockface::update() {
   float nearest[kFitPlanes];
   int nearestCount = 0;
   for (int i = 0; i < scene.count; i++) {
+    if (scene.planes[i].altitude == radar::kGround) continue;   // taxiing planes do not set the zoom
     float x, y;
     radarview::position(scene.planes[i], scene.age, x, y);
     float d = sqrtf(x * x + y * y);
@@ -164,6 +165,7 @@ void Clockface::update() {
   int order[radar::kMaxPlanes], inside = 0;
   float distance[radar::kMaxPlanes];
   for (int i = 0; i < scene.count; i++) {
+    if (scene.planes[i].altitude == radar::kGround) continue;   // and are never chosen for the details
     float x, y;
     radarview::position(scene.planes[i], scene.age, x, y);
     if (!radarview::inScope(x, y, scene.rangeKm)) continue;

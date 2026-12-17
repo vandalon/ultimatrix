@@ -37,6 +37,9 @@ struct Settings {
   uint8_t nightBrightness = 3;
   bool nightSun = false;  // night from sunset to sunrise at the detected location instead of the fixed hours
   float latitude = 0, longitude = 0;
+  bool wifiLocate = true;       // find the location from the Wi-Fi networks nearby (their IDs go to beaconDB)
+  bool locationWifi = false;    // the saved location came from that
+  bool locationManual = false;  // the user typed the location: the time zone and the network lookup leave it alone
   bool hasLocation = false;  // set once the network's location has been looked up
   bool swapBlueGreen = false;
   uint8_t matchSecs = 8;

@@ -693,6 +693,8 @@ static void settingsState() {
   json += ",\"nightEnabled\":" + String(s.nightEnabled ? "true" : "false") + ",\"nightStart\":" + jsonText(minuteText(s.nightStart));
   json += ",\"nightEnd\":" + jsonText(minuteText(s.nightEnd)) + ",\"nightBrightness\":" + String(s.nightBrightness);
   json += ",\"nightSun\":" + String(s.nightSun ? "true" : "false") + ",\"nightClock\":" + String(s.nightClock ? "true" : "false") + ",\"nightBinary\":" + String(s.nightBinary ? "true" : "false");
+  json += String(",\"hasLocation\":") + (s.hasLocation ? "true" : "false") + ",\"latitude\":" + String(s.latitude, 4) + ",\"longitude\":" + String(s.longitude, 4) + ",\"locationManual\":" + (s.locationManual ? "true" : "false") + ",\"wifiLocate\":" + (s.wifiLocate ? "true" : "false") +
+          ",\"locationSource\":\"" + (s.locationManual ? "own" : !s.hasLocation ? "none" : s.locationWifi ? "wifi" : s.manualTimezone ? "zone" : "network") + "\"";
   json += ",\"timezone\":" + jsonText(s.timezone) + ",\"autoTimezone\":" + String(s.manualTimezone ? "false" : "true") + ",\"matchSecs\":" + String(s.matchSecs);
   json += ",\"resultMins\":" + String(s.resultMins) + ",\"timeStyle\":" + String(s.timeStyle);
   json += ",\"dither\":" + String(s.dither ? "true" : "false") + ",\"swapBlueGreen\":" + String(s.swapBlueGreen ? "true" : "false") + ",\"telnet\":" + String(s.telnet ? "true" : "false") + ",\"hiddenWifi\":" + String(s.hiddenWifi ? "true" : "false") + ",\"autoUpdate\":" + String(s.autoUpdate ? "true" : "false") + ",\"usagePing\":" + String(s.usagePing ? "true" : "false");
@@ -851,6 +853,62 @@ static void startGeo() {
   if (xTaskCreatePinnedToCore(geoTask, "geoip", 4096, nullptr, 1, nullptr, 0) != pdPASS) geoState = 0;
 }
 
+// Location from the Wi-Fi networks nearby: the IDs (MAC addresses) and signal strengths of up to 12 of them go to beaconDB
+// (api.beacondb.net, free, no key), which answers a place. Once per start, on its own task: the scan and the call take seconds.
+static std::atomic<int> wifiState{0};   // 0 idle, 1 looking, 2 result waiting
+static bool wifiTried = false;
+static uint8_t wifiFails = 0;
+static uint32_t wifiRetryAt = 0;
+static bool wifiFound = false;
+static float wifiLatitude = 0, wifiLongitude = 0;
+
+static void wifiLocateTask(void *) {
+  wifiFound = false;
+  const int found = WiFi.scanNetworks(false, false, false, 300);
+  String payload;
+  int used = 0;
+  for (int i = 0; i < found && used < 12; i++) {
+    const uint8_t *bssid = WiFi.BSSID(i);
+    if (!bssid || (bssid[0] & 2)) continue;                        // an address made up by a phone or a repeater
+    if (WiFi.SSID(i).endsWith("_nomap")) continue;                  // the owner asks not to be used for this
+    char mac[18];
+    snprintf(mac, sizeof(mac), "%02x:%02x:%02x:%02x:%02x:%02x", bssid[0], bssid[1], bssid[2], bssid[3], bssid[4], bssid[5]);
+    payload += String(used ? "," : "") + "{\"macAddress\":\"" + mac + "\",\"signalStrength\":" + String(WiFi.RSSI(i)) + ",\"channel\":" + String(WiFi.channel(i)) + "}";
+    used++;
+  }
+  WiFi.scanDelete();
+  if (used >= 2) {
+    payload = "{\"considerIp\":false,\"wifiAccessPoints\":[" + payload + "]}";
+    std::lock_guard<std::mutex> download(networkBudget());
+    if (!firmwareUpdating && heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) >= 36000) {
+      std::unique_ptr<WiFiClientSecure> client(new (std::nothrow) WiFiClientSecure);
+      std::unique_ptr<HTTPClient> http(new (std::nothrow) HTTPClient);
+      if (client && http) {
+        client->setInsecure();   // public service; the request holds Wi-Fi IDs only
+        http->setTimeout(10000);
+        http->setUserAgent("Ultimatrix");
+        if (http->begin(*client, "https://api.beacondb.net/v1/geolocate")) {
+          http->addHeader("Content-Type", "application/json");
+          const int code = http->POST(payload);
+          if (code == HTTP_CODE_OK) {
+            const String body = http->getString();
+            const int la = body.indexOf("\"lat\""), lo = body.indexOf("\"lng\""), ac = body.indexOf("\"accuracy\"");
+            if (la >= 0 && lo >= 0) {
+              const float accuracy = ac >= 0 ? body.substring(body.indexOf(':', ac) + 1).toFloat() : 0;
+              wifiLatitude = body.substring(body.indexOf(':', la) + 1).toFloat();
+              wifiLongitude = body.substring(body.indexOf(':', lo) + 1).toFloat();
+              wifiFound = (wifiLatitude != 0 || wifiLongitude != 0) && (accuracy == 0 || accuracy <= 3000);
+            }
+          } else consoleLog("[LOCATE] beaconDB HTTP %d\n", code);
+          http->end();
+        }
+      }
+    }
+  } else consoleLog("[LOCATE] only %d usable Wi-Fi networks\n", used);
+  wifiState = 2;
+  vTaskDelete(nullptr);
+}
+
 static void dismissWelcome() {
   Preferences prefs;
   bool saved = prefs.begin("ultimatrix", false) && prefs.putBool("welcomeHidden", true) > 0;
@@ -914,7 +972,7 @@ static bool accessAllowed(IPAddress ip, uint8_t scope) {
 // With a timezone chosen by hand the clock is not where the network lookup puts it, so sunrise and sunset follow the zone's main city
 static bool applyZonePlace(Settings &s) {
   float latitude, longitude;
-  if (!s.manualTimezone || !ultime::placeForZone(s.timezone.c_str(), latitude, longitude)) return false;
+  if (s.locationManual || s.locationWifi || !s.manualTimezone || !ultime::placeForZone(s.timezone.c_str(), latitude, longitude)) return false;
   if (s.hasLocation && fabsf(latitude - s.latitude) <= 0.05f && fabsf(longitude - s.longitude) <= 0.05f) return false;
   s.latitude = latitude; s.longitude = longitude; s.hasLocation = true;
   return true;
@@ -996,6 +1054,24 @@ static void saveSettings() {
   if (autoZone) { if (s.manualTimezone) { geoWanted = true; geoFails = 0; } }  // the network's zone is applied once it has been looked up
   else s.timezone = zone;
   s.manualTimezone = !autoZone;
+  {   // a location typed by hand ("52.3676", "4.9041") stays; without the tick it comes from the zone or the network again
+    const bool own = server.hasArg("locationManual");
+    if (own) {
+      const String latText = server.arg("latitude"), lonText = server.arg("longitude");
+      char *latEnd = nullptr, *lonEnd = nullptr;
+      const double lat = strtod(latText.c_str(), &latEnd), lon = strtod(lonText.c_str(), &lonEnd);
+      if (latText.isEmpty() || lonText.isEmpty() || *latEnd || *lonEnd || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+        settingsResponse(400, "Write the latitude (-90 to 90) and the longitude (-180 to 180) as numbers, for example 52.3676 and 4.9041.");
+        return;
+      }
+      s.latitude = (float)lat; s.longitude = (float)lon; s.hasLocation = true;
+    } else if (s.locationManual) { geoWanted = true; geoFails = 0; }
+    s.locationManual = own;
+    const bool wifiOn = server.hasArg("wifiLocate");
+    if (wifiOn && !s.wifiLocate) wifiTried = false;   // turned on: look once now
+    s.wifiLocate = wifiOn;
+    if (!wifiOn || own) s.locationWifi = false;
+  }
   applyZonePlace(s);
 #if !defined(UM_SIMPLE_FACE) || defined(UM_NBA) || defined(UM_MLB) || defined(UM_NFL)
   s.matchSecs = seconds; s.resultMins = results;
@@ -2393,7 +2469,7 @@ static void nvsEraseKeys(const char *name, const char *const *keys, size_t count
 // Anything else there is left over from older firmware. Add a key here when the code starts storing a new one.
 static const char *const kKnownKeys[] = {
   "usagePing", "pingDay", "welcomeHidden", "welcomePending", "onboarded", "setupWifi", "setupRefresh", "adminPin",                                 // main.cpp
-  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "dither", "birthdays", "sports", "sportsLog", "pongBg", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radUnits", "radAirp", "radMin", "radMax", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv",                        // Settings.cpp
+  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "dither", "birthdays", "sports", "sportsLog", "pongBg", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radUnits", "radAirp", "locMan", "wifiLoc", "locWifi", "radMin", "radMax", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv",                        // Settings.cpp
   "mqOn", "mqCam", "mqHost", "mqPort", "mqUser", "mqPass",                                                                 // Mqtt.cpp
   "wledS", "wledP", "wledT", "searchId", "searchTok",                                                                                    // WledState.cpp
   "haCfg", "haTile4", "haTile5", "haTile6", "haWasher", "haMedia", "haTok", "haEn", "haBarV", "haIcnV", "haWeather", "haOrder", "haPhono", "haNoInfo", "haCover", "haWeeks", "haExport", "haThin",  // HaConfig.cpp
@@ -2867,7 +2943,7 @@ void loop() {
         if (!s.manualTimezone && geoZone != s.timezone) { s.timezone = geoZone; changed = zoneChanged = true; }
         float zoneLatitude, zoneLongitude;
         const bool zonePlaced = s.manualTimezone && ultime::placeForZone(s.timezone.c_str(), zoneLatitude, zoneLongitude);  // the chosen zone keeps its own place
-        if (!zonePlaced && (!s.hasLocation || fabsf(geoLatitude - s.latitude) > 0.05f || fabsf(geoLongitude - s.longitude) > 0.05f)) {
+        if (!zonePlaced && !s.locationManual && !s.locationWifi && (!s.hasLocation || fabsf(geoLatitude - s.latitude) > 0.05f || fabsf(geoLongitude - s.longitude) > 0.05f)) {
           s.latitude = geoLatitude; s.longitude = geoLongitude; s.hasLocation = true; changed = true;
         }
         if (changed) s.save();
@@ -2876,6 +2952,22 @@ void loop() {
       } else if (++geoFails < 5) { geoWanted = true; geoRetryAt = now + 60000; }
       else geoSettled = true;
       geoState = 0;
+    }
+    // the Wi-Fi location: once after the start (again later when it failed), unless the place was typed by hand
+    if (!wifiTried && s.wifiLocate && !s.locationManual && now > 20000 && (int32_t)(now - wifiRetryAt) >= 0 && geoState.load() == 0 && wifiState.load() == 0 && !wledBusy(now)) {
+      wifiTried = true;
+      wifiState = 1;
+      if (xTaskCreatePinnedToCore(wifiLocateTask, "wifiloc", 8192, nullptr, 1, nullptr, 0) != pdPASS) wifiState = 0;
+    }
+    if (wifiState.load() == 2) {
+      wifiState = 0;
+      if (wifiFound && !s.locationManual) {
+        if (!s.hasLocation || !s.locationWifi || fabsf(wifiLatitude - s.latitude) > 0.002f || fabsf(wifiLongitude - s.longitude) > 0.002f) {
+          s.latitude = wifiLatitude; s.longitude = wifiLongitude; s.hasLocation = true; s.locationWifi = true;
+          s.save();
+        }
+        wifiFails = 0;
+      } else if (++wifiFails < 3) { wifiTried = false; wifiRetryAt = now + 300000; }
     }
   }
   // Without a known location (the first start) the face waits a few seconds for the lookup, so it does not start in the wrong zone

@@ -95,7 +95,7 @@ elseif(ULTIMATRIX_MODE STREQUAL "radar")
     list(APPEND sources
         "${root}/lib/${sport}/RadarTicker.cpp"
         "${root}/clockfaces/radar/RadarRenderer.cpp")
-    set(mode_definitions UM_SIMPLE_FACE UM_RADAR UM_MODE_NAME="Radar")
+    set(mode_definitions UM_SIMPLE_FACE UM_RADAR UM_MODE_NAME="Flight Radar")
 elseif(ULTIMATRIX_MODE STREQUAL "home")
     # The Home Assistant face: its own client (WebSocket, one template subscription) and renderer
     set(sport "ha-feed")

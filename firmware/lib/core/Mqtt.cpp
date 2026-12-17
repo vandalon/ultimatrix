@@ -340,7 +340,7 @@ bool Mqtt::publish(const char *topic, const char *payload, bool retain) {
 // The Face select: the label Home Assistant shows and the mode name the updater knows
 struct FaceChoice { const char *label, *mode; };
 constexpr FaceChoice kFaces[] = {{"Home", "home"}, {"Football", "football"}, {"F1", "f1"}, {"MotoGP", "motogp"}, {"Tetris", "tetris"},
-                                 {"Words", "word"}, {"Mario", "mario"}, {"Luigi", "luigi"}, {"Pac-Man", "pacman"}, {"Invaders", "invaders"}, {"Pong", "pong"}, {"Binary", "binary"}, {"NBA", "nba"}, {"MLB", "mlb"}, {"NFL", "nfl"}, {"Radar", "radar"}};
+                                 {"Words", "word"}, {"Mario", "mario"}, {"Luigi", "luigi"}, {"Pac-Man", "pacman"}, {"Invaders", "invaders"}, {"Pong", "pong"}, {"Binary", "binary"}, {"NBA", "nba"}, {"MLB", "mlb"}, {"NFL", "nfl"}, {"Flight Radar", "radar"}};
 
 // One command from Home Assistant: validated like the settings page does, then applied to the settings (the caller
 // notices the change and runs the follow-ups). Bad values are ignored.

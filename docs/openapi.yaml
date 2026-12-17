@@ -1216,6 +1216,11 @@ components:
         nflExtra: { type: boolean, description: 'Extra pages: line scores and your favourites. Off keeps the clock on the next-up page or big clock' }
         nflHours: { type: integer, description: 'Colour of the big clock hours: 0 the face''s own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white' }
         nflMinutes: { type: integer, description: 'Colour of the big clock minutes: 0 the face''s own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white' }
+        locationManual: { type: boolean, description: 'On: the clock uses the latitude and longitude below and ignores the time zone and the network lookup. Off (default): the location comes from the chosen time zone or from the network. Needs latitude and longitude when on.' }
+        latitude: { type: number, minimum: -90, maximum: 90, description: 'Location in use, degrees (writable with locationManual)' }
+        longitude: { type: number, minimum: -180, maximum: 180, description: 'Location in use, degrees (writable with locationManual)' }
+        hasLocation: { type: boolean, readOnly: true, description: 'Whether the clock knows a location yet' }
+        locationSource: { type: string, enum: [own, zone, network, none], readOnly: true, description: 'Where the location comes from: your own entry, the time zone main city, the network lookup, or unknown' }
         radarMin: { type: integer, minimum: 5, maximum: 100, multipleOf: 5, description: 'Radar face: smallest range the scope zooms to, in km (default 15; not above radarMax)' }
         radarMax: { type: integer, minimum: 5, maximum: 100, multipleOf: 5, description: 'Radar face: widest range the scope zooms to, in km (default 100)' }
         radarUnits: { type: integer, minimum: 0, maximum: 2, description: 'Radar face: speed unit, 0 km/h (default), 1 knots, 2 mph' }
