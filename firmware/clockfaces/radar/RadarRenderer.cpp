@@ -19,7 +19,6 @@ namespace {
 
 constexpr float kCentre = 32.0f;       // the scope's centre between pixels 31 and 32
 constexpr int kTurn = 255;             // angle steps in a turn; 255 in the table means outside the scope
-constexpr int kTrailSteps = kTurn / 3; // the trail fades over a third of a turn
 
 uint8_t *angleOf = nullptr;            // per pixel: its bearing from north, clockwise, in 1/255 turns; 255 = outside
 uint8_t *ringTone = nullptr;           // per pixel: how bright the range rings are there (anti-aliased, so they look smooth)
@@ -58,7 +57,7 @@ uint16_t altitudeColour(int32_t ft) {
   return fromHue(24.0f + 156.0f * t);
 }
 
-uint16_t sweepColour(int level) { return rgb(0, level * 4 / 9, level * 2 / 5); }   // soft teal; level 130 is the brightest
+uint16_t sweepColour(int level) { return rgb(0, level * 4 / 9, level * 2 / 5); }   // soft teal; level 200 is the brightest
 uint16_t ringColour(int tone) { return rgb(tone / 25, tone * 7 / 25, tone * 2 / 7); }   // the outer ring at tone 255 is (10, 70, 74)
 
 int stepsBehind(int head, int angle) { return (head - angle + kTurn) % kTurn; }
@@ -176,7 +175,7 @@ void init() {
       if (turns < 0) turns += 1;
       angles[index(x, y)] = (uint8_t)constrain((int)(turns * kTurn), 0, kTurn - 1);
     }
-  for (int i = 0; i < kTurn; i++) trail[i] = (uint8_t)(255 * expf(-3.2f * i / kTrailSteps));
+  for (int i = 0; i < kTurn; i++) trail[i] = i < 2 ? 255 : i < 12 ? 100 : 0;   // a bright arm and one dimmer step: a smooth fade shows as bands at low brightness
   buildDarts();
   angleOf = angles;
 }
@@ -214,7 +213,7 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
   for (int y = 0; y < 64; y++)
     for (int x = 0; x < 64; x++) {
       const int a = angleOf[index(x, y)], tone = ringTone[index(x, y)];
-      const int level = a == 255 ? 0 : trail[stepsBehind(head, a)] * 130 / 255;
+      const int level = a == 255 ? 0 : trail[stepsBehind(head, a)] * 200 / 255;
       const bool none = level <= 3 && tone <= 6;
       if (none && !panels.has(x, y)) continue;
       const uint16_t sweep = sweepColour(level), ring = ringColour(tone);
