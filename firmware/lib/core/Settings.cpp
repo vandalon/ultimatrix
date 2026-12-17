@@ -113,6 +113,9 @@ void Settings::load() {
   radar.units = p.getUChar("radUnits", 0);
   if (radar.units > 1) radar.units = 0;
   radar.airports = p.getUChar("radAirp", 1) ? 1 : 0;
+  radar.minKm = p.getUChar("radMin", 15);
+  radar.maxKm = p.getUChar("radMax", 100);
+  if (radar.minKm < 5 || radar.minKm > 100 || radar.maxKm < 5 || radar.maxKm > 100 || radar.minKm > radar.maxKm) { radar.minKm = 15; radar.maxKm = 100; }
   radarCustom = p.getString("radCustom", "");
   if (radarCustom.length() > 160) radarCustom = "";
   binary = BinaryOptions();
@@ -278,7 +281,7 @@ bool Settings::save() {
   if (saved) p.putUChar("nflIdle", nflIdle);
   if (saved) p.putUChar("nflLive", nflLiveOnly ? 1 : 0);
   if (saved) p.putUChar("nflExtra", nflExtra ? 1 : 0);
-  if (saved) { p.putUChar("radUnits", radar.units); p.putUChar("radAirp", radar.airports); p.putString("radCustom", radarCustom); }
+  if (saved) { p.putUChar("radUnits", radar.units); p.putUChar("radAirp", radar.airports); p.putUChar("radMin", radar.minKm); p.putUChar("radMax", radar.maxKm); p.putString("radCustom", radarCustom); }
   if (saved) p.putBytes("binCfg", &binary, sizeof(binary));
   if (saved) p.putUChar("pongBg", pongBackdrop);  // and this one: the record's size must not change
   p.end();

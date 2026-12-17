@@ -31,8 +31,8 @@ uint32_t markerKey = 0;                   // what the markers were made from: po
 char selectedHex[7] = "";
 uint32_t selectedAt = 0;                  // millis() of the last change of the chosen plane
 
-int targetKm = radar::kMaxRangeKm;        // the range the scope zooms to, from kMinRangeKm to kMaxRangeKm in steps of kRangeStepKm
-float shownKm = radar::kMaxRangeKm;       // the range on the screen: moves smoothly to targetKm
+int targetKm = 100;                       // the range the scope zooms to: the settings' smallest to widest range in steps of kRangeStepKm
+float shownKm = 100;                      // the range on the screen: moves smoothly to targetKm
 uint32_t fitsSmallerSince = 0;            // millis() since when a smaller range holds the nearest planes, 0 = it does not
 
 uint32_t hashOf(const Settings &s) {
@@ -59,7 +59,7 @@ void keepNearest(const char *code, float x, float y, float rangeKm) {
 void buildMarkers(const Settings &s) {
   markerCount = 0;
   if (!s.radar.airports || (s.latitude == 0 && s.longitude == 0)) return;
-  const float lat0 = s.latitude, lon0 = s.longitude, kmLon = kKmPerDegree * cosf(lat0 * (float)M_PI / 180.0f), range = radar::kMaxRangeKm;
+  const float lat0 = s.latitude, lon0 = s.longitude, kmLon = kKmPerDegree * cosf(lat0 * (float)M_PI / 180.0f), range = s.radar.maxKm;
   const char *text = s.radarCustom.c_str();
   for (int n = 0; *text && n < 8;) {
     char code[4];
@@ -95,7 +95,7 @@ void Clockface::setup(ClockTime *time) {
   seenVersion = 0;
   markerKey = 0;
   selectedHex[0] = 0;
-  targetKm = radar::kMaxRangeKm; shownKm = radar::kMaxRangeKm; fitsSmallerSince = 0;
+  targetKm = shownKm = Settings::getInstance()->radar.maxKm; fitsSmallerSince = 0;
   ticker->begin();
   ticker->resume();
 }
@@ -127,7 +127,7 @@ void Clockface::update() {
     scene.age = (now - snap->fetchedAt) / 1000.0f;
   }
 
-  // Zoom: the smallest range (15 to 100 km, steps of 5) that holds the nearest planes; the widest one with no planes
+  // Zoom: the smallest range (settings: min to max, steps of 5) that holds the nearest planes; the widest one with no planes
   float nearest[kFitPlanes];
   int nearestCount = 0;
   for (int i = 0; i < scene.count; i++) {
@@ -139,11 +139,13 @@ void Clockface::update() {
     while (at > 0 && nearest[at - 1] > d) { nearest[at] = nearest[at - 1]; at--; }
     nearest[at] = d;
   }
-  int needKm = radar::kMaxRangeKm;
+  const int minKm = settings.radar.minKm, maxKm = settings.radar.maxKm;
+  int needKm = maxKm;
   if (nearestCount) {
     needKm = ((int)ceilf(nearest[nearestCount - 1] / 0.95f / radar::kRangeStepKm)) * radar::kRangeStepKm;   // the plane sits inside the edge
-    needKm = constrain(needKm, radar::kMinRangeKm, radar::kMaxRangeKm);
+    needKm = constrain(needKm, minKm, maxKm);
   }
+  if (targetKm > maxKm || targetKm < minKm) { targetKm = constrain(targetKm, minKm, maxKm); fitsSmallerSince = 0; }   // the settings changed
   if (needKm >= targetKm) {
     targetKm = needKm;
     fitsSmallerSince = 0;

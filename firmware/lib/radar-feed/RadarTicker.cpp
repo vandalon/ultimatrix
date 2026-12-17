@@ -117,7 +117,7 @@ bool Ticker::refresh() {
   const Settings &settings = *Settings::getInstance();
   const double lat0 = settings.latitude, lon0 = settings.longitude;
   if (lat0 == 0 && lon0 == 0) return false;   // no position yet
-  const float limitKm = kMaxRangeKm + kMarginKm;   // the scope zooms by itself: always read the widest one
+  const float limitKm = constrain((int)settings.radar.maxKm, kRangeLowKm, kRangeHighKm) + kMarginKm;   // the scope zooms by itself: read the widest range it can reach
   const int radiusNm = (int)ceilf((limitKm + kRoundingKm) / kKmPerDegree * 60.0f);   // nautical miles: 1 minute of latitude
   char url[96];
   snprintf(url, sizeof(url), "https://api.adsb.lol/v2/point/%.1f/%.1f/%d", rounded((float)lat0), rounded((float)lon0), radiusNm);
