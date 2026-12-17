@@ -77,7 +77,7 @@ struct Taken {
   }
 };
 
-// The boxes behind the text in the corners (the airport codes keep clear of them; shade() dims what is under them when "on", which is off now)
+// The boxes round the text in the corners: the airport codes keep clear of them, and planes and airport marks under them are dimmed (shade())
 constexpr uint16_t kPanel = rgb(10, 22, 34);
 struct Panels {
   int n = 0;
@@ -214,7 +214,7 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
   const int scaleW = miniWidth(scale), clockW = miniWidth(clock);
   const int leftW = fmaxf(miniWidth(flight), miniWidth(level)), rightW = fmaxf(miniWidth(type), miniWidth(speed));
   Panels panels;
-  panels.on = false;   // no background behind the text; the rectangles only keep the airport codes clear of it
+  panels.on = false;   // no background behind the text: the scope is drawn plain
   panels.add(0, 0, scaleW + 3, 6);
   panels.add(60 - clockW, 0, 63, 6);
   if (sel) { panels.add(0, 51, leftW + 3, 63); panels.add(60 - rightW, 51, 63, 63); }
@@ -231,6 +231,7 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
       d.drawPixel(x, y, panels.shade(x, y, none ? 0 : (green(ring) > green(sweep) ? ring : sweep)));
     }
 
+  panels.on = true;   // from here on, planes and airport marks under the text are dimmed
   // what the labels keep clear of: the panels, the home dot, then the airport marks, the planes and the diamond
   Taken taken;
   for (int i = 0; i < panels.n; i++) taken.markBox(panels.x0[i], panels.y0[i], panels.x1[i] - panels.x0[i] + 1, panels.y1[i] - panels.y0[i] + 1);
