@@ -20,6 +20,7 @@ struct Marker { char code[4]; float x, y; };   // an airport: its code and km fr
 struct Scene {
   const radar::Plane *planes = nullptr;
   int count = 0;
+  bool crispRings = false;        // the panel is dimmed: one-pixel rings, no smooth edge
   float age = 0;                  // seconds since the plane positions were true
   float rangeKm = 20;             // radius of the scope now (moves smoothly while the scope zooms)
   int scaleKm = 20;               // the range the scope zooms to: shown bottom left

@@ -212,7 +212,9 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
   // the sweep with its trail, and the smooth rings where they are brighter than the trail
   for (int y = 0; y < 64; y++)
     for (int x = 0; x < 64; x++) {
-      const int a = angleOf[index(x, y)], tone = ringTone[index(x, y)];
+      const int a = angleOf[index(x, y)];
+      int tone = ringTone[index(x, y)];
+      if (s.crispRings) tone = tone >= 128 ? 255 : 0;   // dimmed: a pixel is on the ring or it is not
       const int level = a == 255 ? 0 : trail[stepsBehind(head, a)] * 200 / 255;
       const bool none = level <= 3 && tone <= 6;
       if (none && !panels.has(x, y)) continue;

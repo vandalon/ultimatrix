@@ -31,6 +31,7 @@
 #include <BirthdayParty.h>
 #include <FirmwareUpdate.h>
 #include <NetworkBudget.h>
+#include <PanelLevel.h>
 #include <PanelTier.h>
 #ifdef UM_FOOTBALL_ONLY
 #include <FootballCatalog.h>
@@ -3017,6 +3018,7 @@ void loop() {
       appliedDeepDim = deepDim;
       if (level < dimFloor || appliedBrightness < dimFloor) { nightClock.reset(); if (face) face->invalidate(); }  // dimming below the floor changes the pixel values; the night clock draws once a minute
       appliedBrightness = level;
+      ultime::panelDimmed = level < dimFloor;
     };
 #ifdef UM_WLED_OVERLAY
     // While WLED has the panel it is at full: only the WLED brightness scales the light (no slider, auto or night level)

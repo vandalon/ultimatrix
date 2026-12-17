@@ -6,6 +6,7 @@
 #include "RadarRenderer.h"
 #include "RadarTicker.h"
 #include <Airports.h>
+#include <PanelLevel.h>
 #include <Settings.h>
 #include <math.h>
 #include <ctype.h>
@@ -116,6 +117,7 @@ void Clockface::update() {
   radarview::Scene scene;
   scene.now = now;
   scene.speedUnit = settings.radar.units;
+  scene.crispRings = ultime::panelDimmed;
   scene.hour = _time->getHour();
   scene.minute = _time->getMinute();
   scene.markers = markers;
