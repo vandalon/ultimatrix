@@ -21,7 +21,7 @@ constexpr float kCentre = 32.0f;       // the scope's centre between pixels 31 a
 constexpr int kTurn = 255;             // angle steps in a turn; 255 in the table means outside the scope
 
 uint8_t *angleOf = nullptr;            // per pixel: its bearing from north, clockwise, in 1/255 turns; 255 = outside
-uint8_t *ringCrisp = nullptr;           // the same, for a dimmed panel: one pixel wide and unbroken, no smooth edge
+uint8_t *ringCrisp = nullptr;           // the same, for a dimmed panel: a midpoint circle, one pixel thin and unbroken
 uint8_t *ringTone = nullptr;           // per pixel: how bright the range rings are there (anti-aliased, so they look smooth)
 uint8_t trail[kTurn];                  // how bright the sweep leaves a pixel, by steps behind the sweep
 
@@ -167,18 +167,26 @@ void init() {
   ringTone = new (std::nothrow) uint8_t[64 * 64];
   ringCrisp = new (std::nothrow) uint8_t[64 * 64];
   if (!angles || !ringTone || !ringCrisp) { delete[] angles; delete[] ringTone; delete[] ringCrisp; ringTone = ringCrisp = nullptr; return; }
+  memset(ringCrisp, 0, 64 * 64);
+  const float rr[3] = {kScopePx, kScopePx / 2, kScopePx / 4};
+  const uint8_t br[3] = {255, 140, 100};
+  for (int k = 2; k >= 0; k--)   // a midpoint circle: one pixel thin and unbroken, the same in all eight parts
+    for (float u = 0.5f; ; u += 1) {
+      const float v = floorf(sqrtf(rr[k] * rr[k] - u * u) + 0.5f - 0.5f) + 0.5f;   // pixel centre nearest to the ring in this column
+      if (u > v) break;
+      const float pt[8][2] = {{u, v}, {-u, v}, {u, -v}, {-u, -v}, {v, u}, {-v, u}, {v, -u}, {-v, -u}};
+      for (auto &q : pt) {
+        const int x = (int)floorf(kCentre + q[0]), y = (int)floorf(kCentre + q[1]);
+        if (x >= 0 && x < 64 && y >= 0 && y < 64) ringCrisp[index(x, y)] = br[k];
+      }
+    }
   for (int y = 0; y < 64; y++)
     for (int x = 0; x < 64; x++) {
       const float dx = x + 0.5f - kCentre, dy = y + 0.5f - kCentre, distance = sqrtf(dx * dx + dy * dy);
-      float tone = 255 * coverage(distance, kScopePx);   // three rings, the inner two fainter
+      float tone = 255 * coverage(distance, kScopePx);   // full brightness: smooth anti-aliased rings, the inner two fainter
       tone = fmaxf(tone, 128 * coverage(distance, kScopePx / 2));
       tone = fmaxf(tone, 87 * coverage(distance, kScopePx / 4));
       ringTone[index(x, y)] = (uint8_t)tone;
-      // a pixel is on when its centre is within 0.62 of the ring: that never leaves a gap, even where the ring runs along a row or column
-      float crisp = fabsf(distance - kScopePx) <= 0.62f ? 255 : 0;
-      if (fabsf(distance - kScopePx / 2) <= 0.62f) crisp = fmaxf(crisp, 140);
-      if (fabsf(distance - kScopePx / 4) <= 0.62f) crisp = fmaxf(crisp, 100);
-      ringCrisp[index(x, y)] = (uint8_t)crisp;
       if (distance > kScopePx + 0.7f) { angles[index(x, y)] = 255; continue; }
       float turns = atan2f(dx, -dy) / 6.2831853f;
       if (turns < 0) turns += 1;
