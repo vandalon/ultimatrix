@@ -90,6 +90,7 @@ struct Scan {
       plane.vx = speed * sinf(rad); plane.vy = speed * cosf(rad);
       plane.x += plane.vx * seen; plane.y += plane.vy * seen;   // the position is seen seconds old
     }
+    if (plane.altitude == kGround) return;   // planes on the ground are not shown, so they do not take a place
     const float d = distance(plane);
     if (d > limitKm) return;
     if (out->count < kMaxPlanes) { out->planes[out->count++] = plane; return; }

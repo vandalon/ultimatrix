@@ -9,7 +9,7 @@
 // valid at the moment the answer arrived; the face moves each plane on from its speed and direction until the next answer.
 namespace radar {
 
-constexpr int kMaxPlanes = 64;                    // the nearest ones are kept
+constexpr int kMaxPlanes = 128;                   // the nearest ones are kept (the sky holds more than 64 planes within 150 km)
 constexpr int32_t kNoAltitude = INT32_MIN;        // no altitude reported
 constexpr int32_t kGround = -1;                   // on the ground ("ground" in the feed)
 constexpr float kKnotKmh = 1.852f;
