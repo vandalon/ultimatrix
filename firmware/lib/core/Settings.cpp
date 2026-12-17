@@ -110,6 +110,13 @@ void Settings::load() {
   if (nflMinutes < 1 || nflMinutes > 10) nflMinutes = 3;
   nflTeams = p.getString("nflTeams", "");
   if (nflTeams.length() > 60) nflTeams = "";
+  radar.range = p.getUChar("radRange", 20);
+  if (radar.range < 10 || radar.range > 50) radar.range = 20;
+  radar.units = p.getUChar("radUnits", 0);
+  if (radar.units > 1) radar.units = 0;
+  radar.airports = p.getUChar("radAirp", 1) ? 1 : 0;
+  radarCustom = p.getString("radCustom", "");
+  if (radarCustom.length() > 160) radarCustom = "";
   binary = BinaryOptions();
   const size_t binLength = p.getBytesLength("binCfg"), oldLength = p.getBytesLength("binOpt");
   if (binLength == sizeof(binary) || binLength == 9) {   // 9 bytes: before the shape per group and the rows layout; its one shape applies to all three
@@ -273,6 +280,7 @@ bool Settings::save() {
   if (saved) p.putUChar("nflIdle", nflIdle);
   if (saved) p.putUChar("nflLive", nflLiveOnly ? 1 : 0);
   if (saved) p.putUChar("nflExtra", nflExtra ? 1 : 0);
+  if (saved) { p.putUChar("radRange", radar.range); p.putUChar("radUnits", radar.units); p.putUChar("radAirp", radar.airports); p.putString("radCustom", radarCustom); }
   if (saved) p.putBytes("binCfg", &binary, sizeof(binary));
   if (saved) p.putUChar("pongBg", pongBackdrop);  // and this one: the record's size must not change
   p.end();

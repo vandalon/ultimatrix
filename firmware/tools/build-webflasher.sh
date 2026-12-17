@@ -9,7 +9,7 @@ set -euo pipefail
 firmware_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 project_root=$(cd "$firmware_root/.." && pwd)
 out="$project_root/web-flasher/firmware"
-all=(home football f1 motogp tetris word mario luigi pacman invaders pong binary nba mlb nfl)
+all=(home football f1 motogp tetris word mario luigi pacman invaders pong binary nba mlb nfl radar)
 modes=("$@"); [ ${#modes[@]} -gt 0 ] || modes=("${all[@]}")
 
 mkdir -p "$out"

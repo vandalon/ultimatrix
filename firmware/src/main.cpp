@@ -618,6 +618,7 @@ UM_FACE(binary);
 UM_FACE(nba);
 UM_FACE(mlb);
 UM_FACE(nfl);
+UM_FACE(radar);
 UM_FACE(home);
 static void sendIcon(const uint8_t *start, const uint8_t *end) {
   server.sendHeader("Cache-Control", "public, max-age=86400");
@@ -728,6 +729,9 @@ static void settingsState() {
 #ifdef UM_BINARY
   json += ",\"binHours\":" + String(s.binary.hours) + ",\"binMinutes\":" + String(s.binary.minutes) + ",\"binSeconds\":" + String(s.binary.seconds) + ",\"binDay\":" + String(s.binary.day) + ",\"binMonth\":" + String(s.binary.month);
   json += ",\"binShapeHours\":" + String(s.binary.shape) + ",\"binShapeMinutes\":" + String(s.binary.shapeMinutes) + ",\"binShapeSeconds\":" + String(s.binary.shapeSeconds) + ",\"binRows\":" + String(s.binary.rows) + ",\"binUnlit\":" + String(s.binary.unlit) + ",\"binShowSeconds\":" + String(s.binary.showSeconds ? "true" : "false") + ",\"binShowDate\":" + String(s.binary.showDate ? "true" : "false");
+#endif
+#ifdef UM_RADAR
+  json += ",\"radarRange\":" + String(s.radar.range) + ",\"radarUnits\":" + String(s.radar.units) + ",\"radarAirports\":" + String(s.radar.airports) + ",\"radarCustom\":" + jsonText(s.radarCustom);
 #endif
 #ifdef UM_PONG
   json += ",\"pongBackdrop\":" + String(s.pongBackdrop);
@@ -1093,6 +1097,34 @@ static void saveSettings() {
     if (server.hasArg("binUnlit")) {   // the page posts every field; a checkbox that is off is left out
       s.binary.showSeconds = server.hasArg("binShowSeconds");
       s.binary.showDate = server.hasArg("binShowDate");
+    }
+  }
+#endif
+#ifdef UM_RADAR
+  {
+    const struct { const char *name; uint8_t *value; long low, high; } radarFields[] = {{"radarRange", &s.radar.range, 10, 50}, {"radarUnits", &s.radar.units, 0, 1}, {"radarAirports", &s.radar.airports, 0, 1}};
+    for (const auto &f : radarFields) {
+      if (!server.hasArg(f.name)) continue;
+      long choice;
+      if (!number(f.name, f.low, f.high, choice)) { settingsResponse(400, "Choose a range from 10 to 50 km, a unit and the airports from the lists."); return; }
+      *f.value = choice;
+    }
+    if (server.hasArg("radarCustom")) {   // "AMS 52.31 4.76, RTM 51.96 4.44": at most 8 airports of three letters, latitude and longitude
+      String custom = server.arg("radarCustom");
+      custom.trim();
+      bool valid = custom.length() <= 160;
+      int entries = 0;
+      for (const char *p = custom.c_str(); valid && *p; ) {
+        char code[4];
+        float lat, lon;
+        int used = 0;
+        if (sscanf(p, " %3[A-Za-z] %f %f%n", code, &lat, &lon, &used) != 3 || strlen(code) != 3 || lat < -90 || lat > 90 || lon < -180 || lon > 180 || ++entries > 8) { valid = false; break; }
+        p += used;
+        while (*p == ' ') p++;
+        if (*p == ',') p++; else if (*p) valid = false;
+      }
+      if (!valid) { settingsResponse(400, "Write the airports as three letters, latitude and longitude, separated by commas (at most 8), for example AMS 52.31 4.76, RTM 51.96 4.44."); return; }
+      s.radarCustom = custom;
     }
   }
 #endif
@@ -2360,7 +2392,7 @@ static void nvsEraseKeys(const char *name, const char *const *keys, size_t count
 // Anything else there is left over from older firmware. Add a key here when the code starts storing a new one.
 static const char *const kKnownKeys[] = {
   "usagePing", "pingDay", "welcomeHidden", "welcomePending", "onboarded", "setupWifi", "setupRefresh", "adminPin",                                 // main.cpp
-  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "dither", "birthdays", "sports", "sportsLog", "pongBg", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv",                        // Settings.cpp
+  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "dither", "birthdays", "sports", "sportsLog", "pongBg", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radRange", "radUnits", "radAirp", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv",                        // Settings.cpp
   "mqOn", "mqCam", "mqHost", "mqPort", "mqUser", "mqPass",                                                                 // Mqtt.cpp
   "wledS", "wledP", "wledT", "searchId", "searchTok",                                                                                    // WledState.cpp
   "haCfg", "haTile4", "haTile5", "haTile6", "haWasher", "haMedia", "haTok", "haEn", "haBarV", "haIcnV", "haWeather", "haOrder", "haPhono", "haNoInfo", "haCover", "haWeeks", "haExport", "haThin",  // HaConfig.cpp
@@ -2670,6 +2702,7 @@ var attempts=0,timer=setInterval(function(){if(++attempts>30){clearInterval(time
   server.on("/faces/nba.png", HTTP_GET, []() { sendIcon(nbaStart, nbaEnd); });
   server.on("/faces/mlb.png", HTTP_GET, []() { sendIcon(mlbStart, mlbEnd); });
   server.on("/faces/nfl.png", HTTP_GET, []() { sendIcon(nflStart, nflEnd); });
+  server.on("/faces/radar.png", HTTP_GET, []() { sendIcon(radarStart, radarEnd); });
   server.on("/faces/home.png", HTTP_GET, []() { sendIcon(homeStart, homeEnd); });
   server.on("/api/screen", HTTP_GET, screenPreview);
   server.on("/api/dim-colour", HTTP_GET, sendDimColour);

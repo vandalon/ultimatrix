@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [football, f1, motogp, tetris, word, mario, luigi, pacman, invaders, pong, binary, nba, mlb, nfl, home]
+        mode: [football, f1, motogp, tetris, word, mario, luigi, pacman, invaders, pong, binary, nba, mlb, nfl, radar, home]
         chip: [esp32, esp32s3]
     env:
       BUILD: ${{ matrix.mode }}${{ matrix.chip == 'esp32s3' && '-s3' || '' }}

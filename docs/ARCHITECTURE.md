@@ -17,6 +17,11 @@ are ready. A successful build does not establish hardware or live-feed reliabili
   snapshot) from the MotoGP results API and live timing, instead of ESPN, Jolpica and OpenF1. `main/CMakeLists.txt` builds
   the F1 face, renderer and screens unchanged with it (`UM_MOTOGP`); riders, codes and bike colours are in
   `MotoGpRiders.h`, the standings carry the rider's name (`F1Ticker::Standing::name`).
+- Radar (`clockfaces/radar`, `lib/radar-feed`, `UM_RADAR`) has one feed task (`RadarTicker`): every 10 s an HTTPS request to
+  api.adsb.lol with the clock's position rounded to 0.1 degree, parsed with `JsonScan` into at most 64 planes (the nearest
+  ones) in km from the exact position. The face copies the snapshot, moves every plane on from its speed and track between answers
+  (and drops them after 60 s without one), and `RadarRenderer` draws everything from a 4 KB angle table. The airport list is
+  generated from OurAirports (`tools/gen_airports.py`).
 - Words, Mario, Luigi, Pac-Man, Space Invaders and Pong are feedless faces (`UM_SIMPLE_FACE`): each is one `Clockface.cpp` that draws the whole
   panel every update from the wall clock and its own small state, with shared helpers in `lib/faces` (colours, sprites from
   text rows, a 3x5 font). Words keeps its language in the settings' `numberFont` byte (the Football "alternative digits"

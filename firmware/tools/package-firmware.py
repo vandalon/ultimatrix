@@ -29,7 +29,7 @@ parser.add_argument('--flat', action='store_true', help='GitHub release layout: 
 args = parser.parse_args()
 key = serialization.load_pem_private_key((root / '.tools/update-signing.pem').read_bytes(), password=None)
 public = key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
-ALL = ('home', 'football', 'f1', 'motogp', 'tetris', 'word', 'mario', 'luigi', 'pacman', 'invaders', 'pong', 'binary', 'nba', 'mlb', 'nfl')
+ALL = ('home', 'football', 'f1', 'motogp', 'tetris', 'word', 'mario', 'luigi', 'pacman', 'invaders', 'pong', 'binary', 'nba', 'mlb', 'nfl', 'radar')
 unknown = [mode for mode in args.modes if mode not in ALL]
 if unknown: raise SystemExit('Unknown mode: ' + ', '.join(unknown))
 # Release name suffix and chip id in the image header. The classic ESP32 keeps the bare face name, which released clocks read.
