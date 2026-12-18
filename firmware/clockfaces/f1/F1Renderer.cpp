@@ -614,9 +614,10 @@ static void colonBlock(MatrixPanel_I2S_DMA *d, int x, int y, int w, int h) {
 
 // The whole clock, or only the digits that move
 static void drawTallClock(MatrixPanel_I2S_DMA *d, int y, bool onlyMoving) {
+  static const int SHORT_OFFSET[4] = {1, 12, 27, 38};  // 32 rows: one pixel either side of the colon
   for (int k = 0; k < 4; k++) {
     if (onlyMoving && timeStyle != STYLE_SHIMMER && tileSettled[k]) continue;
-    drawTile(d, k, clockLeft + (bigClock ? BIG_OFFSET : TILE_OFFSET)[k], y, k < 2 ? CLOCK : MINUTES, k < 2 ? WHITE_SOFT : GREEN_SOFT);
+    drawTile(d, k, clockLeft + (bigClock ? BIG_OFFSET : shortPanel() ? SHORT_OFFSET : TILE_OFFSET)[k], y, k < 2 ? CLOCK : MINUTES, k < 2 ? WHITE_SOFT : GREEN_SOFT);
     if (changeProgress(k) >= 1) tileSettled[k] = true;
   }
   if (bigClock) {
@@ -1312,7 +1313,7 @@ static void drawSessionShort(MatrixPanel_I2S_DMA *d, const F1Ticker::Session &s,
     liveColors(s, fill, ink, tab);
     sessionTab = tab;
     if (fill == HEADER_NAVY) fill = 0;  // no banner: just the coloured bar at the front (a flag keeps its colour)
-    drawHeader(d, shortLabel(s), right, fill, ink, tab, 0, false, s.live && !shownFlag(s) ? LIVE_GREEN : 0);
+    drawHeader(d, shortLabel(s), right, fill, ink, tab, 0, false, s.live ? LIVE_GREEN : 0);  // green while the session runs, white otherwise (also under a flag)
   }
   headerW = W;
   d->fillRect(0, 0, 2, 1, 0);  // the coloured bar at the front of the header starts a row lower
@@ -1764,18 +1765,15 @@ void drawIdle(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int hour, int minute,
   dimPlaces = snap.standingsStale;
   loadingTimes = false;
   if (shortPanel()) {  // three quarters of the panel are the soft clock, the last quarter is the top of the championship
-    clockLeft = -1;  // the tiles are 49 wide with a pixel of margin each side: the digits end at x 47
+    clockLeft = 0;  // the digits end at x 47: one pixel of margin before the order list at x 49
     drawTallClock(d, 3, false);
-    // the next race along the bottom of the clock's part: its name (scrolling when it is long) and its time, in turn
+    // the next race along the bottom of the clock's part: its name (scrolling when it is long) and its date or time
     for (int i = 0; i < snap.upcomingCount; i++) {
       if (!snap.upcoming[i].city[0] || (ultime::timeStatus() == timeSet && snap.upcoming[i].start <= ultime::now())) continue;
-      if (page % 2 == 0) {
-        drawTramMarquee(d, snap.upcoming[i].city, 1, 24, 47, WHITE);
-      } else {
-        char when[16];
-        whenText(dateTime, snap.upcoming[i].start, when, sizeof(when));
-        drawTimeRight(d, when, 46, 25, MINUTES);
-      }
+      char when[16];
+      whenText(dateTime, snap.upcoming[i].start, when, sizeof(when));
+      drawTimeRight(d, when, 48, 25, MINUTES);
+      drawMarquee(d, snap.upcoming[i].city, 1, 25, 48 - timeWidth(when) - 1, WHITE);  // the 1 pixel text font, scrolls in the room left of the date
       break;
     }
     int shown[5];

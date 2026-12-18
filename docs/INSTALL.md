@@ -15,7 +15,7 @@ The current target is a classic ESP32 Dev Module with 4 MiB of flash and one 64�
 
 You can change the display orientation and swap blue and green in settings. Automatic brightness needs a light sensor; its default pin is GPIO 35.
 
-The Adafruit Matrix Portal S3 is also a [build target](HARDWARE.md#esp32-s3). 64×32 panels and other ESP32 variants are not build targets.
+The Adafruit Matrix Portal S3 is also a [build target](HARDWARE.md#esp32-s3). A single 64×32 panel is supported too: pick 64x32 in the browser installer, or see [64×32 panel](HARDWARE.md#chaining-and-other-sizes). Other ESP32 variants are not build targets.
 
 
 ## Install
@@ -27,7 +27,7 @@ The Adafruit Matrix Portal S3 is also a [build target](HARDWARE.md#esp32-s3). 64
 The easiest way to flash a clock is the browser installer at **[vandalon.github.io/ultimatrix](https://vandalon.github.io/ultimatrix/)**. No tools are needed.
 
 1. Wire the panel first: see the [hardware setup guide](HARDWARE.md).
-2. Connect the ESP32 to your computer with a USB cable that carries data.
+2. Connect the ESP32 to your computer with a USB cable that carries data. Choose your panel size (64x64 or 64x32) on the page first: each size has its own images.
 3. Open the installer in Chrome or Edge on a desktop (they support Web Serial), choose a face and click Install.
 4. Leave the erase option off to keep Wi-Fi credentials and settings; turn it on for a fresh start.
 5. Follow [First setup](#first-setup) once it restarts.

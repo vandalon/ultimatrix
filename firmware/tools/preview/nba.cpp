@@ -22,8 +22,8 @@ static void capture(const char *caption) {
   snprintf(name, sizeof(name), "scene-%02d.ppm", sceneNumber++);
   FILE *f = fopen((outDir + "/" + name).c_str(), "wb");
   if (!f) { perror(name); exit(1); }
-  fprintf(f, "P6\n64 64\n255\n");
-  for (int y = 0; y < 64; y++)
+  fprintf(f, "P6\n64 %d\n255\n", layout::height);
+  for (int y = 0; y < layout::height; y++)
     for (int x = 0; x < 64; x++) {
       uint16_t c = display.getPixel(x, y);
       unsigned char rgb[] = {(unsigned char)((c >> 11) * 255 / 31), (unsigned char)(((c >> 5) & 63) * 255 / 63), (unsigned char)((c & 31) * 255 / 31)};
@@ -80,8 +80,8 @@ static void writeFrame(int number) {
   char name[48];
   snprintf(name, sizeof(name), "/frame-%04d.ppm", number);
   FILE *f = fopen((outDir + name).c_str(), "wb");
-  fprintf(f, "P6\n64 64\n255\n");
-  for (int y = 0; y < 64; y++)
+  fprintf(f, "P6\n64 %d\n255\n", layout::height);
+  for (int y = 0; y < layout::height; y++)
     for (int x = 0; x < 64; x++) {
       uint16_t c = display.getPixel(x, y);
       unsigned char rgb[] = {(unsigned char)((c >> 11) * 255 / 31), (unsigned char)(((c >> 5) & 63) * 255 / 63), (unsigned char)((c & 31) * 255 / 31)};

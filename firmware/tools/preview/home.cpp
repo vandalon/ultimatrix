@@ -1,5 +1,6 @@
 // Renders the Home Assistant face's screens with the real face code and made-up Home Assistant values.
 // Usage: home <output folder>; writes one PPM per scene and scenes.tsv (file, caption).
+#include <PanelLayout.h>
 #include <Arduino.h>
 #include <Console.h>
 #include <fstream>
@@ -37,6 +38,11 @@ const Slot &tileSlot(const Config &c, int index) { return index < kTiles ? c.til
 Slot &washerAlert() { static Slot slot = {ICON_WASHER, 0, 0, 0, 0, "", "binary_sensor.washer_running"}; return slot; }
 bool configured() { return gConfigured; }
 char (*mediaPlayers())[kEntity] { static char rooms[kRooms][kEntity] = {}; return rooms; }
+bool &exportGraph() { static bool on = false; return on; }
+bool &hideBareMedia() { static bool on = false; return on; }
+bool &lineInAsPhono() { static bool on = false; return on; }
+bool &thinClock() { static bool on = false; return on; }
+char (&pageOrder())[8] { static char order[8] = {}; return order; }
 uint32_t gConfigVersion = 1;
 uint32_t version() { return gConfigVersion; }
 }  // namespace ha
@@ -96,8 +102,8 @@ static int sceneNumber = 0;
 static void writePpm(const char *name) {
   FILE *f = fopen((outDir + "/" + name).c_str(), "wb");
   if (!f) { perror(name); exit(1); }
-  fprintf(f, "P6\n64 64\n255\n");
-  for (int y = 0; y < 64; y++)
+  fprintf(f, "P6\n64 %d\n255\n", layout::height);
+  for (int y = 0; y < layout::height; y++)
     for (int x = 0; x < 64; x++) {
       uint16_t c = display.getPixel(x, y);
       unsigned char rgb[] = {(unsigned char)((c >> 11) * 255 / 31), (unsigned char)(((c >> 5) & 63) * 255 / 63), (unsigned char)((c & 31) * 255 / 31)};

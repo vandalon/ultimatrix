@@ -17,6 +17,8 @@ def build(work):
     gfx = FIRMWARE / "vendor/gfx"
     binary = work / "radar-preview"
     command = [os.environ.get("CXX", "c++"), "-std=c++17", "-O1", "-DARDUINO=100", "-w", "-DUM_RADAR"]
+    if os.environ.get("UM_PANEL_ROWS"):  # UM_PANEL_ROWS=32 renders the 64x32 layout
+        command.append(f"-DUM_PANEL_ROWS={os.environ['UM_PANEL_ROWS']}")
     for include in (HERE / "shim", HERE, gfx, FIRMWARE / "clockfaces/radar", FIRMWARE / "lib/faces", FIRMWARE / "lib/core", FIRMWARE / "lib/radar-feed"):
         command += ["-I", str(include)]
     command += [str(HERE / "radar.cpp"), str(gfx / "Adafruit_GFX.cpp"), str(FIRMWARE / "clockfaces/radar/RadarRenderer.cpp"), "-o", str(binary)]
@@ -54,7 +56,7 @@ def main():
         names = [line.split("\t") for line in (scenes / "scenes.tsv").read_text().splitlines()]
         rows = -(-len(names) // args.columns)
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-pattern_type", "glob", "-i", str(scenes / "scene-*.ppm"), "-vf",
-                        f"scale={args.size}:{args.size}:flags=neighbor,tile={args.columns}x{rows}:padding=8:color=0x303030",
+                        f"scale={args.size}:{args.size * int(os.environ.get('UM_PANEL_ROWS', 64)) // 64}:flags=neighbor,tile={args.columns}x{rows}:padding=8:color=0x303030",
                         "-frames:v", "1", str(args.out / "radar-sheet.png")], check=True)
         if args.thumb:
             subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(scenes / "scene-00.ppm"), "-frames:v", "1", str(args.thumb)], check=True)

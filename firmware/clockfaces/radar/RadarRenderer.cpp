@@ -17,7 +17,11 @@ namespace radarview {
 
 namespace {
 
-constexpr float kCentre = 32.0f;       // the scope's centre between pixels 31 and 32
+constexpr int kRows = layout::height;   // 64, or 32 on a 64x32 panel
+constexpr float kCentre = 32.0f;        // the scope's centre between pixels 31 and 32 across
+constexpr float kCentreY = kRows / 2.0f;   // and down
+constexpr bool kShort = kRows < 64;
+constexpr int kTextRow = kRows - 12;    // the first line of the plane's card in the bottom corners (one more line 6 px lower)
 constexpr int kTurn = 255;             // angle steps in a turn; 255 in the table means outside the scope
 
 uint8_t *angleOf = nullptr;            // per pixel: its bearing from north, clockwise, in 1/255 turns; 255 = outside
@@ -29,7 +33,7 @@ constexpr uint16_t kHome = rgb(215, 255, 245), kGrey = rgb(110, 110, 110), kWhit
 constexpr uint16_t kAirportDot = rgb(60, 110, 220), kAirportText = rgb(24, 44, 84);
 constexpr uint16_t kFlight = rgb(240, 245, 250), kSmall = rgb(120, 140, 160), kTime = rgb(210, 220, 235), kScale = rgb(240, 180, 60);
 
-int index(int x, int y) { return y * 64 + x; }
+int index(int x, int y) { return y * 64 + x; }   // the tables hold 64 x kRows pixels
 
 float coverage(float distance, float radius) {   // how much of a one-pixel-wide ring at this radius a pixel covers
   const float c = 1.0f - fabsf(distance - radius) / 0.95f;
@@ -67,11 +71,11 @@ void line(MatrixPanel_I2S_DMA &d, const char *text, int x, int y, uint16_t colou
 
 // Which pixels are taken by something other than an airport label: one bit per pixel, a row per 64-bit word
 struct Taken {
-  uint64_t row[64] = {};
-  void mark(int x, int y) { if (x >= 0 && x < 64 && y >= 0 && y < 64) row[y] |= 1ULL << x; }
+  uint64_t row[kRows] = {};
+  void mark(int x, int y) { if (x >= 0 && x < 64 && y >= 0 && y < kRows) row[y] |= 1ULL << x; }
   void markBox(int x, int y, int w, int h) { for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) mark(x + i, y + j); }
   bool free(int x, int y, int w, int h) const {   // is the box on the panel and empty?
-    if (x < 0 || y < 0 || x + w > 64 || y + h > 64) return false;
+    if (x < 0 || y < 0 || x + w > 64 || y + h > kRows) return false;
     for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) if (row[y + j] >> (x + i) & 1) return false;
     return true;
   }
@@ -95,8 +99,8 @@ struct Panels {
 
 // A plane is a solid dart that points the way it flies (16 headings, made once by init()), with a fading tail behind it;
 // in a crowd (or close to another plane) it is one dot, without a direction
-constexpr int kManyPlanes = 12;   // with more planes than this in the scope the darts are smaller
-constexpr float kTooClosePx = 7;  // two planes closer than this (in x and y) both get a small dart
+constexpr int kManyPlanes = kShort ? 5 : 12;   // with more planes than this in the scope the darts are smaller
+constexpr float kTooClosePx = kShort ? 5 : 7;  // two planes closer than this (in x and y) both get a small dart
 uint16_t dartMask[2][16][9];   // normal and small darts: per heading, a row of nine bits per row of the 9x9 box round the plane
 
 bool inDart(float x, float y, float scale) {   // the shape with the nose up: an arrowhead with a notch in the back
@@ -134,10 +138,10 @@ void drawPlane(MatrixPanel_I2S_DMA &d, Taken &taken, const Panels &panels, float
   static const uint8_t fade[4] = {102, 76, 51, 26};
   const int x = (int)floorf(fx), y = (int)floorf(fy);
   if (small) {   // crowded: one dot, no direction
-    if (x >= 0 && x <= 63 && y >= 0 && y <= 63) { put(d, x, y, panels.shade(x, y, colour)); taken.mark(x, y); }
+    if (x >= 0 && x <= 63 && y >= 0 && y < kRows) { put(d, x, y, panels.shade(x, y, colour)); taken.mark(x, y); }
     return;
   }
-  auto inside = [&](int px, int py) { return px >= 0 && px <= 63 && py >= 0 && py <= 63 && angleOf[index(px, py)] != 255; };
+  auto inside = [&](int px, int py) { return px >= 0 && px <= 63 && py >= 0 && py < kRows && angleOf[index(px, py)] != 255; };
   for (int k = small ? 2 : 3; k <= (small ? 4 : 6); k++) {
     const int tx = (int)floorf(fx - ux * k), ty = (int)floorf(fy - uy * k);
     if (!inside(tx, ty)) continue;
@@ -163,11 +167,11 @@ bool inScope(float x, float y, float rangeKm) { return x * x + y * y <= rangeKm 
 
 void init() {
   if (angleOf) return;
-  uint8_t *angles = new (std::nothrow) uint8_t[64 * 64];
-  ringTone = new (std::nothrow) uint8_t[64 * 64];
-  ringCrisp = new (std::nothrow) uint8_t[64 * 64];
+  uint8_t *angles = new (std::nothrow) uint8_t[64 * kRows];
+  ringTone = new (std::nothrow) uint8_t[64 * kRows];
+  ringCrisp = new (std::nothrow) uint8_t[64 * kRows];
   if (!angles || !ringTone || !ringCrisp) { delete[] angles; delete[] ringTone; delete[] ringCrisp; ringTone = ringCrisp = nullptr; return; }
-  memset(ringCrisp, 0, 64 * 64);
+  memset(ringCrisp, 0, 64 * kRows);
   const float rr[3] = {kScopePx, kScopePx / 2, kScopePx / 4};
   const uint8_t br[3] = {255, 140, 100};
   for (int k = 2; k >= 0; k--)   // a midpoint circle: one pixel thin and unbroken, the same in all eight parts
@@ -176,13 +180,13 @@ void init() {
       if (u > v) break;
       const float pt[8][2] = {{u, v}, {-u, v}, {u, -v}, {-u, -v}, {v, u}, {-v, u}, {v, -u}, {-v, -u}};
       for (auto &q : pt) {
-        const int x = (int)floorf(kCentre + q[0]), y = (int)floorf(kCentre + q[1]);
-        if (x >= 0 && x < 64 && y >= 0 && y < 64) ringCrisp[index(x, y)] = br[k];
+        const int x = (int)floorf(kCentre + q[0]), y = (int)floorf(kCentreY + q[1]);
+        if (x >= 0 && x < 64 && y >= 0 && y < kRows) ringCrisp[index(x, y)] = br[k];
       }
     }
-  for (int y = 0; y < 64; y++)
+  for (int y = 0; y < kRows; y++)
     for (int x = 0; x < 64; x++) {
-      const float dx = x + 0.5f - kCentre, dy = y + 0.5f - kCentre, distance = sqrtf(dx * dx + dy * dy);
+      const float dx = x + 0.5f - kCentre, dy = y + 0.5f - kCentreY, distance = sqrtf(dx * dx + dy * dy);
       float tone = 255 * coverage(distance, kScopePx);   // full brightness: smooth anti-aliased rings, the inner two fainter
       tone = fmaxf(tone, 128 * coverage(distance, kScopePx / 2));
       tone = fmaxf(tone, 87 * coverage(distance, kScopePx / 4));
@@ -225,10 +229,10 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
   panels.on = false;   // no background behind the text: the scope is drawn plain
   panels.add(0, 0, scaleW + 3, 6);
   panels.add(60 - clockW, 0, 63, 6);
-  if (sel) { panels.add(0, 51, leftW + 3, 63); panels.add(60 - rightW, 51, 63, 63); }
+  if (sel) { panels.add(0, kTextRow - 1, leftW + 3, kRows - 1); panels.add(60 - rightW, kTextRow - 1, 63, kRows - 1); }
 
   // the sweep with its trail, and the smooth rings where they are brighter than the trail
-  for (int y = 0; y < 64; y++)
+  for (int y = 0; y < kRows; y++)
     for (int x = 0; x < 64; x++) {
       const int a = angleOf[index(x, y)];
       const int tone = (s.crispRings ? ringCrisp : ringTone)[index(x, y)];   // dimmed: a pixel is on the ring or it is not
@@ -243,7 +247,7 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
   // what the labels keep clear of: the panels, the home dot, then the airport marks, the planes and the diamond
   Taken taken;
   for (int i = 0; i < panels.n; i++) taken.markBox(panels.x0[i], panels.y0[i], panels.x1[i] - panels.x0[i] + 1, panels.y1[i] - panels.y0[i] + 1);
-  taken.markBox(30, 30, 4, 4);
+  taken.markBox(30, kRows / 2 - 2, 4, 4);
 
   // airports: a small blue diamond (the codes come last, where there is room)
   const float pxPerKm = kScopePx / s.rangeKm;
@@ -252,7 +256,7 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
     const Marker &m = s.markers[i];
     markX[i] = markY[i] = -100;
     if (!inScope(m.x, m.y, s.rangeKm)) continue;
-    const int x = (int)floorf(kCentre + m.x * pxPerKm), y = (int)floorf(kCentre - m.y * pxPerKm);
+    const int x = (int)floorf(kCentre + m.x * pxPerKm), y = (int)floorf(kCentreY - m.y * pxPerKm);
     markX[i] = x; markY[i] = y;
     taken.markBox(x - 1, y - 1, 3, 3);
     static const int8_t arm[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
@@ -271,7 +275,7 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
     position(s.planes[i], s.age, px, py);
     inAir[i] = s.planes[i].altitude != radar::kGround;
     outside[i] = !inScope(px, py, s.rangeKm);   // beyond the outer ring: shown as a dot out to the edge of the panel
-    planeX[i] = kCentre + px * pxPerKm; planeY[i] = kCentre - py * pxPerKm;
+    planeX[i] = kCentre + px * pxPerKm; planeY[i] = kCentreY - py * pxPerKm;
     tight[i] = false;
     airborne += inAir[i] && !outside[i];
   }
@@ -284,7 +288,7 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
     const radar::Plane &p = s.planes[i];
     const float fx = planeX[i], fy = planeY[i];
     const int x = (int)floorf(fx), y = (int)floorf(fy);
-    if (x < 0 || x > 63 || y < 0 || y > 63) continue;
+    if (x < 0 || x > 63 || y < 0 || y >= kRows) continue;
     const uint16_t base = altitudeColour(p.altitude);
     const float speedKm = sqrtf(p.vx * p.vx + p.vy * p.vy);
     int flash = 0;
@@ -300,7 +304,7 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
   }
 
   // home: a small bright dot in the middle
-  box(d, 31, 31, 2, 2, kHome);
+  box(d, 31, kRows / 2 - 1, 2, 2, kHome);
 
   if (chosen) {
     drawDiamond(d, chosenX, chosenY, kWhiteDim);
@@ -313,7 +317,7 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
     const int x = markX[i], y = markY[i], w = miniWidth(s.markers[i].code);
     const int at[4][2] = {{x + 3, y - 2}, {x - 2 - w, y - 2}, {x - w / 2, y - 7}, {x - w / 2, y + 3}};
     for (const auto &c : at) {
-      auto inScopePx = [](float px, float py) { return (px - kCentre) * (px - kCentre) + (py - kCentre) * (py - kCentre) <= (kScopePx + 0.5f) * (kScopePx + 0.5f); };
+      auto inScopePx = [](float px, float py) { return (px - kCentre) * (px - kCentre) + (py - kCentreY) * (py - kCentreY) <= (kScopePx + 0.5f) * (kScopePx + 0.5f); };
       if (!taken.free(c[0] - 1, c[1] - 1, w + 2, 7)) continue;   // one pixel of room all round
       if (!inScopePx(c[0] + 0.5f, c[1] + 0.5f) || !inScopePx(c[0] + w - 0.5f, c[1] + 0.5f) || !inScopePx(c[0] + 0.5f, c[1] + 4.5f) || !inScopePx(c[0] + w - 0.5f, c[1] + 4.5f)) continue;
       line(d, s.markers[i].code, c[0], c[1], kAirportText);
@@ -325,10 +329,10 @@ void draw(MatrixPanel_I2S_DMA &d, const Scene &s) {
   line(d, scale, 2, 1, kScale);
   line(d, clock, 62 - clockW, 1, kTime);
   if (sel) {
-    line(d, flight, 2, 52, kFlight);
-    line(d, level, 2, 58, altitudeColour(sel->altitude));
-    line(d, type, 62 - miniWidth(type), 52, kSmall);
-    line(d, speed, 62 - miniWidth(speed), 58, kSmall);
+    line(d, flight, 2, kTextRow, kFlight);
+    line(d, level, 2, kTextRow + 6, altitudeColour(sel->altitude));
+    line(d, type, 62 - miniWidth(type), kTextRow, kSmall);
+    line(d, speed, 62 - miniWidth(speed), kTextRow + 6, kSmall);
   }
 }
 

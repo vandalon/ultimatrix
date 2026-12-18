@@ -6,6 +6,7 @@
 #include <Arduino.h>
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include "RadarTypes.h"
+#include "PanelLayout.h"
 
 // Draws the Radar face: the scope with its rings and sweep, the aircraft, the airports and the text of the chosen plane.
 // Shared with the native preview (tools/preview/radar.py).
@@ -13,7 +14,7 @@ namespace radarview {
 
 constexpr int kSweepMs = 4000;      // one turn of the sweep
 constexpr int kSelectMs = 4000;     // each plane gets this long in the card
-constexpr float kScopePx = 29.0f;   // radius of the scope: almost the whole panel, 3 pixels from the edge
+constexpr float kScopePx = layout::height < 64 ? 15.0f : 29.0f;   // radius of the scope: almost the whole panel height (3 pixels from the edge on 64 rows, 1 on 32)
 
 struct Marker { char code[4]; float x, y; };   // an airport: its code and km from the clock (east, north)
 
