@@ -5,9 +5,13 @@
 #include <string.h>
 #include <esp_random.h>
 #include <Settings.h>
+#include <FaceKit.h>
+#include <MiniFont.h>
+#include <stdio.h>
 #include "TetrisGame.h"
 #include "TetrisGameView.h"
 #include "TetrisRenderer.h"
+#include "TetrisLayout.h"
 #include "TetrisScreens.h"
 
 static TetrisScreens screens;
@@ -63,10 +67,17 @@ void Clockface::update() {
       drawn = false;
     }
     TetrisScreens::Input in = {_dateTime->getHour(), _dateTime->getMinute(), _dateTime->getSecond(),
-                               _dateTime->getDay(), _dateTime->getMonth(), now};
+                               _dateTime->getDay(), _dateTime->getMonth(), now, _dateTime->is24hFormat()};
     const tetrisview::Frame &frame = screens.advance(in);
     if (drawn && memcmp(&frame, &lastFrame, sizeof(frame)) == 0) return;
     tetrisview::draw(*_display, frame);
+    if (tetris::kShort) {   // 32 rows: the date as a line of text under the time ("WED 14 OCT")
+      static const char *const DAYS[7] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+      static const char *const MONTHS[12] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
+      char date[16];
+      snprintf(date, sizeof(date), "%s %d %s", DAYS[_dateTime->getWeekday() % 7], _dateTime->getDay(), MONTHS[(_dateTime->getMonth() + 11) % 12]);
+      facekit::miniText(*_display, date, (64 - facekit::miniWidth(date)) / 2, 25, facekit::rgb(170, 170, 255));
+    }
     _display->flipDMABuffer();
     lastFrame = frame;
     drawn = true;
@@ -82,6 +93,6 @@ void Clockface::update() {
     game.reset(esp_random());
     human = false;  // a lost game ends the turn
   }
-  tetrisgame::draw(*_display, game, {_dateTime->getHour(), _dateTime->getMinute(), _dateTime->getDay(), _dateTime->getMonth()});
+  tetrisgame::draw(*_display, game, {_dateTime->getHour(), _dateTime->getMinute(), _dateTime->getDay(), _dateTime->getMonth(), _dateTime->is24hFormat()});
   _display->flipDMABuffer();
 }

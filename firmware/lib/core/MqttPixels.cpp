@@ -3,6 +3,7 @@
 // See LICENSE_SCOPE.md.
 #include "MqttPixels.h"
 #include "NetworkBudget.h"
+#include "PanelLayout.h"
 #include "NoticeImage.h"
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include <esp_heap_caps.h>
@@ -199,7 +200,7 @@ void MqttPixels::poll(uint32_t now, bool enabled) {
 }
 bool MqttPixels::draw(MatrixPanel_I2S_DMA &display) {
   if (!_frame) return false;
-  for (int y = 0; y < 64; ++y) for (int x = 0; x < 64; ++x) display.drawPixel(x, y, _frame[y * 64 + x]);
+  for (int y = 0; y < layout::height; ++y) for (int x = 0; x < 64; ++x) display.drawPixel(x, y, _frame[(y + layout::imageTop) * 64 + x]);  // a 32-row panel shows the middle band
   display.flipDMABuffer();
   return true;
 }

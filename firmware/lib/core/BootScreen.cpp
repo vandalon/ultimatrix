@@ -4,6 +4,7 @@
 #include "BootScreen.h"
 #include <Fonts/Picopixel.h>
 #include "NumericFont.h"
+#include "PanelLayout.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -22,7 +23,13 @@ const uint8_t kPulse[64] = {
     128, 115, 103, 90,  79,  67,  57,  47,  37,  29,  21,  15,  10,  5,   2,   1};
 
 constexpr int kSize = 64;
+constexpr int kH = UM_PANEL_ROWS;  // the panel's rows: the 64-row screens, or the 32-row ones drawn for a 64x32 panel
 constexpr uint32_t kInvertMs = 5000;     // the access point code flips between normal and inverted
+#if UM_PANEL_ROWS < 64
+constexpr int kAddressTop = 24;  // the address under the icon, rows 24..30
+#else
+constexpr int kAddressTop = 54;
+#endif
 constexpr uint32_t kWelcomeTextMs = 10000, kWelcomeQrMs = 5000;  // the Welcome screen cycles instructions (long enough to read the scrolling address), the QR code, and the QR code inverted
 constexpr uint32_t kFadeMs = 1400;       // the logo's fade-in
 constexpr uint32_t kMixMs = 900;         // the Wi-Fi symbol turning from blue to green once linked
@@ -69,7 +76,11 @@ void centredSmall(Adafruit_GFX &gfx, const char *text, int baseline, uint16_t co
 
 // Full-screen backdrop: a dim lattice of single LEDs (every other pixel) with a U lit in it, fading toward the
 // bottom. The icons are drawn over it, so it stays well below their brightness.
+#if UM_PANEL_ROWS < 64
+constexpr float kCentreY = 16, kOuterX = 28, kOuterY = 15, kInnerX = 16, kInnerY = 9;  // the U squeezed into 32 rows: its opening (rows 0..25) holds the 22 row Wi-Fi symbol
+#else
 constexpr float kCentreY = 40, kOuterX = 28, kOuterY = 22, kInnerX = 16, kInnerY = 14;
+#endif
 
 // Brightness 0..255 of the backdrop at a pixel (0 between the lattice LEDs). glow 0 is the dim backdrop, 255 the U
 // shown at full brightness as the logo.
@@ -80,22 +91,24 @@ unsigned backdropLevel(int x, int y, unsigned glow = 0) {
   bool outer = y <= kCentreY ? fabsf(dx) <= kOuterX : (dx * dx) / (kOuterX * kOuterX) + (dy * dy) / (kOuterY * kOuterY) <= 1;
   bool inner = y <= kCentreY ? fabsf(dx) <= kInnerX : (dx * dx) / (kInnerX * kInnerX) + (dy * dy) / (kInnerY * kInnerY) <= 1;
   if (!(outer && !inner)) return 0;  // no background: only the U is lit
-  unsigned dim = 70, bright = 255 - (255 - uFloor) * y / kSize;  // the dimmed U is one flat level, only the lit logo has the gradient
+  unsigned dim = 70, bright = 255 - (255 - uFloor) * y / kH;  // the dimmed U is one flat level, only the lit logo has the gradient
   return dim + (bright - dim) * glow / 255;
 }
 
 Plot888 plot888 = nullptr;
 
+void plot(Adafruit_GFX &gfx, int x, int y, uint16_t r, uint16_t g, uint16_t b, bool fine) { plot888(gfx, x, y, r, g, b, fine); }
+
 void backdrop(Adafruit_GFX &gfx, unsigned glow = 0, unsigned fade = 255) {  // fade 0..255: the logo's fade-in, a wipe down from the top
-  for (int y = 1; y < kSize; y += 2) {
-    int edge = (int)(fade * 13 / 10) - y * 255 / kSize;  // the wipe's soft edge is 76 (0.3 of the height) wide
+  for (int y = 1; y < kH; y += 2) {
+    int edge = (int)(fade * 13 / 10) - y * 255 / kH;  // the wipe's soft edge is 76 (0.3 of the height) wide
     unsigned rowFade = edge <= 0 ? 0 : edge >= 76 ? 255 : edge * 255 / 76;
     for (int x = 1; x < kSize; x += 2) {
-      int t = 255 * y / kSize * (int)glow / 255;  // cyan at the top to blue at the bottom when lit; the dimmed U is plain cyan
+      int t = 255 * y / kH * (int)glow / 255;  // cyan at the top to blue at the bottom when lit; the dimmed U is plain cyan
       Rgb c{(uint8_t)(kCyan.r + (kBlue.r - kCyan.r) * t / 255), (uint8_t)(kCyan.g + (kBlue.g - kCyan.g) * t / 255),
             (uint8_t)(kCyan.b + (kBlue.b - kCyan.b) * t / 255)};
       unsigned level = backdropLevel(x, y, glow) * rowFade / 255;
-      if (plot888) plot888(gfx, x, y, c.r * level, c.g * level, c.b * level, false);
+      if (plot888) plot(gfx, x, y, c.r * level, c.g * level, c.b * level, false);
       else gfx.drawPixel(x, y, shade(c, level));
     }
   }
@@ -196,13 +209,22 @@ Rgb16 mixRgb(Rgb16 a, Rgb16 b, unsigned t) {
   return {a.r + (b.r - a.r) * (int)t / 31, a.g + (b.g - a.g) * (int)t / 31, a.b + (b.b - a.b) * (int)t / 31};
 }
 
+#if UM_PANEL_ROWS < 64
+bool iconLabelled = false;  // an address or label under the icon: it sits at the very top, otherwise centred in the U's opening
+int shortTop(Icon icon) { return icon == kWifi && !iconLabelled ? 1 : 0; }
+#endif
+
 // Works out which panel pixels the icon covers (once per icon) and the rows it spans
 void buildIcon(IconCache &cache, Icon icon) {
   const char *const *art = icon == kWifi ? kWifiArt : icon == kNoTime ? kNoTimeArt : kUpdateArt;
   const int rows = icon == kWifi ? sizeof(kWifiArt) / sizeof(*kWifiArt)
       : icon == kNoTime ? sizeof(kNoTimeArt) / sizeof(*kNoTimeArt) : sizeof(kUpdateArt) / sizeof(*kUpdateArt);
   const int width = icon == kWifi ? 31 : 32;  // the Wi-Fi symbol drops its middle column: 1px narrower, symmetric, and it sits evenly in the U's opening (centred on column 32)
+#if UM_PANEL_ROWS < 64
+  const int left = icon == kWifi ? kSize / 2 - width / 2 : (kSize - 32) / 2, top = shortTop(icon);
+#else
   const int left = icon == kWifi ? kSize / 2 - width / 2 : (kSize - 32) / 2, top = (icon == kUpdate ? 23 : 26) - rows / 2;  // centred on (32, 26); the update icon sits higher so icon and two-line label centre together
+#endif
   memset(cache.cover, 0, sizeof(cache.cover));
   for (int y = 0; y < rows; ++y)
     for (int x = 0; x < width; ++x)
@@ -216,8 +238,15 @@ void buildIcon(IconCache &cache, Icon icon) {
 // lighter at the top to deeper at the bottom.
 // logo: the Wi-Fi symbol wears the logo's own cyan-to-blue gradient (by panel row) instead of a tinted blue, blending
 // towards green's gradient by toGreen 0..31.
+#if UM_PANEL_ROWS < 64
+bool noBackdrop = false;  // the update screens of a 32-row panel are plain violet on black: the icon fades into black, not into the blue lattice
+#endif
 void drawIcon(Adafruit_GFX &gfx, IconCache &cache, Icon icon, Rgb c, unsigned level, unsigned glow, bool plain = false, bool logo = false, unsigned toGreen = 0) {
+#if UM_PANEL_ROWS < 64
+  if (cache.icon != icon || cache.top != shortTop(icon)) buildIcon(cache, icon);
+#else
   if (cache.icon != icon) buildIcon(cache, icon);
+#endif
   if (plain) {  // the setup display (2 bit): solid white, no gradient or backdrop, so it never shows stray colours
     if (level < 128) return;  // no fade: the in-between greys quantise to different R/G/B steps and show as colours
     for (int y = cache.top; y <= cache.bottom; ++y)
@@ -229,7 +258,7 @@ void drawIcon(Adafruit_GFX &gfx, IconCache &cache, Icon icon, Rgb c, unsigned le
   for (int y = cache.top; y <= cache.bottom; ++y) {
     Rgb16 g = tint(c, (float)(y - cache.top) / (cache.bottom - cache.top));
     if (logo) {
-      unsigned t = 255 * y / kSize;
+      unsigned t = 255 * y / kH;
       Rgb16 lg{(kCyan.r * 256) + (kBlue.r - kCyan.r) * 256 * (int)t / 255, (kCyan.g * 256) + (kBlue.g - kCyan.g) * 256 * (int)t / 255,
                (kCyan.b * 256) + (kBlue.b - kCyan.b) * 256 * (int)t / 255};
       g = mixRgb(lg, g, toGreen);
@@ -237,11 +266,15 @@ void drawIcon(Adafruit_GFX &gfx, IconCache &cache, Icon icon, Rgb c, unsigned le
     for (int x = 0; x < kSize; ++x) {
       uint32_t w = cache.cover[y * kSize + x] * level;  // 0..65025
       if (!w) continue;
+#if UM_PANEL_ROWS < 64
+      unsigned back = noBackdrop ? 0 : backdropLevel(x, y, glow);
+#else
       unsigned back = backdropLevel(x, y, glow);
+#endif
       uint32_t r = ((uint32_t)(kCyan.r * 256 * back / 255) * (65025 - w) + (uint32_t)g.r * w) / 65025;
       uint32_t gr = ((uint32_t)(kCyan.g * 256 * back / 255) * (65025 - w) + (uint32_t)g.g * w) / 65025;
       uint32_t b = ((uint32_t)(kCyan.b * 256 * back / 255) * (65025 - w) + (uint32_t)g.b * w) / 65025;
-      if (plot888) plot888(gfx, x, y, (uint16_t)r, (uint16_t)gr, (uint16_t)b, true);  // every pixel dithers on its own, the icons are solid
+      if (plot888) plot(gfx, x, y, (uint16_t)r, (uint16_t)gr, (uint16_t)b, true);  // every pixel dithers on its own, the icons are solid
       else gfx.drawPixel(x, y, pack(r >> 8, gr >> 8, b >> 8));
     }
   }
@@ -249,12 +282,21 @@ void drawIcon(Adafruit_GFX &gfx, IconCache &cache, Icon icon, Rgb c, unsigned le
 
 // A tick in a ring: someone has joined the access point
 void joinedIcon(Adafruit_GFX &gfx, uint16_t color) {
+#if UM_PANEL_ROWS < 64
+  gfx.fillCircle(32, 10, 10, color);
+  gfx.fillCircle(32, 10, 8, 0);
+  for (int d = 0; d < 2; ++d) {
+    gfx.drawLine(28, 10 + d, 31, 13 + d, color);
+    gfx.drawLine(31, 13 + d, 37, 7 + d, color);
+  }
+#else
   gfx.fillCircle(32, 22, 17, color);
   gfx.fillCircle(32, 22, 14, 0);
   for (int d = 0; d < 3; ++d) {
     gfx.drawLine(23, 22 + d, 29, 28 + d, color);
     gfx.drawLine(29, 28 + d, 42, 15 + d, color);
   }
+#endif
 }
 
 // An address in the one-pixel-stroke block digits (4 x 7, as in the football score), centred. The dots are 2 x 2;
@@ -330,7 +372,7 @@ void Screen::setSettingsUrl(const char *url) {
   drawn_ = false;
 }
 
-bool Screen::update(Adafruit_GFX &gfx, Kind kind, uint32_t since, const char *text) {
+bool Screen::update(Adafruit_GFX &out, Kind kind, uint32_t since, const char *text) {
   // One pulse clock runs across Connecting/Syncing/Error, so the next screen carries on from the phase
   bool pulsing = kind == Kind::Connecting || kind == Kind::Syncing || kind == Kind::Error;
   bool wasPulsing = lastKind_ == Kind::Connecting || lastKind_ == Kind::Syncing || lastKind_ == Kind::Error;
@@ -398,12 +440,20 @@ bool Screen::update(Adafruit_GFX &gfx, Kind kind, uint32_t since, const char *te
   drawn_ = true;
 
   unsigned level = now.level * 255 / 31;
+  Adafruit_GFX &gfx = out;
   gfx.fillScreen(0);
   gfx.setTextWrap(false);
   gfx.setTextSize(1);
   gfx.setFont(nullptr);
   unsigned glow = now.glow * 255 / 31;
+#if UM_PANEL_ROWS < 64
+  noBackdrop = kind == Kind::Update || kind == Kind::Installing;
+  if (!noBackdrop)
+#endif
   if (kind != Kind::Setup && (kind == Kind::Logo || !plain_)) backdrop(gfx, glow, kind == Kind::Logo ? level : 255);
+#if UM_PANEL_ROWS < 64
+  iconLabelled = kind == Kind::Syncing || kind == Kind::Connected;
+#endif
   switch (kind) {
     case Kind::Logo:  // just the U, faded in
       break;
@@ -412,25 +462,39 @@ bool Screen::update(Adafruit_GFX &gfx, Kind kind, uint32_t since, const char *te
       break;
     case Kind::Syncing:  // linked, waiting for the time: blue fading to green, pulsing
       drawIcon(gfx, icon_, kWifi, kGreen, level, glow, plain_, true, now.mix);
-      blockText(gfx, now.text, 54, kAddress);
+      blockText(gfx, now.text, kAddressTop, kAddress);
       break;
     case Kind::Connected:  // linked and time synced: green
       drawIcon(gfx, icon_, kWifi, kGreen, level, glow, plain_);
-      blockText(gfx, now.text, 54, kAddress);
+      blockText(gfx, now.text, kAddressTop, kAddress);
       break;
     case Kind::Error:  // linked, but no time: the settings page is reachable at the address
+#if UM_PANEL_ROWS < 64
+      centredSmall(gfx, "NO TIME", 12, shade(kOrange, level));  // the 32 row clock icon would fill the panel: words instead
+      blockText(gfx, now.text, 17, kAddress);
+#else
       drawIcon(gfx, icon_, kNoTime, kOrange, level, glow);
-      blockText(gfx, now.text, 54, kAddress);
+      blockText(gfx, now.text, kAddressTop, kAddress);
+#endif
       break;
     case Kind::Update:  // a newer signed firmware is on the server: violet and pulsing
       drawIcon(gfx, icon_, kUpdate, kViolet, level, glow);
+#if UM_PANEL_ROWS < 64
+      centredSmall(gfx, "UPDATE AVAILABLE", 29, shade(kViolet, kUpdateTextLevel));
+#else
       centredSmall(gfx, "UPDATE", 43, shade(kViolet, kUpdateTextLevel));
       centredSmall(gfx, "AVAILABLE", 50, shade(kViolet, kUpdateTextLevel));
+#endif
       break;
     case Kind::Installing: {  // the update runs on its own, with no face loaded: pulsing arrow, label and a progress bar
+#if UM_PANEL_ROWS < 64
+      centredSmall(gfx, "UPDATING", 13, shade(kViolet, kUpdateTextLevel));  // no room for the arrow beside the bar
+      const int x = 12, y = 18, w = 40;
+#else
       drawIcon(gfx, icon_, kUpdate, kViolet, level, glow);
       centredSmall(gfx, "UPDATING", 43, shade(kViolet, kUpdateTextLevel));
       const int x = 12, y = 50, w = 40;
+#endif
       gfx.drawRect(x, y, w, 5, shade(kViolet, kUpdateTextLevel));
       if (now.page <= 100) {
         int filled = (w - 2) * now.page / 100;
@@ -442,9 +506,32 @@ bool Screen::update(Adafruit_GFX &gfx, Kind kind, uint32_t since, const char *te
     }
     case Kind::Joined:
       joinedIcon(gfx, shade(plain_ ? kWhite : kGreen, 255));
-      blockText(gfx, address_, 54, kAddress);
+      blockText(gfx, address_, kAddressTop, kAddress);
       break;
     case Kind::Welcome: {  // dark modules on a white block with a quiet zone: the usual form every camera reads
+#if UM_PANEL_ROWS < 64
+      if (now.page == 0 || !urlQrReady_ || qrcodegen_getSize(urlQr_) > layout::height) {  // a code taller than the panel is left out: the address in words
+        gfx.fillScreen(0);
+        centredSmall(gfx, "QR CODE COMES UP", 7, shade(kWhite, 255));
+        centredSmall(gfx, "OR GO TO ADDRESS", 14, shade(kWhite, 255));
+        if (welcomeVisited_) centredSmall(gfx, "TAP START CLOCK", 29, shade(kWhite, 255));
+        else if (now.text[1]) {
+          char left[16];
+          snprintf(left, sizeof(left), "QR CODE IN %d", now.text[1]);
+          centredSmall(gfx, left, 29, shade(kWhite, 255));
+        }
+        {  // the full address, scrolling when wider than the panel
+          int width = (int)strlen(url_) * 4 - 1;
+          int x = width <= kSize ? (kSize - width) / 2 : -(int)now.level;
+          gfx.setFont(&Picopixel);
+          gfx.setTextColor(shade(kCyan, 255));
+          gfx.setCursor(x, 22);
+          gfx.print(url_);
+          gfx.setFont(nullptr);
+        }
+        break;
+      }
+#else
       if (now.page == 0 || !urlQrReady_) {
         gfx.fillScreen(0);
         centredSmall(gfx, "QR CODE COMES UP", 8, shade(kWhite, 255));
@@ -471,30 +558,39 @@ bool Screen::update(Adafruit_GFX &gfx, Kind kind, uint32_t since, const char *te
         }
         break;
       }
-      int size = qrcodegen_getSize(urlQr_), scale = kSize / size;  // full screen, like the setup code: the largest whole-pixel module size
+#endif
+      int size = qrcodegen_getSize(urlQr_), scale = layout::height / size;  // full screen, like the setup code: the largest whole-pixel module size
       if (scale < 1) scale = 1;
-      int margin = (kSize - size * scale) / 2;
+      int margin = (kSize - size * scale) / 2, marginY = (layout::height - size * scale) / 2;
       bool inverted = now.page == 2;
       uint16_t white = shade(kWhite, 255), background = inverted ? white : 0, module = inverted ? 0 : white;
       gfx.fillScreen(background);
       for (int y = 0; y < size; ++y)
         for (int x = 0; x < size; ++x)
-          if (qrcodegen_getModule(urlQr_, x, y)) gfx.fillRect(margin + x * scale, margin + y * scale, scale, scale, module);
+          if (qrcodegen_getModule(urlQr_, x, y)) gfx.fillRect(margin + x * scale, marginY + y * scale, scale, scale, module);
       break;
     }
     case Kind::Setup: {
       int size = qrReady_ ? qrcodegen_getSize(qr_) : 0;
+#if UM_PANEL_ROWS < 64
+      if (size && size > layout::height) {  // a 32-row panel cannot show the code at one pixel a module: the network and the address in words
+        centredSmall(gfx, "JOIN WI-FI", 7, shade(kWhite, 255));
+        centredSmall(gfx, ssid_, 14, shade(kCyan, 255));
+        centredSmall(gfx, "THEN OPEN", 21, shade(kWhite, 255));
+        centredSmall(gfx, "192.168.4.1", 28, shade(kCyan, 255));
+      } else
+#endif
       if (size) {
         // The largest whole-pixel module size that fits (3 px for the smallest code, 63 px); the rest is the border
-        int scale = kSize / size;
+        int scale = layout::height / size;
         if (scale < 1) scale = 1;
-        int margin = (kSize - size * scale) / 2;
+        int margin = (kSize - size * scale) / 2, marginY = (layout::height - size * scale) / 2;
         uint16_t white = shade(kWhite, 255), background = now.page ? white : 0, module = now.page ? 0 : white;  // page 0: white on black
         gfx.fillScreen(background);
         for (int y = 0; y < size; ++y)
           for (int x = 0; x < size; ++x)
             if (qrcodegen_getModule(qr_, x, y))
-              gfx.fillRect(margin + x * scale, margin + y * scale, scale, scale, module);
+              gfx.fillRect(margin + x * scale, marginY + y * scale, scale, scale, module);
       } else {
         backdrop(gfx, 255);  // no code to show: the logo
       }

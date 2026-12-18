@@ -6,12 +6,13 @@
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include <ClockTime.h>
 #include "MlbTypes.h"
+#include <PanelLayout.h>
 
 // The pages of the MLB face. Everything is drawn through the facekit put/box helpers, so the face can slide one page
 // over another; the same code renders the native previews.
 namespace mlbview {
 
-constexpr int kGamesPerPage = 4, kStandingsPerPage = 8;
+constexpr int kGamesPerPage = layout::height < 64 ? 3 : 4, kStandingsPerPage = layout::height < 64 ? 3 : 8;  // a 32-row panel shows three rows
 constexpr uint32_t kRunMs = 2600;
 
 // What is behind a page. A page draws its own unless the face asked otherwise (backgroundDrawnByFace) and drew it itself: two pages that share a
@@ -49,5 +50,14 @@ void drawClock(MatrixPanel_I2S_DMA &d, ClockTime *time, uint32_t ms, const mlb::
 void drawNextGame(MatrixPanel_I2S_DMA &d, ClockTime *time, const mlb::Fixture &fixture);
 // A run: the ball over the fence, +runs and the new score (ms since it began, 0 to kRunMs)
 void drawRun(MatrixPanel_I2S_DMA &d, const mlb::Game &game, bool home, int runs, uint32_t ms);
+
+#if UM_PANEL_ROWS < 64
+// The 32-row pages (TramDot and mini text, see CompactBoard.h): title row, then two team rows or four list rows
+void drawGameShort(MatrixPanel_I2S_DMA &d, const mlb::Game &game, ClockTime *time, bool flashAway, bool flashHome, bool favourite);
+void drawLineScoreShort(MatrixPanel_I2S_DMA &d, const mlb::Game &game, ClockTime *time);
+void drawTodayShort(MatrixPanel_I2S_DMA &d, const mlb::Snapshot &snap, const int *order, int count, const char *favourites, int page, ClockTime *time);
+void drawUpcomingShort(MatrixPanel_I2S_DMA &d, const mlb::Snapshot &snap, const char *favourites, ClockTime *time, uint32_t elapsed, uint32_t groupMs);
+void drawStandingsShort(MatrixPanel_I2S_DMA &d, const mlb::Table &table, bool american, const char *favourites, int page);
+#endif
 
 }  // namespace mlbview

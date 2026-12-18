@@ -4,6 +4,7 @@
 // Grew out of the Pac-Man clockface of Clockwise (MIT, see THIRD_PARTY_NOTICES.md) as extended in clockwizer.
 #include "Clockface.h"
 #include <FaceKit.h>
+#include <CompactDigit.h>
 #include <MiniFont.h>
 #include <Settings.h>
 
@@ -17,6 +18,18 @@ enum Block : uint8_t { EMPTY = 0, FOOD = 1, SUPER_FOOD = 4, NO_NODE = 9 };
 // The maze is a lattice of 8 x 7 lanes, 5 px wide and 8 px apart (walls of 3 px), with a wall of 1 px on the top and left edge of the
 // panel and 2 px on the right, and 1 px on the bottom. The clock box takes the middle of the middle row. Corridors are always one lane wide, and
 // the dots (junction, then every 4 px) sit on one grid in both directions.
+#if UM_PANEL_ROWS < 64
+// On a 32-row panel no clock sits in the maze: 8 x 8 lanes and only a small ghost house (4 lanes wide, 7 px tall) in the middle row
+const int NC = 8, NR = 8, NODES = NC * NR;
+const int XS[NC] = {1, 9, 17, 25, 33, 41, 49, 57};
+const int YS[NR] = {1, 9, 17, 25, 33, 41, 49, 57};
+const int MID = 3;
+const int BX0 = 17, BY0 = 25, BX1 = 45, BY1 = 31;          // the inside of the ghost house
+const int SLOT_COL0 = 2;                                   // the ghosts wait above lanes 2 to 5
+const int SLOT_X[4] = {17, 25, 33, 41}, SLOT_Y = BY1 - 5;
+const int TUNNEL_LEN = 13, LEVEL_X = BX0 + 1, LEVEL_Y = BY0 + 1, ROW_Y = BY1 - 5, SCORE_X = BX0 + 1, LIVES_X = BX1 - 17;
+const int OUT_R = 2, OUT_C = 4;
+#else
 const int NC = 8, NR = 7, NODES = NC * NR;
 const int XS[NC] = {1, 9, 17, 25, 33, 41, 49, 57};        // the lanes, sideways
 const int YS[NR] = {1, 9, 17, 29, 42, 50, 58};            // and down
@@ -26,18 +39,20 @@ const int TUNNEL_LEN = 13;                                 // pixels from the la
 const int LEVEL_X = BX0 + 1, LEVEL_Y = BY0 + 1;            // the level number, top left
 const int ROW_Y = BY1 - 5;                                 // the score (left) and the spare lives (right) sit on this row
 const int SCORE_X = BX0 + 1, LIVES_X = BX1 - 17;
+const int SLOT_COL0 = 1;                                   // the ghosts wait above lanes 1 to 4
 const int SLOT_X[4] = {9, 17, 25, 33}, SLOT_Y = BY1 - 5;   // the ghosts wait in a row at the bottom left of the box, over the score, each above a lane; the first one starts outside the box
 const int OUT_R = 2, OUT_C = 4;                            // where the first ghost starts, on the lane above the box
+#endif
 const unsigned long FREEZE_MS = 1000, CLEAR_MS = 2000, FLASH_MS = 250;   // everything stops FREEZE_MS when a ghost is eaten; the walls flash for CLEAR_MS when the maze is cleared
 const int START_R = 4, START_C = 3;                        // Pac-Man starts on the lane under the box, in the middle
 const int SPRITE = 5, GHOST_COUNT = 4;
 const int FLOOR_Y = BY1 + 1;                               // the wall under the box, where the ghosts leave
 const int START_LIVES = 3, MAX_LIVES = 4, EXTRA_LIFE_EVERY = 2000;   // a life more every 2000 points, up to three spares
 
-bool nodeExists(int r, int c) { return !(r == MID && c >= 1 && c <= NC - 2); }
+bool nodeExists(int r, int c) { return !(r == MID && c >= SLOT_COL0 && c <= NC - 1 - SLOT_COL0); }   // the box takes these lanes
 bool hOk(int r, int c) { return nodeExists(r, c) && nodeExists(r, c + 1); }
 bool vOk(int r, int c) { return nodeExists(r, c) && nodeExists(r + 1, c); }
-const int NODE_COUNT = NODES - (NC - 2);
+const int NODE_COUNT = NODES - (NC - 2 * SLOT_COL0);
 
 struct Links {
   bool h[NR][NC - 1];   // lane to the one on its right
@@ -146,7 +161,11 @@ int emptyExcess(const uint64_t open[64], int limit) {
 }
 
 // ---- making a maze, and making the next one look as little like the last as possible ----
+#if UM_PANEL_ROWS < 64
+const int TOTAL_LINKS = 99, MIN_CLOSED = 20, MIN_LOOPS = 13, MAX_EMPTY = 70;
+#else
 const int TOTAL_LINKS = 78, MIN_CLOSED = 16, MIN_LOOPS = 10, MAX_EMPTY = 70;
+#endif
 
 void randomCandidate(Links &l) {
   memset(&l, 0, sizeof(l));
@@ -497,7 +516,7 @@ bool ghostStart(int i, int &node, int &px, int &ban) {
   ban = -1;
   px = 0;
   if (g.mode == IN_HOUSE || g.mode == EXITING) {
-    node = nodeOf(START_R, g.slot + 1);
+    node = nodeOf(START_R, g.slot + SLOT_COL0);
     px = abs(g.x - ghostHomeX(i)) + max(0, YS[START_R] - g.y);
     if (g.mode == IN_HOUSE && g.leaveAt > millis()) px += (int)((g.leaveAt - millis()) / msAt(75));
     return true;
@@ -809,7 +828,7 @@ void ghostJunction(int i) {
 
   if (g.mode == EYES) {   // the shortest way to the lane under the box
     int dist[NODES];
-    dijkstra(dist, nullptr, nodeOf(START_R, 1), 0, -1, nullptr, 0);   // eyes always come back above the leftmost place
+    dijkstra(dist, nullptr, nodeOf(START_R, SLOT_COL0), 0, -1, nullptr, 0);   // eyes always come back above the leftmost place
     int best = -1, bestDist = INF;
     for (int d = 0; d < 4; d++) {
       int nr, nc, len;
@@ -889,7 +908,7 @@ void stepGhost(int i) {
     case ROAMING:
     case EYES: {
       if (nodeAt(g.x, g.y) >= 0) {
-        if (g.mode == EYES && rowAt(g.y) == START_R && colAt(g.x) == 1) {   // above the leftmost place: in, once no other ghost is using a hole
+        if (g.mode == EYES && rowAt(g.y) == START_R && colAt(g.x) == SLOT_COL0) {   // above the leftmost place: in, once no other ghost is using a hole
           bool busy = false;
           for (const Ghost &o : ghosts) if (o.mode == EXITING || o.mode == ENTERING) busy = true;
           if (busy) return;
@@ -1033,6 +1052,20 @@ const uint8_t PAC_SHAPE[2][25] = {
    1, 1, 1, 1, 0,
    0, 1, 1, 1, 1}};
 
+#if UM_PANEL_ROWS < 64
+// A 32-row panel shows the 64 x 64 maze through a 32 x 32 window on its right half, a camera that follows Pac-Man; everything the
+// game draws goes through these two, which move it by the camera and clip it to the window
+int camX = 16, camY = 16;
+const int VIEW_X = 32, VIEW = 32;
+void put(MatrixPanel_I2S_DMA &d, int x, int y, uint16_t c) {
+  x -= camX; y -= camY;
+  if (x >= 0 && x < VIEW && y >= 0 && y < VIEW) facekit::put(d, VIEW_X + x, y, c);
+}
+void box(MatrixPanel_I2S_DMA &d, int x, int y, int w, int h, uint16_t c) {
+  for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) put(d, x + i, y + j, c);
+}
+#endif
+
 // dying: 0 while he moves, then how far he has dissolved (0..1)
 void drawPacman(MatrixPanel_I2S_DMA &d, float dying) {
   for (int py = 0; py < SPRITE; py++) {
@@ -1158,6 +1191,95 @@ void Clockface::setup(ClockTime *dateTime) {
   lastDimStep = millis();
 }
 
+namespace {
+
+// The maze and the dots, then the ghosts and Pac-Man (on a 32-row panel seen through the camera window)
+void drawMaze(MatrixPanel_I2S_DMA &d) {
+  const uint16_t wallsNow = clearUntil && ((millis() - clearStart) / FLASH_MS) % 2 == 0 ? kWhite : wallColour;   // flashing white when the maze is cleared
+  for (int y = 0; y < 64; y++) {   // the walls
+    const uint64_t row = wallBits[y];
+    for (int x = 0; x < 64; x++) {
+      if (!((row >> x) & 1)) continue;
+      int len = 1;
+      while (x + len < 64 && ((row >> (x + len)) & 1)) len++;
+      box(d, x, y, len, 1, wallsNow);
+      x += len;
+    }
+  }
+  for (int r = 0; r < NR; r++) {   // the dots on the junctions
+    for (int c = 0; c < NC; c++) {
+      if (MAP[r][c] == FOOD) put(d, XS[c] + 2, YS[r] + 2, dotColour);
+      else if (MAP[r][c] == SUPER_FOOD && (millis() / 250) % 2 == 0) {   // a round power pellet in the colour of the dots, blinking
+        const int cx = XS[c] + 2, cy = YS[r] + 2;
+        const uint16_t soft = dim(dotColour, 140), faint = dim(dotColour, 60);   // the edge is dithered with dimmer pixels to look round
+        box(d, cx - 1, cy - 1, 3, 3, dotColour);
+        put(d, cx - 1, cy - 1, soft); put(d, cx + 1, cy - 1, soft); put(d, cx - 1, cy + 1, soft); put(d, cx + 1, cy + 1, soft);
+        put(d, cx - 2, cy, faint); put(d, cx + 2, cy, faint); put(d, cx, cy - 2, faint); put(d, cx, cy + 2, faint);
+      }
+    }
+  }
+  for (int i = 0; i < pillCount; i++) if (pills[i].alive) put(d, pills[i].x, pills[i].y, dotColour);
+}
+
+void drawActors(MatrixPanel_I2S_DMA &d) {
+  const bool flash = pac.powered && poweredLeft() < 2000 && (millis() / 200) % 2 == 0;
+  for (int i = 0; i < GHOST_COUNT; i++) if (!clearUntil && !(freezeUntil && i == freezeGhost) && !(i == 3 && level < FOURTH_GHOST_LEVEL && ghosts[i].mode == IN_HOUSE)) drawGhost(d, i, frightened(ghosts[i]), flash);
+  if (freezeUntil) {   // Pac-Man is gone for a moment and the points show where the ghost was
+    char points[8];
+    snprintf(points, sizeof(points), "%d", freezePoints);
+    const int width = (int)strlen(points) * 4 - 1;
+    drawText(d, points, constrain(ghosts[freezeGhost].x + 2 - width / 2, 0, 64 - width), ghosts[freezeGhost].y, 0x07FF);
+  } else if (deathUntil) {
+    const float t = (float)(millis() - deathStart) / 1500.0f;
+    if (t < 0.9f) drawPacman(d, t < 0.3f ? 0.0f : (t - 0.3f) / 0.6f);
+  } else {
+    drawPacman(d, 0);
+  }
+}
+
+#if UM_PANEL_ROWS < 64
+// The camera keeps Pac-Man in the middle of the window, pixel for pixel, and stops at the edges of the maze
+void aimCamera() {
+  camX = constrain(pac.x + SPRITE / 2 - VIEW / 2, 0, 64 - VIEW);
+  camY = constrain(pac.y + SPRITE / 2 - VIEW / 2, 0, 64 - VIEW);
+}
+
+// The left half: hours over minutes, the score and three lives (spare bright, used dim); a ghost outside the window shows as two
+// pixels in its colour on the edge of the window, on the side where it is
+void drawSide(MatrixPanel_I2S_DMA &d, ClockTime *time) {
+  const int hour = time->getHour(), minute = time->getMinute();
+  const int w = 12, h = 11, x0 = 3, x1 = x0 + w + 2;
+  if (time->is24hFormat() || hour > 9) compactdigit::draw(d, hour / 10, x0, 1, w, h, 2, hoursColour);
+  compactdigit::draw(d, hour % 10, x1, 1, w, h, 2, hoursColour);
+  compactdigit::draw(d, minute / 10, x0, 13, w, h, 2, minutesColour);
+  compactdigit::draw(d, minute % 10, x1, 13, w, h, 2, minutesColour);
+  char text[8];
+  snprintf(text, sizeof(text), "%ld", score % 10000);   // four digits, the lives need the rest of the row
+  facekit::miniText(d, text, 1, 26, kWhite);
+  const int spare = lives > 1 ? min(lives - 1, 3) : 0;
+  static const uint8_t LIFE[5] = {0x6, 0xF, 0xC, 0xF, 0x6};   // 4 x 5, mouth to the right
+  for (int i = 0; i < MAX_LIVES - 1; i++)
+    for (int py = 0; py < 5; py++)
+      for (int px = 0; px < 4; px++)
+        if (LIFE[py] >> (3 - px) & 1) facekit::put(d, 18 + i * 5 + px, 26 + py, i < spare ? kYellow : dim(kYellow, 40));
+
+  const bool flash = pac.powered && poweredLeft() < 2000 && (millis() / 200) % 2 == 0;
+  for (int i = 0; i < GHOST_COUNT; i++) {
+    const Ghost &g = ghosts[i];
+    if (g.mode == IN_HOUSE || g.mode == EYES || g.mode == ENTERING || clearUntil) continue;
+    const int gx = g.x + 2 - camX, gy = g.y + 2 - camY;
+    if (gx >= -2 && gx < VIEW + 2 && gy >= -2 && gy < VIEW + 2) continue;   // (partly) in view
+    const uint16_t c = frightened(g) ? (flash ? 0xFFFF : 0x001F) : ghostColours[i];
+    const int ex = constrain(gx, 0, VIEW - 1), ey = constrain(gy, 0, VIEW - 1);
+    const bool side = gx < 0 || gx >= VIEW;   // on a side edge: two pixels down it, otherwise along the top or bottom
+    facekit::put(d, VIEW_X + ex, ey, c);
+    facekit::put(d, VIEW_X + (side ? ex : min(ex + 1, VIEW - 1)), side ? min(ey + 1, VIEW - 1) : ey, c);
+  }
+}
+#endif
+
+}  // namespace
+
 void Clockface::update() {
   MatrixPanel_I2S_DMA &d = *_display;
   refreshColours();
@@ -1190,45 +1312,15 @@ void Clockface::update() {
 
   // ---- the picture ----
   d.fillScreen(0);
-  const uint16_t wallsNow = clearUntil && ((millis() - clearStart) / FLASH_MS) % 2 == 0 ? kWhite : wallColour;   // flashing white when the maze is cleared
-  for (int y = 0; y < 64; y++) {   // the walls
-    const uint64_t row = wallBits[y];
-    for (int x = 0; x < 64; x++) {
-      if (!((row >> x) & 1)) continue;
-      int len = 1;
-      while (x + len < 64 && ((row >> (x + len)) & 1)) len++;
-      box(d, x, y, len, 1, wallsNow);
-      x += len;
-    }
-  }
-  for (int r = 0; r < NR; r++) {   // the dots on the junctions
-    for (int c = 0; c < NC; c++) {
-      if (MAP[r][c] == FOOD) put(d, XS[c] + 2, YS[r] + 2, dotColour);
-      else if (MAP[r][c] == SUPER_FOOD && (millis() / 250) % 2 == 0) {   // a round power pellet in the colour of the dots, blinking
-        const int cx = XS[c] + 2, cy = YS[r] + 2;
-        const uint16_t soft = dim(dotColour, 140), faint = dim(dotColour, 60);   // the edge is dithered with dimmer pixels to look round
-        box(d, cx - 1, cy - 1, 3, 3, dotColour);
-        put(d, cx - 1, cy - 1, soft); put(d, cx + 1, cy - 1, soft); put(d, cx - 1, cy + 1, soft); put(d, cx + 1, cy + 1, soft);
-        put(d, cx - 2, cy, faint); put(d, cx + 2, cy, faint); put(d, cx, cy - 2, faint); put(d, cx, cy + 2, faint);
-      }
-    }
-  }
-  for (int i = 0; i < pillCount; i++) if (pills[i].alive) put(d, pills[i].x, pills[i].y, dotColour);
-
+#if UM_PANEL_ROWS < 64
+  aimCamera();
+  drawMaze(d);
+  drawActors(d);
+  drawSide(d, _dateTime);
+#else
+  drawMaze(d);
   drawBox(d, _dateTime);
-
-  const bool flash = pac.powered && poweredLeft() < 2000 && (millis() / 200) % 2 == 0;
-  for (int i = 0; i < GHOST_COUNT; i++) if (!clearUntil && !(freezeUntil && i == freezeGhost) && !(i == 3 && level < FOURTH_GHOST_LEVEL && ghosts[i].mode == IN_HOUSE)) drawGhost(d, i, frightened(ghosts[i]), flash);
-  if (freezeUntil) {   // Pac-Man is gone for a moment and the points show where the ghost was
-    char points[8];
-    snprintf(points, sizeof(points), "%d", freezePoints);
-    const int width = (int)strlen(points) * 4 - 1;
-    drawText(d, points, constrain(ghosts[freezeGhost].x + 2 - width / 2, 0, 64 - width), ghosts[freezeGhost].y, 0x07FF);
-  } else if (deathUntil) {
-    const float t = (float)(millis() - deathStart) / 1500.0f;
-    if (t < 0.9f) drawPacman(d, t < 0.3f ? 0.0f : (t - 0.3f) / 0.6f);
-  } else {
-    drawPacman(d, 0);
-  }
+  drawActors(d);
+#endif
   d.flipDMABuffer();
 }

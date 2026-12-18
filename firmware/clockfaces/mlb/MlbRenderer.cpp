@@ -2,6 +2,7 @@
 // Required Notice: Copyright 2026 Joris Vandalon (https://github.com/vandalon/clockwizer)
 // See LICENSE_SCOPE.md; upstream and third-party portions retain their licences.
 #include "MlbRenderer.h"
+#include <CompactBoard.h>
 
 #include <BoldFont.h>
 #include <FaceKit.h>
@@ -505,7 +506,11 @@ uint32_t pageLength(const mlb::Snapshot &snap, ClockTime *time, uint32_t groupMs
   return std::min<uint32_t>(65000, std::max<uint32_t>(std::max<uint32_t>(column, rankPagesTotal(snap) * groupMs), groupMs));
 }
 
+#if UM_PANEL_ROWS < 64
+uint16_t upcomingMs(const mlb::Snapshot &snap, ClockTime *, uint16_t pageMs) { return (uint16_t)std::min<uint32_t>(65000, std::max<uint32_t>(1, (std::min<int>(snap.nextCount, kFixtureCap) + 2) / 3) * pageMs); }  // three games at a time
+#else
 uint16_t upcomingMs(const mlb::Snapshot &snap, ClockTime *time, uint16_t pageMs) { return (uint16_t)pageLength(snap, time, pageMs); }
+#endif
 
 int standingsPages(const mlb::Table &table) { return table.count ? (table.count + kStandingsPerPage - 1) / kStandingsPerPage : 0; }
 
@@ -1344,5 +1349,103 @@ void drawRun(MatrixPanel_I2S_DMA &d, const mlb::Game &g, bool home, int runs, ui
   snprintf(other, sizeof(other), "%s %d", home ? g.away : g.home, otherScore);
   miniText(d, other, 4, 58, kDim);
 }
+
+#if UM_PANEL_ROWS < 64
+// ---- the 32-row pages ----
+void drawGameShort(MatrixPanel_I2S_DMA &d, const mlb::Game &g, ClockTime *time, bool flashAway, bool flashHome, bool favourite) {
+  char text[32];
+  uint16_t colour;
+  status(g, time, text, sizeof(text), colour, true);
+  compactboard::title(d, "MLB", kOrange, text, colour);
+  const bool started = g.state != mlb::Pre;
+  const bool awayLeads = g.awayScore > g.homeScore, homeLeads = g.homeScore > g.awayScore;
+  char score[8];
+  snprintf(score, sizeof(score), "%d", g.awayScore);
+  if (started) compactboard::teamRow(d, 9, g.away, g.awayColor, score, flashAway ? kLive : awayLeads || g.state == mlb::Live ? kText : kMid, favourite, kFav);
+  else compactboard::teamRow(d, 9, g.away, g.awayColor, g.awayRecord, kDim, favourite, kFav);
+  snprintf(score, sizeof(score), "%d", g.homeScore);
+  if (started) compactboard::teamRow(d, 18, g.home, g.homeColor, score, flashHome ? kLive : homeLeads || g.state == mlb::Live ? kText : kMid, favourite, kFav);
+  else compactboard::teamRow(d, 18, g.home, g.homeColor, g.homeRecord, kDim, favourite, kFav);
+  if (g.state == mlb::Live) {  // the outs as three dots, runners as three small squares on the bottom row
+    for (int i = 0; i < 3; i++) box(d, 2 + i * 4, 28, 2, 2, i < g.outs ? kRed : dim(kDim, 90));
+    static const int bx[3] = {58, 54, 50};  // first, second, third (a row, right to left)
+    for (int i = 0; i < 3; i++) box(d, bx[i], 28, 2, 2, g.bases >> i & 1 ? kText : dim(kDim, 90));
+  } else if (g.state == mlb::Final) {
+    compactboard::bar(d, 1.0f, kDim, dim(kDim, 90));
+  }
+}
+
+void drawLineScoreShort(MatrixPanel_I2S_DMA &d, const mlb::Game &g, ClockTime *time) {
+  char text[32];
+  uint16_t colour;
+  status(g, time, text, sizeof(text), colour, true);
+  compactboard::title(d, "MLB", kOrange, text, colour);
+  const int shown = 7, last = std::max<int>(shown, std::min<int>(g.inning, mlb::kInnings)), first = last - shown;  // the last seven innings fit
+  for (int team = 0; team < 2; team++) {
+    const int y = 9 + team * 9;
+    tramText(d, team ? g.home : g.away, 2, y, team ? g.homeColor : g.awayColor);
+    const uint8_t *runs = team ? g.homeRuns : g.awayRuns;
+    const int played = team ? g.homeInnings : g.awayInnings;
+    for (int i = first; i < last; i++) {
+      char one[4];
+      if (i < played) snprintf(one, sizeof(one), "%d", runs[i] > 9 ? 9 : runs[i]);
+      else strlcpy(one, "-", sizeof(one));
+      miniText(d, one, 22 + (i - first) * 4, y + 1, i < played ? kMid : dim(kDim, 120));
+    }
+    snprintf(text, sizeof(text), "%d", team ? g.homeScore : g.awayScore);
+    compactboard::rightText(d, text, W - 2, y, kText);
+  }
+}
+
+void drawTodayShort(MatrixPanel_I2S_DMA &d, const mlb::Snapshot &snap, const int *order, int count, const char *favourites, int page, ClockTime *time) {
+  const int pages = gamePages(count);
+  char text[32] = "";
+  if (pages > 1) snprintf(text, sizeof(text), "%d/%d", page + 1, pages);
+  compactboard::title(d, "TODAY", kOrange, text, kDim);
+  for (int row = 0; row < kGamesPerPage && page * kGamesPerPage + row < count; row++) {
+    const mlb::Game &g = snap.games[order[page * kGamesPerPage + row]];
+    char teams[24], right[24];
+    uint16_t colour;
+    snprintf(teams, sizeof(teams), "%.3s %.3s", g.away, g.home);
+    if (g.state == mlb::Pre) status(g, time, right, sizeof(right), colour, true);
+    else snprintf(right, sizeof(right), "%d-%d", g.awayScore, g.homeScore);
+    compactboard::listRow(d, row, teams, g.state == mlb::Live ? kLive : kText, right, g.state == mlb::Final ? kMid : kText, hasFavourite(favourites, g), kFav);
+  }
+}
+
+void drawUpcomingShort(MatrixPanel_I2S_DMA &d, const mlb::Snapshot &snap, const char *favourites, ClockTime *time, uint32_t elapsed, uint32_t groupMs) {
+  const int n = std::min<int>(snap.nextCount, kFixtureCap), groups = (n + compactboard::kRows - 1) / compactboard::kRows;
+  if (!groups) { compactboard::title(d, "MLB", kOrange, "NO GAMES", kDim); return; }
+  const int first = (int)(elapsed / groupMs) % groups * compactboard::kRows;
+  static const char *const days[7] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+  struct tm local;
+  time_t t = time->utcToLocal((time_t)snap.next[first].start);
+  gmtime_r(&t, &local);
+  compactboard::title(d, days[local.tm_wday], kPastel, "NEXT", kDim);
+  for (int row = 0; row < compactboard::kRows && first + row < n; row++) {
+    const mlb::Fixture &f = snap.next[first + row];
+    char teams[24], when[16];
+    snprintf(teams, sizeof(teams), "%.3s %.3s", f.away, f.home);
+    firstPitch(time, (int64_t)f.start, when, sizeof(when));
+    const bool fav = isFavourite(favourites, f.away) || isFavourite(favourites, f.home);
+    compactboard::listRow(d, row, teams, kText, when, kMid, fav, kFav);
+  }
+}
+
+void drawStandingsShort(MatrixPanel_I2S_DMA &d, const mlb::Table &table, bool american, const char *favourites, int page) {
+  char text[32] = "";
+  const int pages = standingsPages(table);
+  if (pages > 1) snprintf(text, sizeof(text), "%d/%d", page + 1, pages);
+  compactboard::title(d, american ? "AL" : "NL", kPastel, text, kDim);
+  for (int row = 0; row < kStandingsPerPage && page * kStandingsPerPage + row < table.count; row++) {
+    const int rank = page * kStandingsPerPage + row;
+    const mlb::Standing &s = table.rows[rank];
+    char left[24], record[24];
+    snprintf(left, sizeof(left), "%d %s", rank + 1, s.abbr);
+    snprintf(record, sizeof(record), "%d-%d", s.wins, s.losses);
+    compactboard::listRow(d, row, left, rank < 6 ? kText : kDim, record, kMid, isFavourite(favourites, s.abbr), kFav);
+  }
+}
+#endif
 
 }  // namespace mlbview

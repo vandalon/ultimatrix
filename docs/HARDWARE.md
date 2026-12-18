@@ -14,7 +14,7 @@ How to connect an ESP32 to a 64×64 HUB75 LED panel and power it. For flashing t
 | USB data cable | For the first flash. Charge-only cables do not work. |
 | Optional: LDR and 10 kΩ resistor | For automatic brightness. |
 
-Also supported: the Adafruit Matrix Portal S3 (see [ESP32-S3](#esp32-s3)). Not supported: 64×32 panels, ESP32-S2, C3 and C6 boards, and classic ESP32 boards with PSRAM modules (WROVER, see [Pin conflicts](#pin-conflicts)).
+Also supported: the Adafruit Matrix Portal S3 (see [ESP32-S3](#esp32-s3)). Not supported: ESP32-S2, C3 and C6 boards, and classic ESP32 boards with PSRAM modules (WROVER, see [Pin conflicts](#pin-conflicts)).
 
 ## ESP32-S3
 
@@ -223,4 +223,19 @@ If the board refuses to boot only with the panel plugged in, disconnect the HUB7
 
 ## Chaining and other sizes
 
-The firmware supports a single 64×64 panel. Chains of several panels and 64×32 panels are not supported.
+The firmware supports a single 64×64 panel. Chains of several panels are not supported.
+
+A single 64×32 panel (64 columns, 32 rows, 1/16 scan, no E line) is supported in a separate build: `UM_PANEL_ROWS=32 firmware/tools/idf.sh <face> build` (output in `build/<face>-r32`; CMake option `ULTIMATRIX_PANEL_ROWS`). The default stays 64 rows. The browser flasher has a panel-size choice (64×64 or 64×32) and every release ships both images of every face; updates over Wi-Fi only offer the image for the clock's own panel height (see [UPDATES.md](UPDATES.md)).
+
+What a 32-row build shows:
+
+- **Own 32-row layout:** every face. Time in Words, Tetris (the clock: the time in blocks as big as on 64 rows with the date as text under it; the game), Pong (weekday and date in the middle of the top bar), Invaders (two rows of invaders that start right under the clock, low shields, the mystery ship only once the invaders have come down far enough, four life squares with the used ones dim, an extra ship every 750 points instead of 1500, no wave message, only GAME OVER), the migration bridge, the boot screens and the WLED effects were redrawn for 32 rows; Home, Football, F1, MotoGP, NBA, MLB, NFL, Pac-Man, Mario and Luigi are trimmed:
+  - **Mario, Luigi:** the same world on a shorter ground; the time is in four small one-digit blocks (a pair each for the hours and the minutes) in the game's number style, the day of the month top left and the month number top right; there is no weekday or coin counter, and play yourself works as before.
+  - **Pac-Man:** the full game runs on a 64 x 64 maze of 8 x 8 lanes with only a small ghost house in the middle (no clock box), and the right half of the panel shows a 32 x 32 window of it that keeps Pac-Man in the middle. A ghost outside the window shows as two pixels in its colour on the edge of the window. The left half shows the hours over the minutes, the score (four digits) and three lives (spare ones bright, used ones dim). The level is not shown.
+  - **Home:** the header, then two or four tiles (two plus up to four state icons when one is lit), a divider one row higher than on 64 rows, with clear rows between the lines; Energy shows two rows and the tariff strip but no bars; Devices, Status and the alerts have compact versions. There is no Now playing page and album art is not fetched or shown on this panel.
+  - **Football:** only live matches and the big clock. A live match is the top part of the 64-row live view (strip with competition, minute and clock, shirts either side of the flip-tile score, names, a one-row time bar along the bottom); goal and card marks and shootout rows are left out. The clock is the 64-row flip tiles and colours over the stands, boarding and grass, with the ball passing in front and a crowd that slowly dims and comes up again. When competitions are chosen, each chosen competition's whole table (place, three-letter team code, points) scrolls along the top row, one competition after the other, and the clock sits under it; with none chosen the clock is centred.
+  - **F1, MotoGP:** the session pages are a header (session name and flag), then a list of five rows of three-letter codes: the first place stays in the top row while the others scroll on (four at a time), and the idle page shows the next race. Standings pages use the same rows.
+  - **NBA:** live games (title row, two team rows with colour bars and a quarter bar) and the big clock: hours in white and minutes in orange (no colon) over the 64-row crowd, boards, wood floor and a ball that dribbles, rolls and hops across it. With favourite or table settings on, the East and West top five (colour bar and name) take turns on the right.
+  - **MLB, NFL:** only live games and the big clock: a title row and two team rows per live game, otherwise the clock (thin seven-stroke digits over a crowd and a floor, with the sport's ball moving along the floor: a bouncing basketball, a baseball that pauses halfway, a rolling football). No upcoming games, today lists, quarter or inning scores or tables, so the upcoming/table/idle settings have no effect. The basket, home-run and touchdown animations are left out.
+- Pictures from Home Assistant (notifications, DLNA, MQTT pixels) and the drawing/GIF editor stay 64×64; the panel shows their middle 32 rows.
+- The boot screens have 32-row layouts of their own: the U squeezed into 32 rows with the Wi-Fi symbol in its opening, the address under the symbol, a one-line "UPDATE AVAILABLE", "UPDATING" with its bar, "NO TIME" with the address, and the first-run text page. The Wi-Fi setup QR code is shown at one pixel a module when it fits 32 rows, otherwise the screen names the network and the address (192.168.4.1) instead.

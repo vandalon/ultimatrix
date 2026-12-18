@@ -17,6 +17,8 @@ def build(work):
     gfx = FIRMWARE / "vendor/gfx"
     binary = work / "nba-preview"
     command = [os.environ.get("CXX", "c++"), "-std=c++17", "-O1", "-DARDUINO=100", "-w", "-DUM_NBA"]
+    if os.environ.get("UM_PANEL_ROWS"):  # UM_PANEL_ROWS=32 renders the 64x32 pages
+        command.append(f"-DUM_PANEL_ROWS={os.environ['UM_PANEL_ROWS']}")
     for include in (HERE / "shim", HERE, gfx, FIRMWARE / "clockfaces/nba", FIRMWARE / "lib/faces", FIRMWARE / "lib/core", FIRMWARE / "lib/nba-feed"):
         command += ["-I", str(include)]
     command += [str(HERE / "nba.cpp"), str(gfx / "Adafruit_GFX.cpp"), str(FIRMWARE / "clockfaces/nba/NbaRenderer.cpp"), "-o", str(binary)]

@@ -95,6 +95,25 @@ int main(int argc, char **argv) {
   }
   snap.american.count = snap.national.count = 15;
 
+#if UM_PANEL_ROWS < 64
+  {  // 32 rows: the compact pages
+    int order[mlb::kMaxGames];
+    const int n = mlbview::orderGames(snap, "TB", order);
+    auto shot = [&](const char *name) { capture(name); display.fillScreen(0); };
+    display.fillScreen(0);
+    mlbview::drawGameShort(display, live, &clockTime, false, false, false); shot("Live game");
+    mlbview::drawGameShort(display, second, &clockTime, false, true, true); shot("Live, home just scored, favourite");
+    mlbview::drawGameShort(display, coming, &clockTime, false, false, false); shot("Game to come");
+    mlbview::drawGameShort(display, final, &clockTime, false, false, false); shot("Final");
+    mlbview::drawLineScoreShort(display, live, &clockTime); shot("Line score, live");
+    mlbview::drawLineScoreShort(display, extra, &clockTime); shot("Line score, extra innings");
+    mlbview::drawTodayShort(display, snap, order, n, "TB", 0, &clockTime); shot("Today's games");
+    mlbview::drawUpcomingShort(display, snap, "NYY", &clockTime, 0, 8000); shot("Coming games");
+    mlbview::drawStandingsShort(display, snap.american, true, "NYY", 0); shot("AL table");
+    mlbview::drawStandingsShort(display, snap.national, false, "LAD", 1); shot("NL table, page 2");
+    return 0;
+  }
+#endif
   if (argc > 3 && std::string(argv[2]) == "ball") {
     if (const char *when = getenv("PREVIEW_TIME")) {
       struct tm tmv = {};

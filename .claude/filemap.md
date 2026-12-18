@@ -13,7 +13,7 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 16 clock fa
 - docs/photos/: real-panel Home Assistant photos (connecting, home, energy, now playing; 1000 px) shown in a row at the top of README
 - docs/previews/: README GIFs (quickstart.gif: flash/Wi-Fi/face-picker intro, built by firmware/tools/preview/quickstart.py) and welcome-preview.html (standalone welcome mockup)
 - hardware/enclosure/: parametric OpenSCAD P3/P2.5 casing prototype, optical grid samples, STL exports and fit limitations
-- web-flasher/index.html: ESP Web Tools installer; uses generated firmware/<mode>/manifest.json payloads
+- web-flasher/index.html: ESP Web Tools installer with a panel-size choice (64x64 / 64x32); uses generated firmware/<mode>[-r32]/manifest.json payloads
 
 ## firmware/
 - CMakeLists.txt, main/idf_component.yml: ESP-IDF project and Arduino dependency
@@ -50,6 +50,9 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 16 clock fa
 - FirmwareUpdate.cpp/.h, UpdateTrust.h: OTA update + trust/verification
 - TimeService, ClockTime, NightClock, SunTimes: time, timezone, night mode, sunrise/sunset; NightClock also draws a binary variant (Settings::nightBinary, NVS nightBin)
 - PanelTier.h: the panel colour quality (8 bit, 20 MHz, 100 Hz; a light one for the update-only boot); no levels or fall-back
+- CompactClock.h: 32-row big clock (thin seven-stroke digits) + date: the idle page of the sports faces on 32 rows (UM_PANEL_ROWS=32, set by ULTIMATRIX_PANEL_ROWS in CMake / UM_PANEL_ROWS=32 for tools/idf.sh, build/<mode>-r32); every face has a 32-row layout of its own (kShort / layout::height branches; f1 uses its older shortPanel() pages, pacman a camera window on its maze beside the clock); WLED effects fill layout::height rows (wled::kRows). PanelLayout.h holds width/height/imageTop
+- CompactBoard.h: the 32-row pages of the NBA, MLB, NFL (and Football) faces: TramDot title row (y 1), two team rows, three mini-font list rows (1 px clear top and bottom), progress bar
+- CompactDigit.h: the 32-row big digits (seven strokes of one thickness, outer corners cut) and colon; used by CompactClock.h and the 32-row Pac-Man clock
 - DisplayControl, PanelLayout, BootScreen, ScreenTimer, FlipDigits, NumericFont, LapFonts: display/panel helpers, fonts
 - TelnetConsole.cpp/.h, Console.h: remote logging console
 - ScreenPng.h: bounded 192x192 indexed PNG encoder (kScale 3) from 64x64 display rows; square LED gaps, fixed DEFLATE runs/repeated cells/rows, no large framebuffer or zlib window
@@ -100,9 +103,9 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 16 clock fa
 ### tools/
 - idf.sh, setup-idf.sh: per-mode IDF command wrapper and SDK setup; UM_TARGET=esp32s3 builds into build/<mode>-s3
 - build-bridge.sh: builds/packages the migration bridge image
-- build-webflasher.sh: copies the flash parts (kept separate so NVS settings survive) and writes ESP Web Tools manifests into web-flasher/firmware/ (generated)
+- build-webflasher.sh: copies the flash parts per mode, chip and panel size (kept separate so NVS settings survive; build/<mode>[-s3][-r32] -> web-flasher/firmware/<mode>[-r32]/) and writes ESP Web Tools manifests (generated)
 - release-notes.py: release notes for a tag from the commit messages since the previous tag (stable: previous stable); CI puts them on the GitHub release (beta tags get a file-less pre-release); the settings update banner links to it
-- package-firmware.py: packages application images and signed OTA manifests into dist/ (generated)
+- package-firmware.py: packages application images and signed OTA manifests into dist/ (generated); 64x32 images are published as <mode>-r32 with a signed "rows":32 that FirmwareUpdate.cpp checks
 - check-nvs-keys.py: fails when a key stored in the "ultimatrix" NVS namespace is missing from kKnownKeys (main.cpp) or the Home cleanup list; runs in CI
 - check-static-ram.py: post-build check that fails a face above the 62 KB static RAM budget (hooked in firmware/CMakeLists.txt)
 - hue-test.sh: steps the clock through panel brightness levels with the POST /api/hue-test swatch grid (8 hues x 8 values); WG/WB env set the low-light channel weights
@@ -115,6 +118,7 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 16 clock fa
 - preview/radar.cpp, preview/radar.py: Radar face with the real RadarRenderer and made-up aircraft, contact sheet via ffmpeg; --gif, --thumb (web/faces/radar.png), --web-gif (LED-dot GIF; web-flasher/img/radar.gif is that GIF shrunk with ffmpeg to 10 fps, 96 colours); the Binary web-flasher GIF comes from faces.py --face binary --size 256
 - gen_icons.py: renders BootScreen's U logo into web app icons
 - gen_tzdb.py, zones.csv: generate the build-time timezone table from zone rules
+- preview/compact.cpp: the 32-row stand-in clock as a contact sheet; UM_PANEL_ROWS=32 also works for faces.py/showcase.py/nba.py/mlb.py (shim height follows it; nba/mlb render the drawGameShort etc. pages)
 - preview/faces.cpp, preview/faces.py, preview/faces-scenarios.h: native pixel-art face runner, GIF generation and scenarios
 - preview/boot.cpp, preview/showcase.cpp, preview/showcase.py, preview/showcase-data.json: native boot/sports/Tetris previews and sample snapshots
 - preview/birthday.cpp, preview/birthday.py: native birthday-screen render to GIF

@@ -2,6 +2,7 @@
 // Required Notice: Copyright 2026 Joris Vandalon (https://github.com/vandalon/clockwizer)
 // See LICENSE_SCOPE.md; upstream and third-party portions retain their licences.
 #include "NflRenderer.h"
+#include <CompactBoard.h>
 
 #include <BoldFont.h>
 #include <FaceKit.h>
@@ -462,7 +463,11 @@ uint32_t pageLength(const nfl::Snapshot &snap, ClockTime *time, uint32_t groupMs
 }
 }  // namespace
 
+#if UM_PANEL_ROWS < 64
+uint16_t upcomingMs(const nfl::Snapshot &snap, ClockTime *, uint16_t pageMs) { return (uint16_t)std::min<uint32_t>(65000, std::max<uint32_t>(1, (std::min<int>(snap.nextCount, kFixtureCap) + 2) / 3) * pageMs); }  // three games at a time
+#else
 uint16_t upcomingMs(const nfl::Snapshot &snap, ClockTime *time, uint16_t pageMs) { return (uint16_t)pageLength(snap, time, pageMs); }
+#endif
 
 int standingsPages(const nfl::Table &table) { return table.count ? (table.count + kStandingsPerPage - 1) / kStandingsPerPage : 0; }
 
@@ -951,5 +956,94 @@ void drawScore(MatrixPanel_I2S_DMA &d, const nfl::Game &g, bool home, int points
   // the ball rolls and tumbles along the bottom
   footballBig(d, (int)(8 + 48 * t), 55, -0.5f + t * 9.0f);
 }
+
+#if UM_PANEL_ROWS < 64
+// ---- the 32-row pages ----
+namespace {
+void shortStatus(const nfl::Game &g, ClockTime *time, char *out, size_t size, uint16_t &colour) {
+  if (g.state == nfl::Pre) { kickoff(time, g.start, out, size); colour = kDim; }  // the day is left out: it would run into the label
+  else statusLabel(g, time, out, size, colour);
+}
+}  // namespace
+
+void drawGameShort(MatrixPanel_I2S_DMA &d, const nfl::Game &g, ClockTime *time, bool flashAway, bool flashHome, bool favourite) {
+  char text[32];
+  uint16_t colour;
+  shortStatus(g, time, text, sizeof(text), colour);
+  if (g.state == nfl::Live && !g.halftime && !g.delayed) {  // the quarter and the clock
+    snprintf(text, sizeof(text), "Q%d %s", g.quarter > 4 ? 5 : g.quarter, g.clock);
+    if (g.quarter > 4) snprintf(text, sizeof(text), "OT %s", g.clock);
+  }
+  compactboard::title(d, "NFL", kGold, text, colour);
+  const bool started = g.state != nfl::Pre;
+  const bool awayLeads = g.awayScore > g.homeScore, homeLeads = g.homeScore > g.awayScore;
+  char score[8];
+  snprintf(score, sizeof(score), "%d", g.awayScore);
+  if (started) compactboard::teamRow(d, 9, g.away, g.awayColor, score, flashAway ? kLive : awayLeads || g.state == nfl::Live ? kText : kMid, favourite, kFav);
+  else compactboard::teamRow(d, 9, g.away, g.awayColor, g.awayRecord, kDim, favourite, kFav);
+  snprintf(score, sizeof(score), "%d", g.homeScore);
+  if (started) compactboard::teamRow(d, 18, g.home, g.homeColor, score, flashHome ? kLive : homeLeads || g.state == nfl::Live ? kText : kMid, favourite, kFav);
+  else compactboard::teamRow(d, 18, g.home, g.homeColor, g.homeRecord, kDim, favourite, kFav);
+  if (g.state == nfl::Live && g.possession) box(d, 0, g.possession == 1 ? 10 : 19, 1, 5, kGold);  // the team with the ball
+  if (g.state == nfl::Live) {  // "3RD&7 GB 25", in red inside the 20
+    char down[8], line[24];
+    downText(g, down, sizeof(down));
+    snprintf(line, sizeof(line), down[0] ? "%s %s" : "%s", down[0] ? down : g.spot, g.spot);
+    miniText(d, line, 2, 27, g.redZone ? rgb(230, 50, 50) : kMid);
+  }
+}
+
+void drawLineScoreShort(MatrixPanel_I2S_DMA &d, const nfl::Game &g, ClockTime *time) {
+  char text[32];
+  uint16_t colour;
+  shortStatus(g, time, text, sizeof(text), colour);
+  compactboard::title(d, "NFL", kGold, text, colour);
+  const int periods = std::max<int>(4, std::min<int>(g.periods, nfl::kPeriods)), first = periods > 4 ? periods - 4 : 0;  // the last four periods fit
+  for (int team = 0; team < 2; team++) {
+    const int y = 9 + team * 9;
+    miniText(d, team ? g.home : g.away, 2, y + 1, team ? g.homeColor : g.awayColor);
+    for (int p = first; p < periods; p++) {
+      char one[6];
+      if (p < g.periods) snprintf(one, sizeof(one), "%d", team ? g.homePoints[p] : g.awayPoints[p]);
+      else strlcpy(one, "-", sizeof(one));
+      miniText(d, one, 16 + (p - first) * 8, y + 1, p < g.periods ? kMid : dim(kDim, 120));
+    }
+    snprintf(text, sizeof(text), "%d", team ? g.homeScore : g.awayScore);
+    compactboard::rightText(d, text, W - 2, y, kText);
+  }
+}
+
+void drawUpcomingShort(MatrixPanel_I2S_DMA &d, const nfl::Snapshot &snap, const char *favourites, ClockTime *time, uint32_t elapsed, uint32_t groupMs) {
+  const int n = std::min<int>(snap.nextCount, kFixtureCap), groups = (n + compactboard::kRows - 1) / compactboard::kRows;
+  if (!groups) { compactboard::title(d, "NFL", kGold, "NO GAMES", kDim); return; }
+  const int first = (int)(elapsed / groupMs) % groups * compactboard::kRows;
+  compactboard::title(d, dayNameOf(time, snap.next[first].start), kPastel, "NEXT", kDim);
+  for (int row = 0; row < compactboard::kRows && first + row < n; row++) {
+    const nfl::Fixture &f = snap.next[first + row];
+    char teams[24], when[16];
+    snprintf(teams, sizeof(teams), "%.3s %.3s", f.away, f.home);
+    kickoff(time, (int64_t)f.start, when, sizeof(when));
+    const bool fav = isFavourite(favourites, f.away) || isFavourite(favourites, f.home);
+    compactboard::listRow(d, row, teams, kText, when, kMid, fav, kFav);
+  }
+}
+
+void drawStandingsShort(MatrixPanel_I2S_DMA &d, const nfl::Table &table, bool afc, const char *favourites, int page) {
+  char text[32] = "";
+  const int pages = standingsPages(table);
+  if (pages > 1) snprintf(text, sizeof(text), "%d/%d", page + 1, pages);
+  compactboard::title(d, afc ? "AFC" : "NFC", kPastel, text, kDim);
+  const int first = std::min(page * kStandingsPerPage, std::max(0, (int)table.count - kStandingsPerPage));
+  for (int row = 0; row < kStandingsPerPage && first + row < table.count; row++) {
+    const int rank = first + row;
+    const nfl::Standing &s = table.rows[rank];
+    char left[24], record[24];
+    snprintf(left, sizeof(left), "%d %s", rank + 1, s.abbr);
+    if (s.ties) snprintf(record, sizeof(record), "%d-%d-%d", s.wins, s.losses, s.ties);
+    else snprintf(record, sizeof(record), "%d-%d", s.wins, s.losses);
+    compactboard::listRow(d, row, left, rank < 7 ? kText : kDim, record, kMid, isFavourite(favourites, s.abbr), kFav);
+  }
+}
+#endif
 
 }  // namespace nflview

@@ -6,12 +6,13 @@
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include <ClockTime.h>
 #include "NbaTypes.h"
+#include <PanelLayout.h>
 
 // The pages of the NBA face. Everything is drawn through the facekit put/box helpers, so the face can slide one page
 // over another; the same code renders the native previews.
 namespace nbaview {
 
-constexpr int kGamesPerPage = 4, kStandingsPerPage = 8;
+constexpr int kGamesPerPage = layout::height < 64 ? 3 : 4, kStandingsPerPage = layout::height < 64 ? 3 : 8;  // a 32-row panel shows three rows
 constexpr uint32_t kBasketMs = 2600;
 
 // What is behind a page. A page draws its own unless the face asked otherwise (backgroundDrawnByFace) and drew it itself: two pages
@@ -47,5 +48,15 @@ void drawClock(MatrixPanel_I2S_DMA &d, ClockTime *time, uint32_t ms, const char 
 void nextGameLine(ClockTime *time, const nba::Fixture &fixture, char *out, size_t size);
 // A basket: the ball into the net, +points and the new score (ms since it began, 0 to kBasketMs)
 void drawBasket(MatrixPanel_I2S_DMA &d, const nba::Game &game, bool home, int points, uint32_t ms);
+
+#if UM_PANEL_ROWS < 64
+// The 32-row pages (TramDot text, see CompactBoard.h): title row, then two team rows or three list rows
+void drawGameShort(MatrixPanel_I2S_DMA &d, const nba::Game &game, ClockTime *time, bool flashAway, bool flashHome, bool favourite);
+void drawClockShort(MatrixPanel_I2S_DMA &d, ClockTime *time, uint32_t ms, const nba::Snapshot *snap = nullptr, const char *favourites = nullptr);
+void drawQuartersShort(MatrixPanel_I2S_DMA &d, const nba::Game &game, ClockTime *time);
+void drawTodayShort(MatrixPanel_I2S_DMA &d, const nba::Snapshot &snap, const int *order, int count, const char *favourites, int page, ClockTime *time);
+void drawUpcomingShort(MatrixPanel_I2S_DMA &d, const nba::Snapshot &snap, const char *favourites, ClockTime *time, uint32_t elapsed, uint32_t groupMs);
+void drawStandingsShort(MatrixPanel_I2S_DMA &d, const nba::Table &table, bool east, const char *favourites, int page);
+#endif
 
 }  // namespace nbaview

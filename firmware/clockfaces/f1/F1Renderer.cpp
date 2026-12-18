@@ -40,7 +40,7 @@ static bool loadingDotVisible(const char *at, const char *dots) {
 unsigned long pageMs() { return max(3, (int)Settings::getInstance()->matchSecs) * 1000UL; }
 // How long the whole classification stays after a session, in seconds; 0 = until midnight (the football setting)
 uint32_t resultWindowSecs() { return Settings::getInstance()->resultMins * 60UL; }
-bool shortPanel() { return Settings::getInstance()->displayHeight == 32; }
+bool shortPanel() { return layout::height < 64 || Settings::getInstance()->displayHeight == 32; }
 
 // A neutral RGB565 colour at the lowest visible level in the driver's CIE table for this colour depth.
 #if defined(UM_PIXEL_DEPTH_BITS) && UM_PIXEL_DEPTH_BITS <= 5
@@ -356,21 +356,22 @@ static void drawHeaderMixed(MatrixPanel_I2S_DMA *d, const char *s, int x, int y,
 // While the times are still to come, a dot sits at the far right of the header and the text moves left to make room
 int dotShift = 0;
 
+static int headerW = W;  // the width of the header bar: all of the panel, but three quarters when the order stands beside it (32 rows)
 static void drawHeader(MatrixPanel_I2S_DMA *d, const char *left, const char *right, uint16_t fill, uint16_t ink, uint16_t tab = 0, uint16_t rightInk = 0, bool rightTime = false, uint16_t leftInk = 0) {
   if (!rightInk) rightInk = ink;
   if (!leftInk) leftInk = ink;
   int h = shortPanel() ? 8 : 9;
-  d->fillRect(0, 0, W, h, fill);
+  d->fillRect(0, 0, headerW, h, fill);
   if (tab) d->fillRect(0, 0, 2, h, tab);
   int x = tab ? 3 : 1;  // one pixel after the tab, or from the edge
-  int edge = W - 1 - (dotShift ? dotShift - 1 : 0);  // one pixel from the right edge, or from the red stripe of the failed times
-  if (left[0] && x + facekit::tramWidth(left) + 3 + headerTextWidth(right) + (W - edge) <= W) {  // the session name in TramDot, when it fits
+  int edge = headerW - 1 - (dotShift ? dotShift - 1 : 0);  // one pixel from the right edge, or from the red stripe of the failed times
+  if (left[0] && x + facekit::tramWidth(left) + 3 + headerTextWidth(right) + (headerW - edge) <= headerW) {  // the session name in TramDot, when it fits
     facekit::tramText(*d, left, x, 1, leftInk);
     drawHeaderMixed(d, right, edge - headerTextWidth(right), 1, rightInk, rightTime, fill);
-  } else if (x + headerTextWidth(left) + 3 + headerTextWidth(right) + (W - edge) <= W) {
+  } else if (x + headerTextWidth(left) + 3 + headerTextWidth(right) + (headerW - edge) <= headerW) {
     drawHeaderMixed(d, left, x, 1, leftInk);
     drawHeaderMixed(d, right, edge - headerTextWidth(right), 1, rightInk, rightTime, fill);
-  } else if (x + headerTextWidth(left) + 3 + textWidth(right) + (W - edge) <= W) {  // the left in the larger font, only the right small
+  } else if (x + headerTextWidth(left) + 3 + textWidth(right) + (headerW - edge) <= headerW) {  // the left in the larger font, only the right small
     drawHeaderMixed(d, left, x, 1, leftInk);
     drawHeaderText(d, right, edge - textWidth(right), 1, rightInk);
   } else {
@@ -1250,6 +1251,92 @@ static void drawLiveScroll(MatrixPanel_I2S_DMA *d, const F1Ticker::Session &s, c
   showPit = true;
 }
 
+// 32 rows, a session (live, or the last one that finished): the header over three quarters of the width (session name, lap or clock, or a chequered flag), under it the soft clock at the
+// bottom and the order in the last quarter, four places at a time: the first page is the top places and a favourite with the places around
+// it, the next pages go down the rest of the order
+bool sessionShortOn(const F1Ticker::Session &s) { return shortPanel() && s.rows[0].code[0]; }
+// The order beside the clock (32 rows): five places from the top, a team colour bar and the code. When the page turns the old places slide
+// up and out while the next ones come in from below, like the lists of the 64-row face.
+struct OrderEntry { char code[4]; uint16_t color; bool gold; };
+static OrderEntry orderCur[5], orderPrev[5];
+static int orderCurN = 0, orderPrevN = 0, orderTurn = -1, orderSig = -1;
+static unsigned long orderStart = 0;
+static const unsigned long ORDER_SLIDE_MS = 450;
+bool orderSliding() { return orderStart && millis() - orderStart < ORDER_SLIDE_MS; }
+static void drawOrderEntry(MatrixPanel_I2S_DMA *d, const OrderEntry &e, int y) {
+  d->fillRect(49, y, 2, 5, placeInk(e.color));
+  drawText(d, e.code, 52, y, placeInk(e.gold ? GOLD : WHITE));
+}
+static void drawOrder(MatrixPanel_I2S_DMA *d, const OrderEntry *entries, int count, int turn, int sig) {
+  if (turn != orderTurn || sig != orderSig) {
+    if (sig == orderSig && orderCurN) {  // the page turned: the places that were shown leave
+      memcpy(orderPrev, orderCur, sizeof(orderPrev));
+      orderPrevN = orderCurN;
+      orderStart = millis();
+    } else {
+      orderStart = 0;  // another screen: nothing slides in from the old one
+    }
+    orderTurn = turn;
+    orderSig = sig;
+  }
+  memcpy(orderCur, entries, sizeof(OrderEntry) * count);
+  orderCurN = count;
+  if (orderSliding()) {
+    float t = (millis() - orderStart) / (float)ORDER_SLIDE_MS;
+    int off = (int)roundf(t * t * (3 - 2 * t) * 30);
+    for (int k = 1; k < orderPrevN; k++) drawOrderEntry(d, orderPrev[k], 1 + k * 6 - off);  // the first place never moves: only the rest slide
+    for (int k = 1; k < count; k++) drawOrderEntry(d, entries[k], 1 + k * 6 + 30 - off);
+    if (count) drawOrderEntry(d, entries[0], 1);
+  } else {
+    for (int k = 0; k < count; k++) drawOrderEntry(d, entries[k], 1 + k * 6);
+  }
+}
+
+// The session name for the narrow header: R, S and Q for the race, the sprint and qualifying, the others as they are (FP1, SQ, Q3, SC...)
+static const char *shortLabel(const F1Ticker::Session &s) {
+  const char *label = liveLabel(s);
+  return !strcmp(label, "RACE") ? "R" : !strcmp(label, "SPRINT") ? "S" : !strcmp(label, "QUALI") || !strcmp(label, "QUALIFYING") ? "Q" : label;
+}
+static void drawSessionShort(MatrixPanel_I2S_DMA *d, const F1Ticker::Session &s, bool finished, int hour, int minute, int page) {
+  headerW = 48;
+  uint16_t sessionTab = 0;
+  if (finished) {
+    drawHeader(d, shortLabel(s), "", 0, WHITE, TAB_QUIET, 0, false, 0);  // no banner: just the coloured bar at the front
+    d->fillRect(35, 1, 1, 7, rgb(120, 120, 130));  // a small chequered flag on a pole: 10 x 6 squares of one pixel
+    for (int j = 0; j < 6; j++)
+      for (int i = 0; i < 10; i++) d->drawPixel(36 + i, 1 + j, (i + j) % 2 ? rgb(46, 46, 56) : WHITE);
+  } else {
+    char right[12];
+    liveRight(s, right, sizeof(right), hour, minute);
+    uint16_t fill, ink, tab;
+    liveColors(s, fill, ink, tab);
+    sessionTab = tab;
+    if (fill == HEADER_NAVY) fill = 0;  // no banner: just the coloured bar at the front (a flag keeps its colour)
+    drawHeader(d, shortLabel(s), right, fill, ink, tab, 0, false, s.live && !shownFlag(s) ? LIVE_GREEN : 0);
+  }
+  headerW = W;
+  d->fillRect(0, 0, 2, 1, 0);  // the coloured bar at the front of the header starts a row lower
+  d->fillRect(0, 8, 2, 1, finished ? TAB_QUIET : sessionTab);
+  clockLeft = -1;
+  drawTallClock(d, 12, false);  // 18 rows tall: two rows of margin at the bottom
+  const int n = shownRows(s), pages = max(1, (n + 2) / 4), turn = page % pages;  // the first place stays on top of every page, the other four turn
+  int places[5], count = 0;
+  if (turn == 0) count = pickPlaces(s, 5, places);
+  else {
+    places[count++] = 0;
+    for (int i = 1 + turn * 4; i < n && count < 5; i++) places[count++] = i;
+  }
+  OrderEntry entries[5];
+  for (int k = 0; k < count; k++) {
+    const F1Ticker::Row &row = s.rows[places[k]];
+    strncpy(entries[k].code, row.code, 3);
+    entries[k].code[3] = 0;
+    entries[k].color = row.color;
+    entries[k].gold = places[k] == 0 || isFavourite(row.code);
+  }
+  drawOrder(d, entries, count, turn, 1 + (s.tag == 'R') + 2 * (s.tag == 'Q') + 4 * finished);
+}
+
 void drawLive(MatrixPanel_I2S_DMA *d, const F1Ticker::Session &s, int hour, int minute, int page) {
   dimPlaces = s.stale;
   loadingTimes = s.live || (!s.fromFeed && (!s.rows[0].time[0] || s.timeFails));
@@ -1258,6 +1345,10 @@ void drawLive(MatrixPanel_I2S_DMA *d, const F1Ticker::Session &s, int hour, int 
     drawHeader(d, s.name, "LOADING", HEADER_NAVY, WHITE, TAB_QUIET, 0, false, s.live ? LIVE_GREEN : 0);
     clockLeft = (W - clockWidth()) / 2;
     drawClock(d, hour, minute, shortPanel() ? 14 : 24, !shortPanel());
+    return;
+  }
+  if (sessionShortOn(s)) {
+    drawSessionShort(d, s, s.finished && s.tag != 'Q', hour, minute, page);  // a qualifying part that has finished is not the session
     return;
   }
   char right[12];
@@ -1420,7 +1511,7 @@ static void drawRaceWeekend(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int x, 
   time_t nowUtc = ultime::now();
   for (int i = 0; i < snap.upcomingCount; i++) {
     if (!snap.upcoming[i].city[0] || (ultime::timeStatus() == timeSet && snap.upcoming[i].start <= nowUtc)) continue;
-    char when[12];
+    char when[16];
     whenText(dateTime, snap.upcoming[i].start, when, sizeof(when));
     int room = right - timeWidth(when) - 2;
     const F1Ticker::Race &race = snap.upcoming[i];
@@ -1593,10 +1684,14 @@ void drawResultList(MatrixPanel_I2S_DMA *d, const F1Ticker::Session &s, int hour
 void drawBetween(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int hour, int minute, int page) {
   dimPlaces = snap.last.stale;
   loadingTimes = !snap.last.fromFeed && (!snap.last.rows[0].time[0] || snap.last.timeFails);
-  if (shortPanel()) {
-    drawClock(d, hour, minute, 1);
-    d->drawFastHLine(2, 16, 60, LINE);
-    drawInfoRow(d, dateTime, false, page, 19);
+  if (shortPanel()) {  // the session that just finished looks like it did while it ran, with a FINISHED header
+    if (sessionShortOn(snap.last)) {
+      drawSessionShort(d, snap.last, true, hour, minute, page);
+    } else {
+      drawClock(d, hour, minute, 1);
+      d->drawFastHLine(2, 16, 60, LINE);
+      drawInfoRow(d, dateTime, false, page, 19);
+    }
     return;
   }
   // The winner stays; the places after it follow three at a time, so the whole classification gets its turn.
@@ -1668,10 +1763,33 @@ static void whenText(ClockTime *dateTime, time_t utc, char *out, size_t size) {
 void drawIdle(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int hour, int minute, int page) {
   dimPlaces = snap.standingsStale;
   loadingTimes = false;
-  if (shortPanel()) {
-    drawClock(d, hour, minute, 1);
-    d->drawFastHLine(2, 16, 60, LINE);
-    drawInfoRow(d, dateTime, true, page, 19);
+  if (shortPanel()) {  // three quarters of the panel are the soft clock, the last quarter is the top of the championship
+    clockLeft = -1;  // the tiles are 49 wide with a pixel of margin each side: the digits end at x 47
+    drawTallClock(d, 3, false);
+    // the next race along the bottom of the clock's part: its name (scrolling when it is long) and its time, in turn
+    for (int i = 0; i < snap.upcomingCount; i++) {
+      if (!snap.upcoming[i].city[0] || (ultime::timeStatus() == timeSet && snap.upcoming[i].start <= ultime::now())) continue;
+      if (page % 2 == 0) {
+        drawTramMarquee(d, snap.upcoming[i].city, 1, 24, 47, WHITE);
+      } else {
+        char when[16];
+        whenText(dateTime, snap.upcoming[i].start, when, sizeof(when));
+        drawTimeRight(d, when, 46, 25, MINUTES);
+      }
+      break;
+    }
+    int shown[5];
+    int places = 0;
+    for (int i = 0; i < snap.standingsCount && places < 5; i++) shown[places++] = i;
+    OrderEntry entries[5];
+    for (int k = 0; k < places; k++) {
+      const F1Ticker::Standing &driver = snap.standings[shown[k]];
+      strncpy(entries[k].code, driver.code, 3);
+      entries[k].code[3] = 0;
+      entries[k].color = driver.color;
+      entries[k].gold = k == 0 || isFavourite(driver.code);
+    }
+    drawOrder(d, entries, places, 0, 0);
     return;
   }
   drawBackdrop(d, 0, 64);

@@ -117,7 +117,14 @@ void Clockface::setup(ClockTime *dateTime) {
 #endif
 }
 
-bool Clockface::animating() const { return animation.kind != animation.None; }
+// The goal animation, and on 32 rows the clock page (its table scrolls): the main loop then polls every few ms, so each 50 ms
+// frame is drawn on time and the scroll steps evenly
+bool Clockface::animating() const {
+#if UM_PANEL_ROWS < 64
+  if (screens.view == View::Clock) return true;
+#endif
+  return animation.kind != animation.None;
+}
 
 // Draws and shows the frame that is due, if any; true while the animation owns the screen
 static bool stepAnimation(MatrixPanel_I2S_DMA *display, unsigned long now) {
@@ -141,6 +148,7 @@ static bool stepAnimation(MatrixPanel_I2S_DMA *display, unsigned long now) {
   return true;
 }
 
+#include "CompactClock.h"
 void Clockface::update() {
   if (snapshotReleased) {
     if (!prepareSnapshot()) return;  // retry once WLED has returned enough heap
@@ -184,6 +192,11 @@ void Clockface::update() {
 
   // A goal: the net cam animation with GOAL! and the new score, then the clock again
   FootballTicker::Goal goal;
+#if UM_PANEL_ROWS < 64
+  FootballTicker::Incident incident;
+  while (footballTicker->nextGoal(goal)) {}  // the net cam and card animations are drawn for 64 rows: only drain them
+  while (footballTicker->nextIncident(incident)) {}
+#else
   if (footballTicker->nextGoal(goal)) {
     if (animation.goal.begin(_display, goal.home.c_str(), goal.away.c_str(), goal.homeScore, goal.awayScore, goal.homeScored,
                              goal.homeKit, goal.awayKit)) {
@@ -209,15 +222,33 @@ void Clockface::update() {
     haveFrame = false;
     return;
   }
+#endif
 
   screens.finish();
 
   // Only draw when something changed
   const Frame &frame = screens.frame();
+#if UM_PANEL_ROWS < 64
+  static unsigned long crowdSlot = 0;  // the 32-row clock page redraws every frame: the crowd fades and the table ticker moves
+  const bool stir = screens.view == View::Clock && millis() / layout::frameMs != crowdSlot;
+  crowdSlot = millis() / layout::frameMs;
+  if (haveFrame && !stir && memcmp(&frame, &lastFrame, sizeof(Frame)) == 0) return;
+#else
   if (haveFrame && memcmp(&frame, &lastFrame, sizeof(Frame)) == 0) return;
+#endif
   lastFrame = frame;
   haveFrame = true;
 
+#if UM_PANEL_ROWS < 64
+  static bool onClock = false;
+  if (screens.view == View::Clock) { _display->fillScreen(0); drawClockShort(_display, _dateTime, frame.roll); _display->flipDMABuffer(); return; }
+  onClock = false;
+  _display->fillScreen(0);
+  if (screens.view == View::Live && screens.index < overview.live.size()) drawLiveShort(_display, overview.live[screens.index], _dateTime->getHour(), _dateTime->getMinute());
+  else drawListShort(_display, _dateTime, frame.turn);
+  _display->flipDMABuffer();
+  return;
+#endif
   _display->fillScreen(0);
   switch (screens.view) {
     case View::Live:

@@ -2,6 +2,7 @@
 // Required Notice: Copyright 2026 Joris Vandalon (https://github.com/vandalon/clockwizer)
 // See LICENSE_SCOPE.md; upstream and third-party portions retain their licences.
 #include "NbaRenderer.h"
+#include <CompactBoard.h>
 
 #include <BoldFont.h>
 #include <FaceKit.h>
@@ -481,7 +482,11 @@ uint32_t pageLength(const nba::Snapshot &snap, ClockTime *time, uint32_t groupMs
   return std::min<uint32_t>(65000, std::max<uint32_t>(std::max<uint32_t>(column, rankPagesTotal(snap) * groupMs), groupMs));
 }
 
+#if UM_PANEL_ROWS < 64
+uint16_t upcomingMs(const nba::Snapshot &snap, ClockTime *, uint16_t pageMs) { return (uint16_t)std::min<uint32_t>(65000, std::max<uint32_t>(1, (std::min<int>(snap.nextCount, kFixtureCap) + 2) / 3) * pageMs); }  // three games at a time
+#else
 uint16_t upcomingMs(const nba::Snapshot &snap, ClockTime *time, uint16_t pageMs) { return (uint16_t)pageLength(snap, time, pageMs); }
+#endif
 
 int standingsPages(const nba::Table &table) { return table.count ? (table.count + kStandingsPerPage - 1) / kStandingsPerPage : 0; }
 
@@ -1075,5 +1080,201 @@ void drawBasket(MatrixPanel_I2S_DMA &d, const nba::Game &g, bool home, int point
   snprintf(other, sizeof(other), "%s %d", home ? g.away : g.home, otherScore);
   tramText(d, other, 4, 55, kDim);
 }
+
+#if UM_PANEL_ROWS < 64
+// ---- the 32-row pages ----
+void drawGameShort(MatrixPanel_I2S_DMA &d, const nba::Game &g, ClockTime *time, bool flashAway, bool flashHome, bool favourite) {
+  // The top of the 64-row live page: title row, then both teams (colour bar, TramDot name, 6x10 block score) and the quarter bar along the bottom
+  char text[32];
+  uint16_t colour;
+  status(g, time, text, sizeof(text), colour, true);
+  compactboard::title(d, "NBA", kOrange, text, colour);
+  if (favourite) box(d, 0, 0, 1, 8, kFav);
+  const bool started = g.state != nba::Pre;
+  const bool awayLeads = g.awayScore > g.homeScore, homeLeads = g.homeScore > g.awayScore;
+  for (int side = 0; side < 2; side++) {
+    const bool isHome = side == 1, leads = isHome ? homeLeads : awayLeads, flash = isHome ? flashHome : flashAway;
+    const int y = isHome ? 20 : 9;
+    const uint16_t team = isHome ? g.homeColor : g.awayColor;
+    if (flash) box(d, 3, y, W - 3, 10, dim(team, 60 + (int)(40 * sinf(millis() * 0.02f))));
+    box(d, 0, y, 3, 10, team);
+    tramText(d, isHome ? g.home : g.away, 5, y + 1, !started || leads || flash ? kText : kMid);
+    if (started) {
+      const int score = isHome ? g.homeScore : g.awayScore;
+      const int width = blockNumber(d, score, 0, 0, 6, 10, 0, true);
+      blockNumber(d, score, W - 2 - width, y, 6, 10, leads || flash || g.state == nba::Live ? (flash ? kText : team) : kDim);
+    } else {
+      miniText(d, isHome ? g.homeRecord : g.awayRecord, W - 2 - textWidth(isHome ? g.homeRecord : g.awayRecord), y + 3, kDim);
+    }
+  }
+  if (started) {
+    const float progress = gameProgress(g);
+    for (int q = 0; q < 4; q++) {
+      const int x = q * 16, w = q == 3 ? 16 : 15;
+      const float fill = progress - q < 0 ? 0 : progress - q > 1 ? 1 : progress - q;
+      box(d, x, 31, w, 1, dim(kDim, 90));
+      if (fill > 0) box(d, x, 31, (int)lroundf(fill * w), 1, g.state == nba::Final ? kMid : kLive);
+    }
+  }
+}
+
+// The big clock on 32 rows, as the 64-row one: block digits with the orange shadow (hours left, minutes right), the stands with a slowly
+// fading crowd above ad boards and the wood floor, and a ball dribbling along the floor in front of the digits
+void drawClockShort(MatrixPanel_I2S_DMA &d, ClockTime *time, uint32_t ms, const nba::Snapshot *snap, const char *favourites) {
+  static const uint16_t crowd[5] = {rgb(120, 30, 30), rgb(30, 60, 130), rgb(130, 120, 40), rgb(110, 110, 118), rgb(30, 100, 60)};
+  static const uint16_t ads[4] = {rgb(60, 72, 120), rgb(120, 56, 62), rgb(84, 88, 100), rgb(50, 110, 104)};
+  constexpr int kBoards = 22;  // the crowd ends here, then the dark gap, the ad boards, the line and the wood
+  for (int y = 0; y < kBoards; y += 2) {
+    const int k = 100 * (kBoards - y) / kBoards;
+    for (int x = (y / 2) % 2; x < W; x += 2) {
+      if (x >= 14 && (x + 1) % 15 < 2) continue;
+      uint32_t h = (x * 73856093u) ^ (y * 19349663u);
+      h = (h ^ (h >> 13)) * 1274126177u;
+      if ((h >> 8) % 100 >= (unsigned)(78 - 36 * k / 100)) continue;
+      const uint32_t cycle = 8000 + (h >> 8) % 8000;
+      const float f = 0.5f + 0.5f * cosf(6.2831853f * (float)((ms + (h >> 4) % cycle) % cycle) / cycle);  // each dot dims and comes up again on its own
+      put(d, x, y, dim(crowd[(h >> 16) % 5], (70 + y * 4) * (50 + (int)(50 * f)) / 100));  // as bright as the football clock's crowd
+    }
+  }
+  box(d, 0, kBoards + 1, W, 1, rgb(5, 6, 8));
+  for (int x = 0; x < W; x++) box(d, x, kBoards + 2, 1, 2, dim(ads[x / 15 % 4], x % 15 == 14 ? 8 : 40));
+  box(d, 0, kBoards + 4, W, 1, rgb(8, 22, 10));
+  box(d, 0, kBoards + 5, W, 1, rgb(46, 22, 7));
+  box(d, 0, kBoards + 6, W, 4, rgb(24, 10, 3));
+  char hours[4], minutes[4];
+  snprintf(hours, sizeof(hours), "%02d", time->getHour());
+  snprintf(minutes, sizeof(minutes), "%02d", time->getMinute());
+  // With a conference table the clock takes the left three quarters (9 px digits) and the top five teams stand in a column on the right,
+  // East and West taking turns every 6 s, as the championship does on the F1 face
+  const bool east = snap && snap->east.count && (!snap->west.count || (ms / 6000) % 2 == 0);
+  const nba::Table *table = !snap ? nullptr : east ? &snap->east : snap->west.count ? &snap->west : nullptr;
+  const int dw = table ? 9 : 11, step = dw + 2, hoursX = table ? 1 : 3, minutesX = table ? 25 : 35;
+  auto number = [&](const char *text, int left, uint16_t ink) {
+    for (int pass = 0; pass < 2; pass++)
+      for (int i = 0; i < 2; i++) {
+        const int px = left + i * step + (pass ? 0 : 1), py = 1 + (pass ? 0 : 1);
+        const uint16_t c = pass ? ink : rgb(150, 55, 8);
+        blockDigit(d, text[i] - '0', px, py, dw, 21, c);
+        if (text[i] == '1' && dw == 11) for (int row = 4; row <= 6; row++) put(d, px, py + row, c);
+        if (text[i] == '1' && dw == 9) for (int row = 3; row <= 4; row++) put(d, px + 1, py + row, c);  // the nose reaches as far left as the foot
+      }
+  };
+  number(hours, hoursX, kText);
+  number(minutes, minutesX, rgb(255, 140, 30));  // the hours white, the minutes orange
+  // The ball plays six rounds of 9 s: a steady dribble, a crossover, rolling, quick small hops, a drop from above that bounces itself out, and
+  // a lob that leaves the top of the frame; it comes in from the left, or from the right, and always leaves at the other side
+  constexpr float kFloor = 24.0f;  // it lands on the wood (as the 64-row one does: its bottom touches the first wood row)
+  constexpr uint32_t kRound = 9000;
+  const uint32_t t = ms % kRound, round = (ms / kRound) % 6;
+  const float p = t / (float)kRound;
+  auto bounce = [](float since, float h, float period) {  // height over the floor, each bounce lower and quicker
+    while (since > period && period > 40) { since -= period; h *= 0.55f; period *= 0.74f; }
+    if (since > period) return 0.0f;
+    const float u = since / period;
+    return h * 4 * u * (1 - u);
+  };
+  auto hop = [&](float period, float h) { const float ph = fmodf(t / period, 1.0f); return h * 4 * ph * (1 - ph); };
+  float x = -5 + 74 * p, lift = 0, spin;
+  switch (round) {
+    case 0: lift = hop(420, 8); break;                                                 // steady
+    case 1: x = 69 - 74 * p + 5 * sinf(p * 18.85f); lift = hop(360, 7); break;        // from the right, crossing over
+    case 2: lift = 0; break;                                                           // rolling
+    case 3: x = 69 - 74 * p; lift = hop(300, 3); break;                                // from the right, small quick hops
+    case 4:  // dropped from above at x 20, bounces out, then rolls right
+      if (t < 3800) { x = 20; lift = t < 600 ? (kFloor + 6) * (1 - (t / 600.0f) * (t / 600.0f)) : bounce(t - 600.0f, 14, 520); }
+      else x = 20 + 49 * ((t - 3800) / 5200.0f);
+      break;
+    default:  // dribbles in, lobs up out of the frame and lands further on, bounces out, rolls on
+      if (t < 3000) { x = -5 + 35 * (t / 3000.0f); lift = hop(420, 8); }
+      else if (t < 4800) { const float u = (t - 3000) / 1800.0f; x = 30 + 14 * u; lift = (kFloor + 30) * 4 * u * (1 - u); }
+      else { x = t < 6800 ? 44.0f : 44 + 25 * ((t - 6800) / 2200.0f); lift = t < 6800 ? bounce(t - 4800.0f, 10, 480) : 0; }
+      break;
+  }
+  spin = x * 0.5f;
+  const int half = lift < 3 ? 2 : lift < 8 ? 1 : lift < 14 ? 0 : -1, cx = (int)lroundf(x);
+  for (int sx = -half; sx <= half; sx++)
+    if (((cx + sx) & 1) == 0) put(d, cx + sx, kBoards + 5, rgb(10, 4, 1));  // its dithered shadow on the wood
+  ballSmooth(d, x, kFloor - lift, spin);
+  if (table) {
+    box(d, 47, 0, W - 47, 32, 0);
+    for (int r = 0; r < 5 && r < table->count; r++) {
+      const nba::Standing &row = table->rows[r];
+      const int y = 1 + r * 6 + 1;
+      for (int k = 0; k < 5; k++) { put(d, 48, y + k, teamColour(row.abbr)); put(d, 49, y + k, teamColour(row.abbr)); }  // the team's colour, two pixels wide
+      char name[5];
+      strlcpy(name, row.abbr, sizeof(name));
+      name[3] = 0;
+      miniText(d, name, 51, y, favourites && isFavourite(favourites, row.abbr) ? kFav : kText);
+    }
+  }
+}
+
+void drawQuartersShort(MatrixPanel_I2S_DMA &d, const nba::Game &g, ClockTime *time) {
+  char text[32];
+  uint16_t colour;
+  status(g, time, text, sizeof(text), colour, true);
+  compactboard::title(d, "NBA", kOrange, text, colour);
+  const int periods = std::max<int>(4, std::min<int>(g.period, nba::kPeriods)), first = periods > 4 ? periods - 4 : 0;  // the last four periods fit
+  for (int team = 0; team < 2; team++) {
+    const int y = 9 + team * 9;
+    tramText(d, team ? g.home : g.away, 2, y, team ? g.homeColor : g.awayColor);
+    for (int p = first; p < periods; p++) {
+      char one[6];
+      snprintf(one, sizeof(one), "%d", team ? g.homeQ[p] : g.awayQ[p]);
+      miniText(d, one, W - 3 - (periods - 1 - p) * 9 - miniWidth(one) + 1, y + 1, p < g.period || g.state == nba::Final ? kMid : kDim);  // the mini font: two digits fit the 9 px pitch
+    }
+  }
+}
+
+void drawTodayShort(MatrixPanel_I2S_DMA &d, const nba::Snapshot &snap, const int *order, int count, const char *favourites, int page, ClockTime *time) {
+  const int pages = gamePages(count);
+  char text[32] = "";
+  if (pages > 1) snprintf(text, sizeof(text), "%d/%d", page + 1, pages);
+  compactboard::title(d, "TODAY", kOrange, text, kDim);
+  for (int row = 0; row < kGamesPerPage && page * kGamesPerPage + row < count; row++) {
+    const nba::Game &g = snap.games[order[page * kGamesPerPage + row]];
+    char teams[24], right[24];
+    uint16_t colour;
+    snprintf(teams, sizeof(teams), "%.3s %.3s", g.away, g.home);
+    if (g.state == nba::Pre) status(g, time, right, sizeof(right), colour, true);
+    else snprintf(right, sizeof(right), "%d-%d", g.awayScore, g.homeScore);
+    compactboard::listRow(d, row, teams, g.state == nba::Live ? kLive : kText, right, g.state == nba::Final ? kMid : kText, hasFavourite(favourites, g), kFav);
+  }
+}
+
+void drawUpcomingShort(MatrixPanel_I2S_DMA &d, const nba::Snapshot &snap, const char *favourites, ClockTime *time, uint32_t elapsed, uint32_t groupMs) {
+  const int n = std::min<int>(snap.nextCount, kFixtureCap), groups = (n + compactboard::kRows - 1) / compactboard::kRows;
+  if (!groups) { compactboard::title(d, "NBA", kOrange, "NO GAMES", kDim); return; }
+  const int first = (int)(elapsed / groupMs) % groups * compactboard::kRows;
+  static const char *const days[7] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+  struct tm local;
+  time_t t = time->utcToLocal((time_t)snap.next[first].start);
+  gmtime_r(&t, &local);
+  compactboard::title(d, days[local.tm_wday], kPastel, "NEXT", kDim);
+  for (int row = 0; row < compactboard::kRows && first + row < n; row++) {
+    const nba::Fixture &f = snap.next[first + row];
+    char teams[24], when[16];
+    snprintf(teams, sizeof(teams), "%.3s %.3s", f.away, f.home);
+    tipOff(time, (int64_t)f.start, when, sizeof(when));
+    const bool fav = isFavourite(favourites, f.away) || isFavourite(favourites, f.home);
+    compactboard::listRow(d, row, teams, kText, when, kMid, fav, kFav);
+  }
+}
+
+void drawStandingsShort(MatrixPanel_I2S_DMA &d, const nba::Table &table, bool east, const char *favourites, int page) {
+  char text[32] = "";
+  const int pages = standingsPages(table);
+  if (pages > 1) snprintf(text, sizeof(text), "%d/%d", page + 1, pages);
+  compactboard::title(d, east ? "EAST" : "WEST", kPastel, text, kDim);
+  for (int row = 0; row < kStandingsPerPage && page * kStandingsPerPage + row < table.count; row++) {
+    const int rank = page * kStandingsPerPage + row;
+    const nba::Standing &s = table.rows[rank];
+    char left[24], record[24];
+    snprintf(left, sizeof(left), "%d %s", rank + 1, s.abbr);
+    snprintf(record, sizeof(record), "%d-%d", s.wins, s.losses);
+    compactboard::listRow(d, row, left, rank < 6 ? kText : rank < 10 ? kMid : kDim, record, kMid, isFavourite(favourites, s.abbr), kFav);
+  }
+}
+#endif
 
 }  // namespace nbaview

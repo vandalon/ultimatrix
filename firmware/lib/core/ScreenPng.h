@@ -4,9 +4,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "PanelLayout.h"
+
 namespace screenpng {
-// One LED is a kScale x kScale cell: a black line on its left and top, the rest filled. 3 gives a 192x192 picture.
-constexpr int kScale = 3, kWidth = 64 * kScale, kRowBytes = kWidth + 1;
+// One LED is a kScale x kScale cell: a black line on its left and top, the rest filled. 3 gives a 192x192 picture (192x96 on a 32-row panel).
+constexpr int kScale = 3, kWidth = layout::width * kScale, kHeight = layout::height * kScale, kRowBytes = kWidth + 1;
 static_assert(kRowBytes <= 258 || kRowBytes - 258 >= 3, "a repeated row is copied in matches of 3 to 258 bytes");
 
 inline uint8_t index(const uint8_t *rgb) {
@@ -77,7 +79,7 @@ inline size_t encode(bool (*readRow)(int16_t, uint8_t *), uint8_t *output, size_
   Sink out{output, capacity};
   const uint8_t signature[] = {137,80,78,71,13,10,26,10};
   for (uint8_t v : signature) out.byte(v);
-  const uint8_t ihdr[] = {0, 0, kWidth >> 8, kWidth & 255, 0, 0, kWidth >> 8, kWidth & 255, 8, 3, 0, 0, 0};  // indexed 8 bit, width and height patched below
+  const uint8_t ihdr[] = {0, 0, kWidth >> 8, kWidth & 255, 0, 0, kHeight >> 8, kHeight & 255, 8, 3, 0, 0, 0};  // indexed 8 bit
   out.chunk("IHDR", ihdr, sizeof(ihdr));
   uint8_t palette[256 * 3];
   for (unsigned i = 0; i < 256; ++i) {
@@ -94,7 +96,7 @@ inline size_t encode(bool (*readRow)(int16_t, uint8_t *), uint8_t *output, size_
   out.byte(0x78); out.byte(0x01); // zlib header; no dictionary
   out.put(3, 3); // final block, fixed Huffman codes
   uint32_t a = 1, b = 0;
-  uint8_t rgb[64 * 3], row[kWidth];
+  uint8_t rgb[layout::width * 3], row[kWidth];
   auto writeRow = [&](bool blank) {
     out.huffman(0); // filter byte
     for (int x = 0; x < kWidth;) {
@@ -116,7 +118,7 @@ inline size_t encode(bool (*readRow)(int16_t, uint8_t *), uint8_t *output, size_
       x = end;
     }
   };
-  for (int y = 0; y < 64; ++y) {
+  for (int y = 0; y < layout::height; ++y) {
     if (!readRow(y, rgb)) return 0;
     uint32_t sum = 0, weighted = 0;
     // Each logical LED is a square cell with a black line on its left and top.

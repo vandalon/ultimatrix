@@ -5,6 +5,7 @@
 #include <cmath>
 #include "Console.h"
 #include "ScreenPng.h"
+#include "PanelLayout.h"
 #include "NetworkBudget.h"
 #include <Preferences.h>
 #include <WiFi.h>
@@ -685,9 +686,9 @@ void Mqtt::publishState(uint32_t now) {
 // read rows from that copy instead of the display, which costs about 14 ms per full readback.
 static const uint8_t *g_snapIndex = nullptr;
 static bool snapRow(int16_t y, uint8_t *rgb) {
-  if (!g_snapIndex || y < 0 || y >= 64) return false;
-  const uint8_t *src = g_snapIndex + y * 64;
-  for (int x = 0; x < 64; ++x) {
+  if (!g_snapIndex || y < 0 || y >= layout::height) return false;
+  const uint8_t *src = g_snapIndex + y * layout::width;
+  for (int x = 0; x < layout::width; ++x) {
     const uint8_t i = src[x];
     *rgb++ = i & 0xE0; *rgb++ = (i & 0x1C) << 3; *rgb++ = (i & 3) << 6;
   }
@@ -703,7 +704,7 @@ void Mqtt::publishScreen(uint32_t now) {
   if (!_snapPhase && now - _screenAt < 1000) return;
   constexpr size_t headerSize = 54 + 256 * 4;  // header plus BGR0 palette
   constexpr size_t rowSize = 64;  // already aligned to four bytes
-  constexpr size_t size = headerSize + 64 * rowSize;
+  constexpr size_t size = headerSize + layout::height * rowSize;
   const auto drop = [&]() { _snap.reset(); _snapPhase = 0; };
   if (esp_mqtt_client_get_outbox_size(_client) != 0) { drop(); _screenAt = now; return; }
   // The work is cut into loop passes (read the screen in 16-row slices and hash it, count the PNG, encode and send) so that none of
@@ -723,9 +724,9 @@ void Mqtt::publishScreen(uint32_t now) {
       return;
     }
     memoryLogAt = 0;
-    _snap.reset(new (std::nothrow) uint8_t[64 * 64]);  // RGB332 index of every pixel, kept for the passes
+    _snap.reset(new (std::nothrow) uint8_t[layout::width * layout::height]);  // RGB332 index of every pixel, kept for the passes
     if (!_snap) return;
-    _snapRow = 63;
+    _snapRow = layout::height - 1;
     _snapHash = 2166136261u;
     _snapPhase = 1;
     return;
@@ -733,12 +734,12 @@ void Mqtt::publishScreen(uint32_t now) {
   if (!_snap) { _snapPhase = 0; return; }
   if (_snapPhase == 1) {
     // Read the screen back 16 rows per pass (about 4 ms each)
-    uint8_t row[64 * 3];
+    uint8_t row[layout::width * 3];
     for (int n = 0; n < 16 && _snapRow >= 0; ++n, --_snapRow) {
       if (!_hooks.screenRow(_snapRow, row)) { drop(); return; }
-      for (int x = 0; x < 64; ++x) {
+      for (int x = 0; x < layout::width; ++x) {
         const uint8_t i = (row[x * 3] & 0xE0) | ((row[x * 3 + 1] >> 3) & 0x1C) | (row[x * 3 + 2] >> 6);
-        _snap[_snapRow * 64 + x] = i;
+        _snap[_snapRow * layout::width + x] = i;
         _snapHash = mix(_snapHash, i);
       }
     }
@@ -774,15 +775,15 @@ void Mqtt::publishScreen(uint32_t now) {
       for (int i = 0; i < 4; ++i) image[at + i] = value >> (i * 8);
     };
     put32(2, size); put32(10, headerSize); put32(14, 40);
-    put32(18, 64); put32(22, 64); image[26] = 1; image[28] = 8;
-    put32(34, 64 * rowSize);
+    put32(18, layout::width); put32(22, layout::height); image[26] = 1; image[28] = 8;
+    put32(34, layout::height * rowSize);
     put32(46, 256);
     for (unsigned i = 0; i < 256; ++i) {
       image[54 + i * 4] = (i & 3) * 255 / 3;
       image[54 + i * 4 + 1] = ((i >> 2) & 7) * 255 / 7;
       image[54 + i * 4 + 2] = (i >> 5) * 255 / 7;
     }
-    for (int y = 63; y >= 0; --y) memcpy(image.get() + headerSize + (63 - y) * rowSize, _snap.get() + y * 64, 64);
+    for (int y = layout::height - 1; y >= 0; --y) memcpy(image.get() + headerSize + (layout::height - 1 - y) * rowSize, _snap.get() + y * layout::width, layout::width);
   }
   release();
   if (esp_mqtt_client_get_outbox_size(_client) == 0) {

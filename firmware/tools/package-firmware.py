@@ -33,28 +33,31 @@ ALL = ('home', 'football', 'f1', 'motogp', 'tetris', 'word', 'mario', 'luigi', '
 unknown = [mode for mode in args.modes if mode not in ALL]
 if unknown: raise SystemExit('Unknown mode: ' + ', '.join(unknown))
 # Release name suffix and chip id in the image header. The classic ESP32 keeps the bare face name, which released clocks read.
+# Every face and chip has a 64-row image (build/<mode>[-s3]) and a 64x32 panel image (build/<mode>[-s3]-r32, published as <mode>[-s3]-r32).
 CHIPS = (('', 0), ('-s3', 9))
-for mode, (suffix, chip) in ((mode + suffix, (suffix, chip)) for mode in args.modes or ALL for suffix, chip in CHIPS):
-    path = root / 'firmware/build' / mode / 'ultimatrix.bin'
+for mode, (suffix, chip), rows in [(m + s, (s, c), r) for m in (args.modes or ALL) for s, c in CHIPS for r in (64, 32)]:
+    slug = mode if rows == 64 else mode + '-r32'
+    path = root / 'firmware/build' / slug / 'ultimatrix.bin'
     if not path.is_file():
-        print(f'{mode}: not built, skipped')
+        print(f'{slug}: not built, skipped')
         continue
     image = path.read_bytes()
     if len(image) < 288 or image[0] != 0xE9 or public not in image:
-        raise SystemExit(f'{mode}: rebuild with the matching update key before packaging')
+        raise SystemExit(f'{slug}: rebuild with the matching update key before packaging')
     version = image[48:80].split(bytes([0]), 1)[0].decode()
-    if int.from_bytes(image[12:14], 'little') != chip: raise SystemExit(f'{mode}: image is built for another chip')
+    if int.from_bytes(image[12:14], 'little') != chip: raise SystemExit(f'{slug}: image is built for another chip')
     project = image[80:112].split(bytes([0]), 1)[0].decode()
-    if project != 'ultimatrix': raise SystemExit(f'{mode}: not an Ultimatrix application image')
+    if project != 'ultimatrix': raise SystemExit(f'{slug}: not an Ultimatrix application image')
     digest = hashlib.sha256(image).hexdigest()
     name = f'ultimatrix-{digest}.bin'
     manifest = {'schema':1, 'release':int(time.time()), 'mode':mode, 'version':version, 'image':name, 'size':len(image),
                 'sha256':digest, 'elfSha256':image[176:208].hex()}
+    if rows != 64: manifest['rows'] = rows  # signed: a clock only installs an image for its own panel height
     data = (json.dumps(manifest, separators=(',', ':'), sort_keys=True) + '\n').encode()
     signature = key.sign(data, ec.ECDSA(hashes.SHA256()))
-    target = args.out if args.flat else args.out / mode; target.mkdir(parents=True, exist_ok=True)
-    prefix = f'{mode}-' if args.flat else ''
+    target = args.out if args.flat else args.out / slug; target.mkdir(parents=True, exist_ok=True)
+    prefix = f'{slug}-' if args.flat else ''
     (target / f'{prefix}{name}').write_bytes(image)
     (target / f'{prefix}manifest.json').write_bytes(data)
     (target / f'{prefix}manifest.sig').write_bytes(signature)
-    print(f'{mode}: packaged {version}, {len(image)} bytes')
+    print(f'{slug}: packaged {version}, {len(image)} bytes')

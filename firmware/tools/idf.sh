@@ -5,10 +5,13 @@ project_root=$(cd "$firmware_root/.." && pwd)
 mode=${1:-football}
 case "$mode" in football|f1|motogp|tetris|word|mario|luigi|pacman|invaders|pong|binary|nba|mlb|nfl|radar|home|bridge|scanner) ;; *) echo "Usage: $0 {football|f1|motogp|tetris|word|mario|luigi|pacman|invaders|pong|binary|nba|mlb|nfl|radar|home|bridge|scanner} [idf.py actions/options]" >&2; exit 2 ;; esac
 if [ $# -gt 0 ]; then shift; fi
+# UM_PANEL_ROWS=32 builds for a 64x32 panel into build/<mode>-r32 (default 64 rows, build/<mode>)
+panel_rows=${UM_PANEL_ROWS:-64}
+case "$panel_rows" in 64) size_suffix= ;; 32) size_suffix=-r32 ;; *) echo "UM_PANEL_ROWS must be 32 or 64" >&2; exit 2 ;; esac
 if [ $# -eq 0 ]; then set -- build; fi
-# UM_TARGET=esp32s3 builds for the ESP32-S3 into build/<mode>-s3 (default: the classic ESP32)
+# UM_TARGET=esp32s3 builds for the ESP32-S3 into build/<mode>-s3 (default: the classic ESP32); a 64x32 build adds -r32
 target=${UM_TARGET:-esp32}
-case "$target" in esp32) build_name=$mode ;; esp32s3) build_name=$mode-s3 ;; *) echo "UM_TARGET must be esp32 or esp32s3" >&2; exit 2 ;; esac
+case "$target" in esp32) build_name=$mode$size_suffix ;; esp32s3) build_name=$mode-s3$size_suffix ;; *) echo "UM_TARGET must be esp32 or esp32s3" >&2; exit 2 ;; esac
 export IDF_TARGET=$target
 export IDF_CCACHE_ENABLE=1
 export IDF_TOOLS_PATH="${IDF_TOOLS_PATH:-$project_root/.tools/espressif}"
@@ -44,7 +47,7 @@ sys.exit(1)
 PYTHON
 then
   cmake -S "$firmware_root" -B "$firmware_root/build/$build_name" \
-    "-DPYTHON=$build_python" "-DULTIMATRIX_MODE=$mode" "-DIDF_TARGET=$target"
+    "-DPYTHON=$build_python" "-DULTIMATRIX_MODE=$mode" "-DIDF_TARGET=$target" "-DULTIMATRIX_PANEL_ROWS=$panel_rows"
 fi
 # An older build directory keeps its saved SDK config, which ignores later changes to sdkconfig.defaults. A saved config
 # that is older than sdkconfig.defaults (or lacks the TLS options the updater and feeds need) is dropped and regenerated.
@@ -64,4 +67,4 @@ for arg in "$@"; do
 done
 set -- ${actions[@]+"${actions[@]}"}
 exec "$build_python" "$IDF_PATH/tools/idf.py" -C "$firmware_root" \
-  -B "$firmware_root/build/$build_name" "-DULTIMATRIX_MODE=$mode" "-DIDF_TARGET=$target" "$@"
+  -B "$firmware_root/build/$build_name" "-DULTIMATRIX_MODE=$mode" "-DIDF_TARGET=$target" "-DULTIMATRIX_PANEL_ROWS=$panel_rows" "$@"

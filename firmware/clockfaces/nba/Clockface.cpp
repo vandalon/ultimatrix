@@ -12,6 +12,7 @@
 #include "NbaRenderer.h"
 #include "NbaTicker.h"
 #include <FaceKit.h>
+#include <CompactClock.h>
 #include <Locator.h>
 #include <Settings.h>
 #include <string.h>
@@ -63,6 +64,15 @@ void build(const char *favourites, ClockTime *time, uint16_t pageMs, uint8_t tab
   cycleCount = 0;
   int order[nba::kMaxGames];
   const int count = orderGames(*snap, favourites, order);
+  if (layout::height < 64) {  // 32 rows: only the live games and the big clock, no lists, tables or fixtures
+    int shown = 0;
+    for (int i = 0; i < count && shown < 6; i++)
+      if (snap->games[order[i]].state == nba::Live) { add(GamePage, order[i], shown, snap->live > 6 ? 6 : snap->live, pageMs); shown++; }
+    if (!shown) add(ClockPage, 0, 0, 1, pageMs);
+    cycleMs = 0;
+    for (int i = 0; i < cycleCount; i++) cycleMs += cycle[i].ms;
+    return;
+  }
   if (snap->live) {
     int shownGames = 0;
     for (int i = 0; i < count && shownGames < 6; i++)
@@ -110,6 +120,36 @@ const Item &current(uint32_t now) {
 bool sameItem(const Item &a, const Item &b) { return a.kind == b.kind && a.index == b.index && a.page == b.page; }
 
 void render(MatrixPanel_I2S_DMA &d, const Item &item, ClockTime *time, uint32_t now, const char *favourites) {
+#if UM_PANEL_ROWS < 64
+  switch (item.kind) {  // 32 rows: the compact pages
+    case GamePage:
+      if (item.index < snap->count) {
+        const nba::Game &g = snap->games[item.index];
+        drawGameShort(d, g, time, now < flashUntil[item.index][0], now < flashUntil[item.index][1], hasFavourite(favourites, g));
+        return;
+      }
+      break;
+    case QuartersPage:
+      if (item.index < snap->count) drawQuartersShort(d, snap->games[item.index], time);
+      return;
+    case TodayPage: {
+      int order[nba::kMaxGames];
+      const int count = orderGames(*snap, favourites, order);
+      drawTodayShort(d, *snap, order, count, favourites, item.page, time);
+      return;
+    }
+    case UpcomingPage: {
+      const Settings &settings = *Settings::getInstance();
+      const uint16_t seconds = settings.matchSecs < 3 ? 3 : settings.matchSecs > 60 ? 60 : settings.matchSecs;
+      drawUpcomingShort(d, *snap, favourites, time, itemElapsed, seconds * 1000);
+      return;
+    }
+    case EastPage: drawStandingsShort(d, snap->east, true, favourites, item.page); return;
+    case WestPage: drawStandingsShort(d, snap->west, false, favourites, item.page); return;
+    default: break;
+  }
+  return;  // the clock page is drawn by update()
+#endif
   switch (item.kind) {
     case GamePage: {
       if (item.index >= snap->count) { drawClock(d, time, now, nullptr); break; }
@@ -271,6 +311,10 @@ void Clockface::update() {
 
   haveFrame = true;
   drawnAt = now;
+#if UM_PANEL_ROWS < 64
+  basket.active = false;  // the net animation is drawn for 64 rows
+  if (!cycleCount || current(now).kind == ClockPage) { _display->fillScreen(0); drawClockShort(*_display, _dateTime, now, snap, favourites); _display->flipDMABuffer(); return; }
+#endif
   _display->fillScreen(0);
   if (basket.active) {
     if (now - basket.start < kBasketMs) {

@@ -129,6 +129,8 @@ def render(face, work):
     output = work / face
     output.mkdir(exist_ok=True)
     command = [os.environ.get("CXX", "c++"), "-std=c++17", "-O2", "-DARDUINO=100", "-w"]
+    if os.environ.get("UM_PANEL_ROWS"):  # UM_PANEL_ROWS=32 renders the 64x32 layouts
+        command.append(f"-DUM_PANEL_ROWS={os.environ['UM_PANEL_ROWS']}")
     command += {"f1": ["-DSHOWCASE_F1", "-DUM_PIXEL_DEPTH_BITS=8"], "motogp": ["-DSHOWCASE_F1", "-DUM_MOTOGP", "-DUM_PIXEL_DEPTH_BITS=8"],
                 "tetris": ["-DSHOWCASE_TETRIS"]}.get(face, ["-DUM_FOOTBALL_ONLY"])
     for include in (HERE / "shim", work / face if face == "motogp" else work, gfx, folder, library, FIRMWARE / "lib/motogp-feed", FIRMWARE / "lib/faces", common):
@@ -137,7 +139,7 @@ def render(face, work):
     if face in ("f1", "motogp"):
         command += [str(folder / "F1Renderer.cpp"), str(folder / "F1Screens.cpp")]
     if face == "tetris":
-        command += [str(folder / "TetrisRenderer.cpp"), str(folder / "TetrisScreens.cpp")]
+        command += [str(folder / "TetrisRenderer.cpp"), str(folder / "TetrisScreens.cpp"), str(folder / "TetrisGameView.cpp")]
         command += [str(path) for path in sorted(library.glob("*.cpp"))]
     if face == "football":
         command += [str(folder / "FootballRenderer.cpp"), str(folder / "FootballScreens.cpp"), str(library / "GoalAnimation.cpp"), str(library / "TeamColors.cpp")]

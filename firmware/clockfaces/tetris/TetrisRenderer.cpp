@@ -40,6 +40,14 @@ static void drawLine(MatrixPanel_I2S_DMA &display, const Slot (&slots)[4], int x
 
 void draw(MatrixPanel_I2S_DMA &display, const Frame &frame) {
   display.fillScreen(0);
+  if (kShort) {   // 32 rows: the time only; the face writes the date under it
+    drawLine(display, frame.time, frame.timeX, kTimeBottom);
+    if (frame.phase == Idle && frame.colon) {
+      display.fillRect(frame.colonX, kColonTop, 2 * kScale, 2 * kScale, 0xFFFF);
+      display.fillRect(frame.colonX, kColonBottom, 2 * kScale, 2 * kScale, 0xFFFF);
+    }
+    return;
+  }
   if (frame.phase == DateFalling) {
     drawLine(display, frame.date, frame.dateX, kDateBottom);
     return;

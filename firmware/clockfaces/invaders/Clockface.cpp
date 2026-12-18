@@ -9,19 +9,26 @@
 #include <BoldFont.h>
 #include <Settings.h>
 #include <PacmanColors.h>
+#include <NumericFont.h>
+#include <PanelLayout.h>
 
 using namespace facekit;
 
 namespace {
 
-const int COLS = 5, ROWS = 3, PITCH_X = 10, PITCH_Y = 7, INV_W = 7, INV_H = 5;
-const int HUD_LINE = 14, UFO_Y = 16, UFO_W = 7, TOP_Y = 22;   // the top 14 rows are the clock and the score
-const int SHIELDS = 4, SHIELD_W = 10, SHIELD_H = 6, SHIELD_Y = 49;
-const int CANNON_Y = 60, CANNON_W = 7, CANNON_H = 4, CANNON_MAX = 57;
-const int INVADED_Y = 55;                                   // an invader on this row has reached the cannon
-const int START_LIVES = 3, EXTRA_LIFE_EVERY = 1500;
+// A 32-row panel (kShort): two rows of invaders that start right under the 7 row clock band, low shields (4 rows), the formation drops one
+// pixel at a time, and the mystery ship waits until the invaders have come down far enough to leave its row free
+const bool kShort = layout::height < 64;
+const int COLS = 5, ROWS = kShort ? 2 : 3, PITCH_X = 10, PITCH_Y = kShort ? 6 : 7, INV_W = 7, INV_H = 5;
+const int HUD_LINE = kShort ? 7 : 14, UFO_Y = kShort ? 8 : 16, UFO_W = 7, TOP_Y = kShort ? 8 : 22;   // the top 14 rows are the clock and the score
+const int SHIELDS = 4, SHIELD_W = 10, SHIELD_H = kShort ? 4 : 6, SHIELD_Y = kShort ? 23 : 49;
+const int CANNON_Y = layout::height - 4, CANNON_W = 7, CANNON_H = 4, CANNON_MAX = 57;
+const int INVADED_Y = kShort ? 27 : 55;
+const int DROP = kShort ? 1 : 2;                                   // an invader on this row has reached the cannon
+const int START_LIVES = 3, EXTRA_LIFE_EVERY = kShort ? 750 : 1500;   // 32 rows: a wave has 10 invaders instead of 15 and is worth less
 const unsigned long MANUAL_MS = 20000, DEATH_MS = 1400, CLEAR_MS = 1800, OVER_MS = 4000, READY_MS = 1200;
-const unsigned long PLAYER_MS = 28, BULLET_MS = 6, BOMB_MS = 30, UFO_MS = 40;
+const unsigned long PLAYER_MS = 28, BULLET_MS = 6, UFO_MS = 40;
+const unsigned long BOMB_MS = kShort ? 75 : 30;   // a bomb takes about as long to reach the cannon on 32 rows (10 px) as on 64 (26 px)
 const int MAX_BOMBS = 3, MAX_FX = 8;
 
 const char *const SQUID_A[INV_H] = {"..###..", ".#####.", "##.#.##", ".#####.", ".#.#.#."};
@@ -33,7 +40,7 @@ const char *const OCTO_B[INV_H] = {".#####.", "#######", "##.#.##", "#######", "
 const char *const BURST[INV_H] = {"#..#..#", ".#.#.#.", "..###..", ".#.#.#.", "#..#..#"};
 const char *const UFO_ROWS[3] = {"..###..", ".#####.", "o.o.o.o"};
 const char *const CANNON[CANNON_H] = {"...#...", "..###..", ".#####.", "#######"};
-const char *const SHIELD_SHAPE[SHIELD_H] = {"..######..", ".########.", "##########", "##########", "###....###", "###....###"};
+const char *const SHIELD_SHAPE[6] = {"..######..", ".########.", "##########", "##########", "###....###", "###....###"};
 
 const uint16_t kSquid = rgb(255, 80, 200), kCrab = rgb(60, 220, 255), kOcto = rgb(80, 255, 90), kUfo = rgb(255, 40, 40), kUfoLights = rgb(255, 230, 60);
 const uint16_t kShield = rgb(40, 200, 60), kCannon = rgb(150, 255, 150), kBomb = rgb(255, 230, 90), kBullet = rgb(255, 255, 255);
@@ -87,7 +94,7 @@ void addScore(long points) {
 void buildShields() {
   for (int s = 0; s < SHIELDS; s++)
     for (int y = 0; y < SHIELD_H; y++)
-      for (int x = 0; x < SHIELD_W; x++) shield[s][y][x] = SHIELD_SHAPE[y][x] == '#';
+      for (int x = 0; x < SHIELD_W; x++) shield[s][y][x] = SHIELD_SHAPE[kShort && y >= 2 ? y + 2 : y][x] == '#';   // short: the top two rows and the legs
 }
 
 // A shield pixel at panel position (x, y), if one is standing there
@@ -122,13 +129,14 @@ int invaderX(int c) { return formX + c * PITCH_X; }
 int invaderY(int r) { return formY + r * PITCH_Y; }
 
 unsigned long marchMs() {
-  unsigned long ms = 30 + aliveCount * 12;
+  unsigned long ms = 30 + aliveCount * (kShort ? 18 : 12);   // 32 rows: 10 invaders march at the pace of 15
   ms = ms * 100 / (100 + (level - 1) * 12);
   return ms < 16 ? 16 : ms;
 }
 unsigned long dropMs() {
   long ms = 1100 - level * 110 - (COLS * ROWS - aliveCount) * 14;
   if (ms < 260) ms = 260;
+  if (kShort) ms = ms * 3 / 2;   // 32 rows: fewer bombs, the cannon has less room to dodge
   return ms / 2 + random(ms);
 }
 
@@ -136,7 +144,7 @@ void startWave() {
   for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) alive[r][c] = true;
   aliveCount = ROWS * COLS;
   formX = 8; formDir = 1; frameB = false;
-  formY = TOP_Y + (level - 1 > 4 ? 4 : level - 1) * 2;
+  formY = TOP_Y + (level - 1 > (kShort ? 2 : 4) ? (kShort ? 2 : 4) : level - 1) * DROP;
   for (int i = 0; i < MAX_BOMBS; i++) bombs[i].on = false;
   bulletOn = ufoOn = false;
   const unsigned long now = millis();
@@ -182,7 +190,8 @@ void spawnUfo() {
 
 void marchFormation() {
   const int left = invaderX(leftCol()), right = invaderX(rightCol()) + INV_W;
-  if ((formDir > 0 && right >= 63) || (formDir < 0 && left <= 1)) { formDir = -formDir; formY += 2; }
+  static int edges = 0;   // 32 rows: the formation steps down at every third edge, so it has more of its way to come down
+  if ((formDir > 0 && right >= 63) || (formDir < 0 && left <= 1)) { formDir = -formDir; if (!kShort || ++edges % 3 == 0) formY += DROP; }
   else formX += formDir;
   frameB = !frameB;
   // the invaders eat the shields they march over
@@ -243,14 +252,26 @@ void stepBullet() {
     }
 }
 
+// Whether a bomb touches the cannon: only where a lit bomb pixel meets a lit cannon pixel, so a bomb that passes the sloped
+// sides of the cannon misses, as it looks
+bool bombHits(const Bomb &b) {
+  const bool zig = ((b.y / 2) & 1) != b.kind;
+  const int xs[5] = {b.x + (zig ? 0 : 2), b.x + 1, b.x + 1, b.x + 1, b.x + (zig ? 2 : 0)}, ys[5] = {b.y, b.y, b.y + 1, b.y + 2, b.y + 2};
+  for (int k = 0; k < 5; k++) {
+    const int row = ys[k] - CANNON_Y, col = xs[k] - px;
+    if (row >= 0 && row < CANNON_H && col >= 0 && col < CANNON_W && CANNON[row][col] == '#') return true;
+  }
+  return false;
+}
+
 void stepBombs() {
   for (int i = 0; i < MAX_BOMBS; i++) {
     Bomb &b = bombs[i];
     if (!b.on) continue;
     b.y++;
-    if (b.y >= 62) { b.on = false; continue; }
+    if (b.y >= layout::height - 2) { b.on = false; continue; }
     if (shieldAt(b.x + 1, b.y + 2)) { erode(b.x + 1, b.y + 2); b.on = false; continue; }
-    if (b.y + 2 >= CANNON_Y && b.x + 2 >= px && b.x <= px + CANNON_W - 1) { b.on = false; addBurst(px, CANNON_Y, 600); loseLife(); return; }
+    if (bombHits(b)) { b.on = false; addBurst(px, CANNON_Y, 600); loseLife(); return; }
   }
 }
 
@@ -258,7 +279,7 @@ void stepBombs() {
 
 bool threatened(int x, int dodge) {
   for (int i = 0; i < MAX_BOMBS; i++)
-    if (bombs[i].on && bombs[i].y >= 30 && abs(bombs[i].x + 1 - (x + 3)) <= dodge) return true;
+    if (bombs[i].on && bombs[i].y >= (kShort ? 18 : 30) && abs(bombs[i].x + 1 - (x + 3)) <= dodge) return true;
   return false;
 }
 
@@ -267,7 +288,8 @@ int think(bool &fire) {
   const Skill &sk = SKILLS[skill];
   const unsigned long now = millis();
   fire = false;
-  if (threatened(px, sk.dodge)) {
+  const int reach = max(sk.dodge, 4);   // a bomb up to 4 px beside the cannon's middle can still hit its wide base: a spot nearer than that is not safe
+  if (threatened(px, reach)) {
     if (!threatSince) threatSince = now;
     if (now - threatSince >= sk.react) {
       for (int d = 1; d <= 20; d++) {
@@ -275,7 +297,7 @@ int think(bool &fire) {
         for (int k = 0; k < 2; k++) {
           const int x = px + (k ? -first : first) * d;
           if (x < 0 || x > CANNON_MAX) continue;
-          if (!threatened(x, sk.dodge)) return x > px ? 1 : -1;
+          if (!threatened(x, reach)) return x > px ? 1 : -1;
         }
       }
     }
@@ -290,14 +312,15 @@ int think(bool &fire) {
       int low = -1;
       for (int r = ROWS - 1; r >= 0; r--) if (alive[r][c]) { low = r; break; }
       if (low < 0) continue;
-      const int score = abs(invaderX(c) + 3 - (px + 3)) - low * 3 * (invaderY(low) > 34 ? 3 : 1);
+      const int score = abs(invaderX(c) + 3 - (px + 3)) - low * 3 * (invaderY(low) > (kShort ? 20 : 34) ? 3 : 1);
       if (score < best) { best = score; target = invaderX(c) + 3 + formDir; }
     }
   }
   if (target < 0) return 0;
   const int off = target - (px + 3);
   if (abs(off) <= sk.aim) { fire = !bulletOn && now >= nextFire; return 0; }
-  return off > 0 ? 1 : -1;
+  const int step = off > 0 ? 1 : -1;
+  return threatened(px + step, reach) ? 0 : step;   // wait rather than walk under a falling bomb
 }
 
 void stepPlayer() {
@@ -340,7 +363,7 @@ void runGame(ClockTime *time) {
     if (lives <= 0) { phase = OVER; phaseUntil = now + OVER_MS; Serial.printf("[Invaders] game over on level %d, score %ld, %s\n", level, score, SKILLS[skill].name); return; }
     for (int i = 0; i < MAX_BOMBS; i++) bombs[i].on = false;
     // an invaded game carries on one row higher
-    if (invaderY(lowestRow()) + INV_H - 1 >= INVADED_Y - 6) formY -= 8;
+    if (invaderY(lowestRow()) + INV_H - 1 >= INVADED_Y - (kShort ? 2 : 6)) formY -= kShort ? 3 : 8;
     px = 28; moveDir = 0;
     phase = PLAYING; nextDrop = now + 1200; nextMarch = now + 300;
     return;
@@ -378,7 +401,7 @@ void runGame(ClockTime *time) {
       nextUfo += UFO_MS; ufoX += ufoDir;
       if (ufoX < -UFO_W - 1 || ufoX > 64) { ufoOn = false; break; }
     }
-  } else if (ufoPending && aliveCount > 3) spawnUfo();
+  } else if (ufoPending && aliveCount > 3 && (!kShort || formY >= UFO_Y + 4)) spawnUfo();   // on 32 rows only once its row is free
 }
 
 // ---- the picture ----
@@ -393,6 +416,17 @@ void drawClock(MatrixPanel_I2S_DMA &d, ClockTime *time) {
   const uint16_t colour = flash ? kClockFlash : st->arcHours ? pacmancolors::sprite(st->arcHours) : kClock;
   const uint16_t minutesColour = flash ? kClockFlash : st->arcMinutes ? pacmancolors::sprite(st->arcMinutes) : kClock;
   const int hour = time->getHour(), minute = time->getMinute();
+  if (kShort) {  // 4 x 7 digits in the 7 row band
+    auto digit = [&](int value, int x, uint16_t c) {
+      for (int row = 0; row < 7; row++) for (int col = 0; col < 4; col++) if (numericfont::smallPixel(value, col, row)) put(d, x + col, row, c);
+    };
+    if (time->is24hFormat() || hour >= 10) digit(hour / 10, 1, colour);
+    digit(hour % 10, 6, colour);
+    if ((millis() / 1000) % 2 == 0) { put(d, 11, 2, colour); put(d, 11, 4, colour); }
+    digit(minute / 10, 13, minutesColour);
+    digit(minute % 10, 18, minutesColour);
+    return;
+  }
   const int x0 = 1, y0 = 1;   // the clock takes columns 1..31, the lives start at 33 when there are four
   if (time->is24hFormat() || hour >= 10) bigDigit(d, hour / 10, x0, y0, colour);
   bigDigit(d, hour % 10, x0 + 7, y0, colour);
@@ -406,15 +440,17 @@ void drawHud(MatrixPanel_I2S_DMA &d) {
   char text[24];
   snprintf(text, sizeof(text), "%05ld", score % 100000);
   const uint16_t scoreColour = Settings::getInstance()->arcScore ? pacmancolors::sprite(Settings::getInstance()->arcScore) : kWhite;
-  miniText(d, text, 44, 2, scoreColour);   // five digits, ending one column in from the edge
+  miniText(d, text, 44, kShort ? 1 : 2, scoreColour);   // five digits, ending one column in from the edge
   const Swatch icon[] = {{'#', kCannon}};
   const int ships = lives < 0 ? 0 : lives > 4 ? 4 : lives;   // the ships you have left, right-aligned under the score (the most there can be is four)
-  for (int i = 0; i < ships; i++) sprite(d, CANNON, CANNON_H, 64 - (ships * 8 - 1) + i * 8, 9, icon, 1);
+  if (kShort) for (int i = 0; i < 4; i++) box(d, 26 + i * 4, 2, 3, 3, i < ships ? kCannon : dim(kCannon, 40));  // four small squares between the clock and the score: the ships left bright, the used ones dim
+  else for (int i = 0; i < ships; i++) sprite(d, CANNON, CANNON_H, 64 - (ships * 8 - 1) + i * 8, 9, icon, 1);
   box(d, 0, HUD_LINE, 64, 1, manual() ? rgb(60, 220, 90) : rgb(40, 44, 60));   // a green divider while you play
 }
 
 // The level is a dim "L2" behind the game, in the thick block font of Pong's background clock
 void drawLevel(MatrixPanel_I2S_DMA &d) {
+  if (kShort) return;
   char text[8];
   snprintf(text, sizeof(text), "%d", level % 100);
   const int count = 1 + (int)strlen(text), x0 = (64 - (count * 16 - 4)) / 2;
@@ -424,6 +460,7 @@ void drawLevel(MatrixPanel_I2S_DMA &d) {
 
 // While the computer plays, the date is the backdrop: the day number in the thick block digits, the weekday and the month stacked beside it
 void drawDate(MatrixPanel_I2S_DMA &d, ClockTime *time) {
+  if (kShort) return;
   static const char *DAYS[7] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
   static const char *MONTHS[12] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
   const int day = time->getDay() % 100, weekday = time->getWeekday(), month = time->getMonth();
@@ -490,6 +527,11 @@ void drawEverything(MatrixPanel_I2S_DMA &d, ClockTime *time) {
   }
 
   view.fade = 255;
+  if (kShort) {  // the messages in bold text only
+    if (phase == READY && (now / 250) % 2 == 0) boldText(d, "READY", (64 - boldWidth("READY")) / 2, 15, kWhite);
+    if (phase == OVER) boldText(d, "GAME OVER", (64 - boldWidth("GAME OVER")) / 2, (32 - 7) / 2, kRed);   // only this, in the middle of the panel
+    return;
+  }
   if (phase == READY && (now / 250) % 2 == 0) boldText(d, "READY", (64 - boldWidth("READY")) / 2, 38, kWhite);
   if (phase == CLEARED) {
     const int number = blockNumber(d, level + 1, 0, 0, 8, 12, kWhite, true), x = (64 - (boldWidth("WAVE") + 5 + number)) / 2;

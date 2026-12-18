@@ -1,6 +1,7 @@
 // Project-authored portions: SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright 2026 Joris Vandalon (https://github.com/vandalon/clockwizer)
 // See LICENSE_SCOPE.md; upstream and third-party portions retain their licences.
+#include <PanelLayout.h>
 #include "FootballScreens.h"
 #include <Settings.h>
 #include <math.h>
@@ -39,7 +40,7 @@ void FootballScreens::advance(const ScreenInputs &in) {
   memset(&_frame, 0, sizeof(_frame));  // the padding too: Frames are compared byte for byte
 
   // Which view, which live match is on top, and where the sliding lists are
-  view = !overview.live.empty() ? View::Live : upcomingCount() ? View::Fixtures : View::Clock;
+  view = !overview.live.empty() ? View::Live : (upcomingCount() && layout::height >= 64) ? View::Fixtures : View::Clock;  // 32 rows: live matches and the big clock only
   if (view == View::Fixtures && showRankings) {
     bool firstPage = _shownRankingPage == SIZE_MAX;
     bool advance = !firstPage && rankingPage.valid && now - rankingStartedAt >= _rankingPageDuration;

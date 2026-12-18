@@ -7,6 +7,8 @@
 #include <PlumberPlay.h>
 #include <PlumberWorld.h>
 #include <Settings.h>
+#include <NumericFont.h>
+#include <PanelLayout.h>
 
 using namespace facekit;
 
@@ -51,19 +53,24 @@ int pinnedWorld() {
   }
 }
 
-const int kGround = 55;             // first row of the ground
+// A 32-row panel (kShort): a pair of 10 px one-digit blocks each for the hours and the minutes at the top, the plumber under them,
+// three rows of ground, the day of the month top left and the month number top right
+const bool kShort = layout::height < 64;
+const int kGround = kShort ? 29 : 55;             // first row of the ground
+const int kShift = kGround - 55;                  // scenery tied to the ground is drawn kShift rows higher: YS(y)
+constexpr int YS(int y) { return y + (layout::height < 64 ? 29 - 55 : 0); }
 const int kPlumberY = kGround - 16;
-const int kBlockX[2] = {12, 34};            // hours and minutes, hit separately
-const int kBlockTop = 11, kBlockSize = 19;   // square; its bottom edge is where Mario's head meets it
+const int kBlockX[2] = {kShort ? 11 : 12, kShort ? 33 : 34};            // hours and minutes, hit separately
+const int kBlockTop = kShort ? 0 : 11, kBlockSize = kShort ? 20 : 19;   // the width (32 rows: two 10 x 10 blocks; 64 rows: square); its bottom edge is where Mario's head meets it
 const int kWalkX = 24;             // the camera follows here during the walk
-const int kHitMinutesX = 37, kHitHourX = kBlockX[0] + kBlockSize / 2 - 6;
-const int kHitJumpMs = 520, kHitHeight = 9;
+const int kHitMinutesX = kBlockX[1] + kBlockSize / 2 - 6, kHitHourX = kBlockX[0] + kBlockSize / 2 - 6;
+const int kHitJumpMs = 520, kHitHeight = kShort ? 3 : 9;
 const float kApproachSpeed = 9.5f;
 const int kPreJumpWaitMs = 200, kSwipeHalfMs = 140;
 const float kExitSpeed = 28;
 
 enum class Mode : uint8_t { Walk, TravelJump, WorldExit, WorldEnter, Pause, Approach, Wait, Hit, Stomp, Hop, FlagRun, FlagJump, FlagSlide, FlagWait, FinaleWalk, FinaleHidden, FinaleDone, Player };
-const int kPoleX = 44, kPoleTop = 19, kMarioPoleX = 31, kCastleX = 50, kFlagSlideMs = 1700, kFlagJumpMs = 350;
+const int kPoleX = 44, kPoleTop = kShort ? 0 : 19, kMarioPoleX = 31, kCastleX = 50, kFlagSlideMs = 1700, kFlagJumpMs = 350;
 
 struct Plumber {
   float x = kWalkX, fromX = 0, vx = 0, distance = 0;
@@ -359,14 +366,14 @@ void drawVolcano(MatrixPanel_I2S_DMA &d, uint32_t now) {
   const int vx = plumberworld::sceneryX(22, course.camera, 4);
   static const uint16_t BANDS[6] = {rgb(48, 8, 8), rgb(64, 12, 8), rgb(80, 16, 8), rgb(96, 20, 8), rgb(112, 24, 8), rgb(128, 32, 8)};
   for (int i = 0; i < 6; i++) box(d, 0, i * 9, W, 9, BANDS[i]);
-  box(d, 0, 54, W, 10, BANDS[5]);
+  box(d, 0, YS(54), W, 10, BANDS[5]);
   for (int x = 0; x < 30; x++) {
     const float u = (x - 14.5f) / 15.0f, shape = 1.0f - u * u;
     const int top = kGround - 1 - (int)lroundf(24 * (shape > 0 ? powf(shape, 0.7f) : 0));
     box(d, vx + x, top, 1, kGround - top, rgb(28, 12, 12)); put(d, vx + x, top, rgb(60, 28, 28));
   }
-  box(d, vx + 11, 28, 6, 2, rgb(255, 112, 24)); box(d, vx + 12, 27, 4, 1, rgb(255, 192, 64));
-  box(d, vx + 13, 30, 1, 10, rgb(232, 64, 16)); box(d, vx + 9, 34, 1, 8, rgb(232, 64, 16)); box(d, vx + 18, 36, 1, 10, rgb(232, 64, 16));
+  box(d, vx + 11, YS(28), 6, 2, rgb(255, 112, 24)); box(d, vx + 12, YS(27), 4, 1, rgb(255, 192, 64));
+  box(d, vx + 13, YS(30), 1, 10, rgb(232, 64, 16)); box(d, vx + 9, YS(34), 1, 8, rgb(232, 64, 16)); box(d, vx + 18, YS(36), 1, 10, rgb(232, 64, 16));
   for (int i = 0; i < 14; i++) {
     const int y = 50 - (int)(((uint64_t)now * 10 / 1000 + hash(i * 3 + 9) % 50) % 50);
     put(d, hash(i * 5 + 1) % 64, y, (now / 140 + i) % 2 ? rgb(255, 176, 48) : rgb(255, 112, 24));
@@ -380,7 +387,7 @@ void drawPodoboo(MatrixPanel_I2S_DMA &d, uint32_t now) {
   static const char *const BALL[6] = {"..oo..", ".oyyo.", "oyyyyo", "oyyyyo", ".oyyo.", "..oo.."};
   static const Swatch PAL[] = {{'o', rgb(255, 96, 16)}, {'y', rgb(255, 208, 64)}};
   const float p = t / 1400.0f;
-  sprite(d, BALL, 6, plumberworld::sceneryX(49, course.camera, 1), 60 - (int)(26 * 4 * p * (1 - p)), PAL, 2);
+  sprite(d, BALL, 6, plumberworld::sceneryX(49, course.camera, 1), YS(60) - (int)(26 * 4 * p * (1 - p)), PAL, 2);
 }
 
 // A dusk sky over a wooden hull: drifting clouds, a rail with posts, a mast with a sail, and a Bullet Bill fired from a cannon tower
@@ -391,24 +398,24 @@ void drawAirship(MatrixPanel_I2S_DMA &d, uint32_t now) {
   const uint16_t cloud = rgb(146, 122, 150);
   for (const int anchor : {4, 50}) {
     const int x = plumberworld::sceneryX(anchor, course.camera, 4);
-    box(d, x, 36, 14, 2, cloud); box(d, x + 2, 35, 10, 1, cloud); box(d, x + 4, 34, 5, 1, cloud);
+    box(d, x, YS(36), 14, 2, cloud); box(d, x + 2, YS(35), 10, 1, cloud); box(d, x + 4, YS(34), 5, 1, cloud);
   }
-  box(d, mast, 14, 2, deck - 14, rgb(108, 60, 16)); box(d, mast + 1, 14, 1, deck - 14, rgb(156, 92, 32));  // the mast stands on the deck
-  box(d, mast + 2, 18, 10, 18, rgb(224, 216, 200)); box(d, mast + 2, 18, 10, 1, rgb(255, 255, 255)); box(d, mast + 11, 19, 1, 17, rgb(170, 160, 142));
-  box(d, mast + 2, 36, 10, 1, rgb(108, 60, 16));
+  box(d, mast, YS(14), 2, deck - YS(14), rgb(108, 60, 16)); box(d, mast + 1, YS(14), 1, deck - YS(14), rgb(156, 92, 32));  // the mast stands on the deck
+  box(d, mast + 2, YS(18), 10, 18, rgb(224, 216, 200)); box(d, mast + 2, YS(18), 10, 1, rgb(255, 255, 255)); box(d, mast + 11, YS(19), 1, 17, rgb(170, 160, 142));
+  box(d, mast + 2, YS(36), 10, 1, rgb(108, 60, 16));
   box(d, 0, deck, W, kGround - deck, rgb(74, 42, 14));  // the hull planks
   for (int y = deck + 3; y < kGround; y += 3) box(d, 0, y, W, 1, rgb(48, 26, 6));
   box(d, 0, deck - 3, W, 1, rgb(176, 108, 32));  // rail and posts
   for (int x = 2 - (int)course.camera % 8; x < W; x += 8) box(d, x, deck - 3, 1, 3, rgb(124, 72, 20));
   box(d, 0, deck, W, 1, rgb(176, 108, 32));
-  box(d, tower, 36, 10, kGround - 36, rgb(48, 48, 56)); box(d, tower, 36, 10, 1, rgb(96, 96, 104)); box(d, tower + 1, 37, 1, kGround - 38, rgb(72, 72, 82));
-  box(d, tower - 3, 38, 3, 4, rgb(32, 32, 40));  // the muzzle
+  box(d, tower, YS(36), 10, kGround - YS(36), rgb(48, 48, 56)); box(d, tower, YS(36), 10, 1, rgb(96, 96, 104)); box(d, tower + 1, YS(37), 1, kGround - YS(38), rgb(72, 72, 82));
+  box(d, tower - 3, YS(38), 3, 4, rgb(32, 32, 40));  // the muzzle
   const uint32_t t = now % 6000;
-  if (t < 700) disc(d, tower - 5 - (int)(t / 160), 40 - (int)(t / 260), 1 + (int)(t / 300), rgb(216, 216, 224));  // the cannon's smoke
+  if (t < 700) disc(d, tower - 5 - (int)(t / 160), YS(40) - (int)(t / 260), 1 + (int)(t / 300), rgb(216, 216, 224));  // the cannon's smoke
   if (t < 2900) {
     static const char *const BILL[6] = {".kkkk...", "kkkkkkk.", "kkwkkkkk", "kkkkkkkk", "kkkkkkk.", ".kkkk..."};
     static const Swatch PAL[] = {{'k', rgb(32, 32, 40)}, {'w', rgb(255, 255, 255)}};
-    sprite(d, BILL, 6, tower - 11 - (int)(t * 26 / 1000), 37, PAL, 2);
+    sprite(d, BILL, 6, tower - 11 - (int)(t * 26 / 1000), YS(37), PAL, 2);
   }
 }
 
@@ -437,17 +444,17 @@ void inkBounds(int digit, int &first, int &last) {
 void drawCastle(MatrixPanel_I2S_DMA &d, int flagRise) {
   const uint16_t brick = rgb(200, 76, 12), mortar = rgb(40, 8, 0), light = rgb(252, 152, 56);
   const int x = kCastleX;
-  box(d, x, 36, 14, kGround - 36, brick); box(d, x, 36, 14, 1, light);
-  for (int y = 41; y < kGround; y += 5) box(d, x, y, 14, 1, mortar);
-  for (int c = 0; c < 14; c += 3) box(d, x + c, 34, 2, 2, brick);  // battlements
-  box(d, x + 4, 28, 6, 8, brick); box(d, x + 4, 28, 6, 1, light);  // the tower
-  for (int c = 4; c < 10; c += 3) box(d, x + c, 26, 2, 2, brick);
-  box(d, x + 5, 31, 1, 3, rgb(0, 0, 0)); box(d, x + 8, 31, 1, 3, rgb(0, 0, 0));  // windows
+  box(d, x, YS(36), 14, kGround - YS(36), brick); box(d, x, YS(36), 14, 1, light);
+  for (int y = YS(41); y < kGround; y += 5) box(d, x, y, 14, 1, mortar);
+  for (int c = 0; c < 14; c += 3) box(d, x + c, YS(34), 2, 2, brick);  // battlements
+  box(d, x + 4, YS(28), 6, 8, brick); box(d, x + 4, YS(28), 6, 1, light);  // the tower
+  for (int c = 4; c < 10; c += 3) box(d, x + c, YS(26), 2, 2, brick);
+  box(d, x + 5, YS(31), 1, 3, rgb(0, 0, 0)); box(d, x + 8, YS(31), 1, 3, rgb(0, 0, 0));  // windows
   box(d, x + 5, kGround - 8, 4, 8, rgb(0, 0, 0)); box(d, x + 6, kGround - 9, 2, 1, rgb(0, 0, 0));  // the door
-  box(d, x + 7, 14, 1, 12, rgb(96, 208, 64));  // flagpole on the tower, the flag rides up it
+  box(d, x + 7, YS(14), 1, 12, rgb(96, 208, 64));  // flagpole on the tower, the flag rides up it
   static const char *const FLAG[4] = {"gggggg", ".ggggg", "..gggg", "...ggg"};
   static const Swatch PAL[] = {{'g', rgb(0, 200, 60)}};
-  sprite(d, FLAG, 4, x + 8, 22 - flagRise, PAL, 1);
+  sprite(d, FLAG, 4, x + 8, YS(22) - flagRise, PAL, 1);
 }
 
 // Firework bursts one after the other, mostly in the open sky below the blocks: {start ms, x, y, colour}
@@ -480,6 +487,23 @@ void drawDigit(MatrixPanel_I2S_DMA &d, int digit, int x, int y, uint16_t color) 
 // two black digits (one, centred, when the tens are hidden)
 void drawBlock(MatrixPanel_I2S_DMA &d, int x, int y, int tens, int units, bool cave) {
   const int n = kBlockSize;
+  if (kShort) {  // two 10 x 10 blocks side by side, one 6 x 7 digit each in the game's own number style (only the units when the tens are hidden)
+    static const uint8_t DIGITS[10][7] = {   // 6 bits a row, the left pixel in bit 5
+      {0x1E, 0x33, 0x33, 0x33, 0x33, 0x33, 0x1E}, {0x0C, 0x1C, 0x0C, 0x0C, 0x0C, 0x0C, 0x3F}, {0x1E, 0x33, 0x03, 0x0E, 0x1C, 0x30, 0x3F},
+      {0x3F, 0x06, 0x0C, 0x1E, 0x03, 0x33, 0x1E}, {0x06, 0x0E, 0x1E, 0x36, 0x3F, 0x06, 0x06}, {0x3E, 0x30, 0x3E, 0x03, 0x03, 0x33, 0x1E},
+      {0x0E, 0x18, 0x30, 0x3E, 0x33, 0x33, 0x1E}, {0x3F, 0x33, 0x06, 0x0C, 0x18, 0x18, 0x18}, {0x1E, 0x33, 0x33, 0x1E, 0x33, 0x33, 0x1E},
+      {0x1E, 0x33, 0x33, 0x1F, 0x03, 0x06, 0x1C}};
+    const uint16_t body = cave ? rgb(210, 140, 30) : rgb(231, 156, 33), edge = rgb(156, 73, 0), black = rgb(0, 0, 0);
+    auto one = [&](int bx, int value) {
+      box(d, bx, y, 10, 10, black);
+      box(d, bx, y, 9, 9, edge);
+      box(d, bx + 1, y + 1, 8, 8, body);
+      for (int row = 0; row < 7; row++) for (int col = 0; col < 6; col++) if (DIGITS[value % 10][row] >> (5 - col) & 1) put(d, bx + 2 + col, y + 1 + row, black);
+    };
+    if (tens >= 0) one(x, tens);
+    one(x + 10, units);
+    return;
+  }
   const uint16_t body = cave ? rgb(210, 140, 30) : rgb(231, 156, 33), edge = rgb(156, 73, 0), black = rgb(0, 0, 0);
   box(d, x, y, n, n, black);
   box(d, x, y, n - 1, n - 1, edge);
@@ -926,15 +950,15 @@ void Clockface::update() {
   }
   drawBricks(d, kGround, H - 1, theme, true);
   if (world == Castle || world == Lava) {
-    box(d, 0, 60, W, 4, rgb(232, 64, 16));
-    box(d, 0, 60, W, 1, (now / 160) % 2 ? rgb(255, 176, 48) : rgb(255, 140, 32));
+    box(d, 0, YS(60), W, 4, rgb(232, 64, 16));
+    box(d, 0, YS(60), W, 1, (now / 160) % 2 ? rgb(255, 176, 48) : rgb(255, 140, 32));
   } else if (world == Snow) {
     box(d, 0, kGround, W, 2, snowWhite);
   } else if (world == CloudTop || world == Finale) {
     box(d, 0, kGround - 2, W, 2, snowWhite);  // the puffs along the top of the cloud ground
     for (int x = 2 - (world == Finale ? 0 : (int)course.camera % 8); x < W; x += 8) { box(d, x, kGround - 3, 5, 1, snowWhite); box(d, x + 1, kGround - 4, 3, 1, snowWhite); }
   } else if (world == Airship) {
-    for (int x = 3 - (int)course.camera % 16; x < W; x += 16) { disc(d, x, 56, 1, rgb(60, 32, 8)); put(d, x, 56, rgb(200, 200, 208)); }
+    for (int x = 3 - (int)course.camera % 16; x < W; x += 16) { disc(d, x, YS(56), 1, rgb(60, 32, 8)); put(d, x, YS(56), rgb(200, 200, 208)); }
   }
 
   if (world != Finale) {
@@ -1081,6 +1105,13 @@ void Clockface::update() {
     snprintf(best, sizeof(best), "%05u", (unsigned)(plumberplay::best() % 100000));
     miniText(d, score, 1, 1, theme.text);
     miniText(d, best, W - 1 - miniWidth(best), 1, rgb(255, 200, 32));
+  } else if (kShort) {  // 32 rows: the day of the month top left and the month number top right, beside the blocks
+    char day[4], month[4];
+    snprintf(day, sizeof(day), "%d", _dateTime->getDay());
+    snprintf(month, sizeof(month), "%d", _dateTime->getMonth());
+    miniText(d, day, (kBlockX[0] - miniWidth(day)) / 2, 2, theme.text);
+    const int right = kBlockX[1] + kBlockSize;
+    miniText(d, month, right + (W - right - miniWidth(month) + 1) / 2, 2, theme.text);
   } else {  // The date, small, up in the sky like the score line of the game: weekday top left, day and month top right
     static const char *const DAYS[7] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
     static const char *const MONTHS[12] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
@@ -1095,7 +1126,7 @@ void Clockface::update() {
   }
 
   // The coin counter between the weekday and the date (the game-over line takes its place)
-  if (!(play.overAt && !play.active && now - play.overAt < 4000)) {
+  if (!kShort && !(play.overAt && !play.active && now - play.overAt < 4000)) {
     static const char *const PHASE[3][5] = {{".c.", "cdc", "cdc", "cdc", ".c."}, {".c.", "ccc", "ccc", "ccc", ".c."}, {"...", ".c.", ".c.", ".c.", "..."}};
     const Swatch gold[] = {{'c', rgb(255, 200, 32)}, {'d', rgb(200, 112, 0)}};
     char count[4];
@@ -1130,7 +1161,7 @@ void Clockface::update() {
   if (play.active && play.clearAt && now - play.clearAt < 2000) {
     char level[12];
     snprintf(level, sizeof(level), "LEVEL %d", play.level);
-    miniText(d, level, (W - miniWidth(level)) / 2, 6, rgb(255, 200, 32));
+    miniText(d, level, (W - miniWidth(level)) / 2, kShort ? 12 : 6, rgb(255, 200, 32));
   }
 
   // Brown shoes are lost against the dark or brown scenery of these worlds

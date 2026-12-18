@@ -198,7 +198,7 @@ int main(int argc, char **argv) {
   if (argc < 2) { fprintf(stderr, "usage: nba <folder>\n"); return 2; }
   outDir = argv[1];
   scenes.open(outDir + "/scenes.tsv");
-  clockTime.hour = 21; clockTime.minute = 34; clockTime.utcOffset = 3600;
+  clockTime.hour = 11; clockTime.minute = 11; clockTime.utcOffset = 3600;
 
   nba::Snapshot snap;
   const uint16_t lal = rgb(150, 90, 220), bos = rgb(30, 170, 80), gsw = rgb(255, 200, 40), mia = rgb(230, 50, 70), nyk = rgb(40, 110, 230), den = rgb(255, 200, 40), okc = rgb(40, 150, 235), utah = rgb(120, 70, 190);
@@ -241,6 +241,27 @@ int main(int argc, char **argv) {
     }
     return 0;
   }
+#if UM_PANEL_ROWS < 64
+  {  // 32 rows: the compact pages
+    int order[nba::kMaxGames];
+    const int n = nbaview::orderGames(snap, "GSW", order);
+    auto shot = [&](const char *name) { capture(name); display.fillScreen(0); };
+    display.fillScreen(0);
+    nbaview::drawGameShort(display, snap.games[0], &clockTime, false, false, false); shot("Live game");
+    nbaview::drawGameShort(display, snap.games[1], &clockTime, false, true, true); shot("Live game, home just scored, favourite");
+    nbaview::drawGameShort(display, snap.games[2], &clockTime, false, false, false); shot("Game to come");
+    nbaview::drawGameShort(display, snap.games[3], &clockTime, false, false, false); shot("Final");
+    nbaview::drawQuartersShort(display, snap.games[0], &clockTime); shot("Quarters, live");
+    nbaview::drawQuartersShort(display, snap.games[3], &clockTime); shot("Quarters, final");
+    nbaview::drawTodayShort(display, snap, order, n, "GSW", 0, &clockTime); shot("Today's games");
+    nbaview::drawUpcomingShort(display, snap, "NYK", &clockTime, 0, 8000); shot("Coming games");
+    nbaview::drawStandingsShort(display, snap.east, true, "BOS", 0); shot("East table");
+    nbaview::drawStandingsShort(display, snap.west, false, "LAL", 1); shot("West table, page 2");
+    clockTime.hour = 21; clockTime.minute = 34; for (uint32_t m : {100u, 100u}) { display.fillScreen(0); nbaview::drawClockShort(display, &clockTime, m, &snap, "BOS"); shot("Clock"); }
+    for (uint32_t m : {2000u, 6000u}) { display.fillScreen(0); nbaview::drawClockShort(display, &clockTime, m, nullptr, nullptr); shot("Clock without table"); }
+    return 0;
+  }
+#endif
   if (argc > 2) { if (std::string(argv[2]) == "night") night(snap); else demo(snap); return 0; }
   display.fillScreen(0);
   nbaview::drawGame(display, snap.games[0], &clockTime, 0, false, false, false, 0, 2);

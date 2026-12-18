@@ -14,6 +14,7 @@ namespace tetrisgame {
 
 struct Clock {
   int hour, minute, day, month;  // hour as the clock shows it; month 1..12
+  bool zeroHour = false;         // 24-hour clock: an hour under 10 shows its leading 0
 };
 
 void draw(MatrixPanel_I2S_DMA &display, const Game &game, const Clock &clock);

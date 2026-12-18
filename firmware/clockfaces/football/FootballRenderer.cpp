@@ -1,6 +1,7 @@
 // Project-authored portions: SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright 2026 Joris Vandalon (https://github.com/vandalon/clockwizer)
 // See LICENSE_SCOPE.md; upstream and third-party portions retain their licences.
+#include <CompactClock.h>
 #include "Clockface.h"
 #include "FootballRenderer.h"
 #include "TeamColors.h"
@@ -11,6 +12,7 @@
 #include <functional>
 #include <new>
 #include <TramDot.h>
+#include <CompactBoard.h>
 
 namespace fbview {
 
@@ -1398,5 +1400,174 @@ void drawIncidentFrame(MatrixPanel_I2S_DMA *d, const FootballTicker::Incident &i
   if (in.kind == 's') drawSubstitutionFrame(d, in, frame * INCIDENT_FRAME_MS);
   else drawCardFrame(d, in, frame * INCIDENT_FRAME_MS);
 }
+
+#if UM_PANEL_ROWS < 64
+// ---- the 32-row pages ----
+namespace {
+// A kit colour that shows on the LEDs: the shirt, else the second colour, else white
+uint16_t inkOf(const TeamKit &kit) {
+  auto bright = [](uint16_t c) { return ((c >> 11) << 3) + (((c >> 5) & 63) << 2) + ((c & 31) << 3) > 150; };
+  return bright(kit.shirt) ? kit.shirt : kit.second && bright(kit.second) ? kit.second : 0xFFFF;
+}
+
+void kickoffText(ClockTime *dateTime, time_t utc, char *out, size_t size, const char **day) {
+  static const char *const names[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+  struct tm local;
+  time_t t = dateTime->utcToLocal(utc);
+  gmtime_r(&t, &local);
+  if (dateTime->is24hFormat()) snprintf(out, size, "%02d:%02d", local.tm_hour, local.tm_min);
+  else snprintf(out, size, "%d:%02d%c", local.tm_hour % 12 ? local.tm_hour % 12 : 12, local.tm_min, local.tm_hour < 12 ? 'A' : 'P');
+  *day = names[local.tm_wday];
+}
+}  // namespace
+
+// The big clock on 32 rows: the 64-row clock's flip tiles and colours (white hours, green minutes), the stadium behind it,
+// and the ball passing along the grass in front of it all like on 64 rows (roll, ballLeft, ballLift)
+const uint16_t GOLD_TEXT = 0xFE40, POINTS_GREY = 0x9CF3;   // the ticker on the 32-row clock
+
+void drawClockShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int roll) {
+  // the stands, then the boarding, a line and the grass: the 64-row stadium's six bottom rows (front 8, ads 9-10, line 11, grass 12-13) at the foot of 32 rows
+  for (int y = 0; y < 26; y += 2)
+    for (int x = (y / 2) % 2; x < W; x += 2) {
+      if (aisleAt(x)) continue;
+      // the crowd stirs: every place slowly dims out and comes up again, on its own cycle of 8-16 s, so some are always going dark while others light up
+      uint32_t h = (x * 73856093u) ^ (y * 19349663u);
+      h = (h ^ (h >> 13)) * 1274126177u;
+      const float cycle = (millis() / (float)(8000 + (h >> 8) % 8000)) + (h >> 20) % 1000 / 1000.0f;
+      const float f = (1 + cosf(2 * PI * cycle)) / 2;
+      const float lit = constrain((f - 0.15f) / 0.35f, 0.0f, 1.0f);  // dark in the low part of the cycle, fully on in the high part
+      const int level = (int)((6 + y / 2) * lit + 0.5f);
+      if (level > 0) d->drawPixel(x, y, scaleColor(BG_CROWD[(h >> 16) % 5], level));
+    }
+  fill(d, 0, 26, W, 1, BG_FRONT);
+  for (int x = 0; x < W; x++) fill(d, x, 27, 1, 2, adAt(x));
+  fill(d, 0, 29, W, 1, BG_LINE);
+  for (int x = 0; x < W; x++) fill(d, x, 30, 1, 2, grassAt(x, 12));
+  const GlyphSet &glyphs = numericfont::enabled() ? BLOCK_CLOCK_GLYPHS : MAIN_GLYPHS;
+  // With a league table to show, the table runs along the top row ("1 FEY 54  2 PSV 51 ..."), each followed competition in turn
+  // after one full pass, and the clock sits under it; without one the clock is centred between the top and the boarding
+  const football::Snapshot &tables = snap();
+  static int shownGroup = -1;
+  static uint32_t passStart = 0;
+  const uint32_t now = millis();
+  auto entry = [&](const football::Group &g, int r, char *out, size_t size) {
+    char code[5];
+    strlcpy(code, tables.teams[g.first + r].code, sizeof(code));
+    code[3] = 0;
+    const int16_t pts = tables.teams[g.first + r].points;
+    if (pts == INT16_MIN) snprintf(out, size, "%d %s", r + 1, code);
+    else snprintf(out, size, "%d %s %d", r + 1, code, pts);
+  };
+  const int kGapW = 4;   // pixels between two places
+  // place, 2 px, club, 2 px, points: as wide as it is drawn
+  auto drawnWidth = [&](const football::Group &g, int r) {
+    char pos[4], code[5];
+    snprintf(pos, sizeof(pos), "%d", r + 1);
+    strlcpy(code, tables.teams[g.first + r].code, sizeof(code));
+    code[3] = 0;
+    int w = facekit::miniWidth(pos) + 2 + facekit::miniWidth(code);
+    const int16_t pts = tables.teams[g.first + r].points;
+    if (pts != INT16_MIN) { char p[8]; snprintf(p, sizeof(p), "%d", pts); w += 2 + facekit::miniWidth(p); }
+    return w;
+  };
+  auto passWidth = [&](const football::Group &g) {
+    int w = 0;
+    char text[16];
+    for (int r = 0; r < g.rows; r++) w += drawnWidth(g, r) + kGapW;
+    return w;
+  };
+  const uint32_t kScrollMs = 2 * layout::frameMs;   // per pixel: a whole number of frames, so every step is the same
+  if (shownGroup >= tables.groupCount || (shownGroup >= 0 && tables.groups[shownGroup].rows == 0)) shownGroup = -1;
+  if (shownGroup < 0 || (now - passStart) / kScrollMs >= (uint32_t)(passWidth(tables.groups[shownGroup]) + W)) {   // the next competition with a table
+    int next = -1;
+    for (int k = 1; k <= tables.groupCount; k++) {
+      const int g = (shownGroup + k + tables.groupCount) % tables.groupCount;
+      if (tables.groups[g].rows > 0) { next = g; break; }
+    }
+    shownGroup = next;
+    passStart = now;
+  }
+  const bool table = shownGroup >= 0;
+  const int clockTop = table ? 7 : 3;
+  drawFlipPair(d, glyphs, 0, 1, clockTop, 14, 19, CLOCK, WHITE_SOFT);
+  drawFlipPair(d, glyphs, 2, 34, clockTop, 14, 19, MINUTES, GREEN_SOFT);
+  const int groundY = 25;  // the top of the ball on the grass
+  if (roll < 0) compactclock::soccerBall(*d, W / 3 - 3, groundY, 0);
+  else if (ballLeft) compactclock::soccerBall(*d, W - roll, groundY - ballLift, -roll / 3.5f);
+  else compactclock::soccerBall(*d, roll - 7, groundY - ballLift, roll / 3.5f);
+  if (table) {
+    fill(d, 0, 0, W, 7, 0);   // a dark band behind the ticker
+    const football::Group &group = tables.groups[shownGroup];
+    int x = W - (int)((now - passStart) / kScrollMs);   // it comes in from the right
+    char text[16];
+    for (int r = 0; r < group.rows && x < W; r++) {
+      entry(group, r, text, sizeof(text));
+      const int width = drawnWidth(group, r);
+      if (x + width >= 0) {
+        char pos[4];
+        snprintf(pos, sizeof(pos), "%d", r + 1);
+        const int posWidth = facekit::miniWidth(pos);
+        facekit::miniText(*d, pos, x, 1, GOLD_TEXT);                     // the place in gold, the club in white, the points dim
+        const char *rest = text + strlen(pos) + 1;
+        char club[5];
+        strlcpy(club, rest, sizeof(club));
+        if (char *space = strchr(club, ' ')) *space = 0;
+        facekit::miniText(*d, club, x + posWidth + 2, 1, 0xFFFF);
+        const char *points = strchr(rest, ' ');
+        if (points) facekit::miniText(*d, points + 1, x + posWidth + 2 + facekit::miniWidth(club) + 2, 1, POINTS_GREY);
+      }
+      x += width + kGapW;
+    }
+  }
+}
+
+// The top of the 64-row live view on 32 rows: the green strip (competition, minute, clock), the shirts either side of the score,
+// the names under them and the time bar at the bottom (no goal and card marks, no shootout rows: there is no room)
+void drawLiveShort(MatrixPanel_I2S_DMA *d, const MatchRow &m, int hour, int minute) {
+  drawStrip(d, m, hour, minute, true);
+  const int shirtY = 9, nameY = 23, barY = 31;
+  uint16_t homeColor, awayColor;
+  kitColors(m.homeKit, m.awayKit, homeColor, awayColor);
+  drawShirt(d, 1, shirtY, homeColor, trimColor(m.homeKit, homeColor));
+  drawShirt(d, 49, shirtY, awayColor, trimColor(m.awayKit, awayColor));
+  String home = m.home, away = m.away;
+  facekit::tramText(*d, home.c_str(), 1, nameY, TEAM_NAME);
+  facekit::tramText(*d, away.c_str(), W - 1 - facekit::tramWidth(away.c_str()), nameY, TEAM_NAME);
+  if (halfTime(m)) drawCentered(d, "HT", nameY + 1, HALF_TIME);
+  else if (!m.live) drawCentered(d, "FT", nameY + 1, HALF_TIME);
+  drawScoreArea(d, m, shirtY, false);
+  const int played = (int)roundf((W - 1) * constrain(m.progress, 0.0f, 1.0f));  // the full panel width, one row
+  fill(d, 0, barY, W, 1, TRACK);
+  fill(d, 0, barY, played, 1, PLAYED);
+  fill(d, min(W - 1, played), barY, 1, 1, halfTime(m) ? HALF_TIME : INK);
+}
+
+void drawListShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, unsigned long turn) {
+  const int results = (int)finishedCount(), fixtures = (int)std::min<size_t>(upcomingCount(), 16), total = results + fixtures;
+  if (!total) return;
+  const int pages = (total + compactboard::kRows - 1) / compactboard::kRows, first = (int)(turn % pages) * compactboard::kRows;
+  const char *day = "";
+  char when[16];
+  if (first >= results) kickoffText(dateTime, snap().fixtures[first - results].kickoff, when, sizeof(when), &day);
+  if (first < results) compactboard::title(*d, "RESULTS", rgb(60, 220, 90), "", 0);
+  else compactboard::title(*d, day, rgb(150, 225, 165), "NEXT", rgb(100, 100, 112));
+  for (int row = 0; row < compactboard::kRows && first + row < total; row++) {
+    const int i = first + row;
+    char teams[24], right[24];
+    if (i < results) {
+      MatchRow m;
+      readResult(i, m);
+      snprintf(teams, sizeof(teams), "%.3s %.3s", m.home, m.away);
+      snprintf(right, sizeof(right), "%d-%d", (int)m.homeScore, (int)m.awayScore);
+      compactboard::listRow(*d, row, teams, 0xFFFF, right, rgb(160, 160, 170), m.favourite, rgb(255, 205, 40));
+    } else {
+      const football::FixtureRow &f = snap().fixtures[i - results];
+      snprintf(teams, sizeof(teams), "%.3s %.3s", f.home.code, f.away.code);
+      kickoffText(dateTime, f.kickoff, right, sizeof(right), &day);
+      compactboard::listRow(*d, row, teams, 0xFFFF, right, rgb(160, 160, 170));
+    }
+  }
+}
+#endif
 
 }  // namespace fbview

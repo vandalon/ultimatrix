@@ -13,21 +13,24 @@ all=(home football f1 motogp tetris word mario luigi pacman invaders pong binary
 modes=("$@"); [ ${#modes[@]} -gt 0 ] || modes=("${all[@]}")
 
 mkdir -p "$out"
-for mode in "${modes[@]}"; do
+# Each mode has a 64x64 set (build/<mode>[-s3]) and a 64x32 one (build/<mode>[-s3]-r32), flashed from <mode>/ and <mode>-r32/.
+slugs=(); for mode in "${modes[@]}"; do slugs+=("$mode" "$mode-r32"); done
+for slug in "${slugs[@]}"; do
+  case "$slug" in *-r32) mode=${slug%-r32}; rs=-r32; label="$mode (64x32 panel)" ;; *) mode=$slug; rs=; label="$mode" ;; esac
   builds=(); version=
   for chip in esp32 esp32s3; do
     suffix=; family=ESP32; boot=4096  # 0x1000
     if [ "$chip" = esp32s3 ]; then suffix=-s3; family=ESP32-S3; boot=0; fi
-    b="$firmware_root/build/$mode$suffix"
-    name="ultimatrix-$mode$suffix"
+    b="$firmware_root/build/$mode$suffix$rs"
+    name="ultimatrix-$mode$suffix$rs"
     if [ -f "$b/ultimatrix.bin" ]; then
       version=$(head -c 112 "$b/ultimatrix.bin" | tail -c +49 | head -c 32 | tr -d '\0')
-      mkdir -p "$out/$mode"
-      cp "$b/bootloader/bootloader.bin" "$out/$mode/$name-bootloader.bin"
-      cp "$b/partition_table/partition-table.bin" "$out/$mode/$name-partitions.bin"
-      cp "$b/ota_data_initial.bin" "$out/$mode/$name-otadata.bin"
-      cp "$b/ultimatrix.bin" "$out/$mode/$name.bin"
-      echo "$mode$suffix: $version"
+      mkdir -p "$out/$slug"
+      cp "$b/bootloader/bootloader.bin" "$out/$slug/$name-bootloader.bin"
+      cp "$b/partition_table/partition-table.bin" "$out/$slug/$name-partitions.bin"
+      cp "$b/ota_data_initial.bin" "$out/$slug/$name-otadata.bin"
+      cp "$b/ultimatrix.bin" "$out/$slug/$name.bin"
+      echo "$mode$suffix$rs: $version"
     elif [ "${UM_ALL_CHIPS:-0}" != 1 ]; then
       continue
     fi
@@ -37,11 +40,11 @@ for mode in "${modes[@]}"; do
     done
     builds+=("    { \"chipFamily\": \"$family\", \"parts\": [ $parts ] }")
   done
-  [ -n "$version" ] || { echo "$mode: not built, skipped" >&2; continue; }
+  [ -n "$version" ] || { echo "$slug: not built, skipped" >&2; continue; }
   list=$(printf '%s,\n' "${builds[@]}")
-  cat > "$out/$mode/manifest.json" <<JSON
+  cat > "$out/$slug/manifest.json" <<JSON
 {
-  "name": "Ultimatrix $mode",
+  "name": "Ultimatrix $label",
   "version": "$version",
   "new_install_prompt_erase": true,
   "builds": [

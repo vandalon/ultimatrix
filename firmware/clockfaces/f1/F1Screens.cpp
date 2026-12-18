@@ -83,7 +83,7 @@ bool F1Screens::advance(const ScreenInputs &in, F1Screen &viewOut, int &pageOut)
   static ScreenTimer scene;
   scene.enter((int)view, millis());
   // The info line of the short panel rotates, and so do the places after the first on the result screens
-  int page = view != LIVE && (shortPanel() || view == BETWEEN || view == LIST) ? scene.page(millis(), pageMs()) : 0;
+  int page = (view != LIVE || shortPanel()) && (shortPanel() || view == BETWEEN || view == LIST) ? scene.page(millis(), pageMs()) : 0;
   if (view == BETWEEN && !shortPanel()) {
     int others = filledRows(snap.last) - 1;
     int pages = others > 4 ? (others + 3) / 4 : 1;  // four places at a time; the key only changes with the page
@@ -108,14 +108,14 @@ bool F1Screens::advance(const ScreenInputs &in, F1Screen &viewOut, int &pageOut)
   updateClockDigits(hour, minute);
   // Where the soft clock is: on the idle and result screens, and on the one of a delayed start. Its digits change on
   // their own, so the minute is not part of the key there
-  bool tallClock = !shortPanel() && (view == IDLE || view == BETWEEN || (view == LIVE && !snap.live.rows[0].code[0]));
+  bool tallClock = (!shortPanel() && (view == IDLE || view == BETWEEN || (view == LIVE && !snap.live.rows[0].code[0]))) || (shortPanel() && (view == IDLE || (view == LIVE && sessionShortOn(snap.live)) || (view == BETWEEN && sessionShortOn(snap.last))));  // the 32-row idle page has the soft clock too
   static int lastView = -1;
   if ((int)view != lastView) {  // nothing glides from another screen
     lastView = (int)view;
     slideList.cur = slideBetween.cur = slideNext.cur = -1;
     glideToN = glideFromN = 0;
   }
-  bool gliding = (view == LIVE && (glideActive() || ((scrollsAfterQ(snap.live) || q3Scroll(snap.live) > 0) && slideActive(slideList)))) || (view == LIST && slideActive(slideList)) || (view == BETWEEN && (slideActive(slideBetween) || slideActive(slideNext)));
+  bool gliding = orderSliding() || (view == LIVE && (glideActive() || ((scrollsAfterQ(snap.live) || q3Scroll(snap.live) > 0) && slideActive(slideList)))) || (view == LIST && slideActive(slideList)) || (view == BETWEEN && (slideActive(slideBetween) || slideActive(slideNext)));
   uint32_t marks = 0;
   if (view == LIVE) {
     trackMoves(snap.live);
@@ -127,7 +127,7 @@ bool F1Screens::advance(const ScreenInputs &in, F1Screen &viewOut, int &pageOut)
   // Only draw when something changed
   int rowPage = view == BETWEEN ? comingIndex() : 0;  // which of the coming sessions the bottom row shows
   int pulse = view != LIVE ? pulseLevel() : 0;  // the colon of the time breathes: drawn again at each step
-  if (view == LIVE && timeOfDay(snap.live)) pulse = pulseLevel();  // the time of day's colon breathes
+  if (view == LIVE && (timeOfDay(snap.live) || sessionShortOn(snap.live))) pulse = pulseLevel();  // the time of day's colon breathes
   if (view == LIVE || view == LIST) marqueeMax = 0;
   if (marqueeMax) pulse = pulse * 1000 + (millis() / MARQUEE_STEP_MS) % 1000;
   Frame frame;

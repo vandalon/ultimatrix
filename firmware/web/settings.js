@@ -455,7 +455,7 @@ async function load() {
     if (sporty || data.mode === 'Flight Radar' || data.mode === 'NBA' || data.mode === 'MLB' || data.mode === 'NFL' || data.mode === 'Words' || data.mode === 'Mario' || data.mode === 'Luigi' || data.mode === 'Binary' || arcade) { document.querySelector('.sidebar nav a.active')?.classList.remove('active'); document.querySelector('.sidebar nav a[href="#mode"]').classList.add('active'); }
     if (data.mode === 'Binary') for (const name of ['binHours', 'binMinutes', 'binSeconds', 'binDay', 'binMonth']) field(name).replaceChildren(...['Default', 'Pastel green', 'Pastel pink', 'Pastel blue', 'Lemon', 'Peach', 'Pastel purple', 'Red', 'Orange', 'Cyan', 'White'].map((label, value) => new Option(label, value)));
     invaders = data.mode === 'Invaders'; pongSlide = data.mode === 'Pong'; tetris = data.mode === 'Tetris'; for (const b of document.querySelectorAll('#ctrl-computer, #pad [data-dir="-1"]')) b.textContent = plumber ? 'Computer' : 'Show Time';   // the plumbers hand the game back to the computer player
-    document.querySelector('#play').hidden = !arcade;
+    document.querySelector('#play').hidden = !arcade || (pacman && data.panelRows < 64);   // Pac-Man has no game on a 32-row panel
     if (arcade && !pacman) {   // no colours and no Bluetooth controller (yet) on these faces, and their own instructions
       for (const node of document.querySelectorAll('[data-pacman] > :not(#play):not(#pong-opts):not(#pong-speed):not(#pong-level):not(#tet-style):not(#tet-level):not(#pong-date):not(#pong-day):not(#arc-colors):not(#arc-play-h):not(#arc-clock-h), #pad-status, #pad-power')) node.hidden = true;
       document.querySelector('#pad-power').closest('.row').hidden = true;
