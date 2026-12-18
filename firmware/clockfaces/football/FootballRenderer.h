@@ -140,7 +140,8 @@ void drawStatusDot(MatrixPanel_I2S_DMA *d, FootballTicker::Status status, int pu
 // Card and substitution animations: frame 0 .. incidentFrames()-1, INCIDENT_FRAME_MS apart; each draws the whole screen
 #if UM_PANEL_ROWS < 64
 // The 32-row pages (CompactBoard.h): a live match as two team rows, and results then coming matches four to a page
-void drawClockShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int roll);
+// step: the scroll position of the table, one pixel per step (the face counts one step per two frames)
+void drawClockShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int roll, uint32_t step);
 void drawLiveShort(MatrixPanel_I2S_DMA *d, const MatchRow &match, int hour, int minute);
 void drawListShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, unsigned long turn);
 #endif

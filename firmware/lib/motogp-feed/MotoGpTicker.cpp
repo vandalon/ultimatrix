@@ -134,7 +134,9 @@ unsigned long F1Ticker::fetchSeason() {
 unsigned long F1Ticker::fetchStandings() {
   if (!seasonId[0] || !categoryId[0]) return kRetryMs;
   char url[200];
-  snprintf(url, sizeof(url), "%s/results/standings?seasonUuid=%s&categoryUuid=%s", kApi, seasonId, categoryId);
+  // No season in the request: the feed then gives the last championship that has points. Before the first race of a new season
+  // that is last year's final order (with the new season's id it answers 404)
+  snprintf(url, sizeof(url), "%s/results/world-standings?category=%s&type=rider", kApiV2, categoryId);
   StandingScan scan;
   if (!getScan(url, StandingScan::leaf, &scan)) { say("[MotoGP] championship download failed\n"); return kRetryMs; }
   scan.finish();

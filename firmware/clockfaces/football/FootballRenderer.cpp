@@ -1425,20 +1425,24 @@ void kickoffText(ClockTime *dateTime, time_t utc, char *out, size_t size, const 
 // and the ball passing along the grass in front of it all like on 64 rows (roll, ballLeft, ballLift)
 const uint16_t GOLD_TEXT = 0xFE40, POINTS_GREY = 0x9CF3;   // the ticker on the 32-row clock
 
-void drawClockShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int roll) {
+void drawClockShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int roll, uint32_t step) {
+  const int kBandDim = 90;   // of 255: how bright the crowd and the ball are behind the table
   // the stands, then the boarding, a line and the grass: the 64-row stadium's six bottom rows (front 8, ads 9-10, line 11, grass 12-13) at the foot of 32 rows
+  // the crowd stirs: every place slowly dims out and comes up again, on its own cycle of 8-16 s, so some are always going dark while others light up
+  const uint32_t crowdNow = millis();
+  auto crowdAt = [&](int x, int y) -> uint16_t {   // 0 where there is no one (or the place is dark now)
+    if (y % 2 || x % 2 != (y / 2) % 2 || aisleAt(x)) return 0;
+    uint32_t h = (x * 73856093u) ^ (y * 19349663u);
+    h = (h ^ (h >> 13)) * 1274126177u;
+    const float cycle = (crowdNow / (float)(8000 + (h >> 8) % 8000)) + (h >> 20) % 1000 / 1000.0f;
+    const float f = (1 + cosf(2 * PI * cycle)) / 2;
+    const float lit = constrain((f - 0.15f) / 0.35f, 0.0f, 1.0f);  // dark in the low part of the cycle, fully on in the high part
+    const int level = (int)((6 + y / 2) * lit + 0.5f);
+    return level > 0 ? scaleColor(BG_CROWD[(h >> 16) % 5], level) : 0;
+  };
   for (int y = 0; y < 26; y += 2)
-    for (int x = (y / 2) % 2; x < W; x += 2) {
-      if (aisleAt(x)) continue;
-      // the crowd stirs: every place slowly dims out and comes up again, on its own cycle of 8-16 s, so some are always going dark while others light up
-      uint32_t h = (x * 73856093u) ^ (y * 19349663u);
-      h = (h ^ (h >> 13)) * 1274126177u;
-      const float cycle = (millis() / (float)(8000 + (h >> 8) % 8000)) + (h >> 20) % 1000 / 1000.0f;
-      const float f = (1 + cosf(2 * PI * cycle)) / 2;
-      const float lit = constrain((f - 0.15f) / 0.35f, 0.0f, 1.0f);  // dark in the low part of the cycle, fully on in the high part
-      const int level = (int)((6 + y / 2) * lit + 0.5f);
-      if (level > 0) d->drawPixel(x, y, scaleColor(BG_CROWD[(h >> 16) % 5], level));
-    }
+    for (int x = (y / 2) % 2; x < W; x += 2)
+      if (const uint16_t dot = crowdAt(x, y)) d->drawPixel(x, y, dot);
   fill(d, 0, 26, W, 1, BG_FRONT);
   for (int x = 0; x < W; x++) fill(d, x, 27, 1, 2, adAt(x));
   fill(d, 0, 29, W, 1, BG_LINE);
@@ -1448,8 +1452,8 @@ void drawClockShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int roll) {
   // after one full pass, and the clock sits under it; without one the clock is centred between the top and the boarding
   const football::Snapshot &tables = snap();
   static int shownGroup = -1;
-  static uint32_t passStart = 0;
-  const uint32_t now = millis();
+  static uint32_t passStart = 0;   // the step at which this pass began
+  const uint32_t now = step;        // scroll steps (one pixel each), counted by the face: every step lasts as long
   auto entry = [&](const football::Group &g, int r, char *out, size_t size) {
     char code[5];
     strlcpy(code, tables.teams[g.first + r].code, sizeof(code));
@@ -1461,7 +1465,7 @@ void drawClockShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int roll) {
   const int kGapW = 4;   // pixels between two places
   // place, 2 px, club, 2 px, points: as wide as it is drawn
   auto drawnWidth = [&](const football::Group &g, int r) {
-    char pos[4], code[5];
+    char pos[12], code[5];
     snprintf(pos, sizeof(pos), "%d", r + 1);
     strlcpy(code, tables.teams[g.first + r].code, sizeof(code));
     code[3] = 0;
@@ -1476,9 +1480,8 @@ void drawClockShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int roll) {
     for (int r = 0; r < g.rows; r++) w += drawnWidth(g, r) + kGapW;
     return w;
   };
-  const uint32_t kScrollMs = 2 * layout::frameMs;   // per pixel: a whole number of frames, so every step is the same
   if (shownGroup >= tables.groupCount || (shownGroup >= 0 && tables.groups[shownGroup].rows == 0)) shownGroup = -1;
-  if (shownGroup < 0 || (now - passStart) / kScrollMs >= (uint32_t)(passWidth(tables.groups[shownGroup]) + W)) {   // the next competition with a table
+  if (shownGroup < 0 || (now - passStart) >= (uint32_t)(passWidth(tables.groups[shownGroup]) + W)) {   // the next competition with a table
     int next = -1;
     for (int k = 1; k <= tables.groupCount; k++) {
       const int g = (shownGroup + k + tables.groupCount) % tables.groupCount;
@@ -1492,19 +1495,21 @@ void drawClockShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int roll) {
   drawFlipPair(d, glyphs, 0, 1, clockTop, 14, 19, CLOCK, WHITE_SOFT);
   drawFlipPair(d, glyphs, 2, 34, clockTop, 14, 19, MINUTES, GREEN_SOFT);
   const int groundY = 25;  // the top of the ball on the grass
-  if (roll < 0) compactclock::soccerBall(*d, W / 3 - 3, groundY, 0);
-  else if (ballLeft) compactclock::soccerBall(*d, W - roll, groundY - ballLift, -roll / 3.5f);
-  else compactclock::soccerBall(*d, roll - 7, groundY - ballLift, roll / 3.5f);
+  const int band = table ? 7 : 0;   // the rows of the table: the crowd and the ball show through it, dimmed
+  for (int y = 0; y < band; y++)
+    for (int x = 0; x < W; x++) d->drawPixel(x, y, facekit::dim(crowdAt(x, y), kBandDim));
+  if (roll < 0) compactclock::soccerBall(*d, W / 3 - 3, groundY, 0, band, kBandDim);
+  else if (ballLeft) compactclock::soccerBall(*d, W - roll, groundY - ballLift, -roll / 3.5f, band, kBandDim);
+  else compactclock::soccerBall(*d, roll - 7, groundY - ballLift, roll / 3.5f, band, kBandDim);
   if (table) {
-    fill(d, 0, 0, W, 7, 0);   // a dark band behind the ticker
     const football::Group &group = tables.groups[shownGroup];
-    int x = W - (int)((now - passStart) / kScrollMs);   // it comes in from the right
+    int x = W - (int)(now - passStart);   // it comes in from the right
     char text[16];
     for (int r = 0; r < group.rows && x < W; r++) {
       entry(group, r, text, sizeof(text));
       const int width = drawnWidth(group, r);
       if (x + width >= 0) {
-        char pos[4];
+        char pos[12];
         snprintf(pos, sizeof(pos), "%d", r + 1);
         const int posWidth = facekit::miniWidth(pos);
         facekit::miniText(*d, pos, x, 1, GOLD_TEXT);                     // the place in gold, the club in white, the points dim

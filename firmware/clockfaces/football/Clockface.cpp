@@ -117,12 +117,7 @@ void Clockface::setup(ClockTime *dateTime) {
 #endif
 }
 
-// The goal animation, and on 32 rows the clock page (its table scrolls): the main loop then polls every few ms, so each 50 ms
-// frame is drawn on time and the scroll steps evenly
 bool Clockface::animating() const {
-#if UM_PANEL_ROWS < 64
-  if (screens.view == View::Clock) return true;
-#endif
   return animation.kind != animation.None;
 }
 
@@ -229,9 +224,10 @@ void Clockface::update() {
   // Only draw when something changed
   const Frame &frame = screens.frame();
 #if UM_PANEL_ROWS < 64
-  static unsigned long crowdSlot = 0;  // the 32-row clock page redraws every frame: the crowd fades and the table ticker moves
-  const bool stir = screens.view == View::Clock && millis() / layout::frameMs != crowdSlot;
-  crowdSlot = millis() / layout::frameMs;
+  // The 32-row clock page: the table moves one pixel every second frame. The frames are counted, not timed, so every step lasts as long;
+  // the loop keeps its normal 50 ms pace (a faster one draws into the buffer that an ESP32-S3 still shows, which flickers)
+  static uint32_t clockFrames = 0;
+  const bool stir = screens.view == View::Clock && ++clockFrames % 2 == 0;
   if (haveFrame && !stir && memcmp(&frame, &lastFrame, sizeof(Frame)) == 0) return;
 #else
   if (haveFrame && memcmp(&frame, &lastFrame, sizeof(Frame)) == 0) return;
@@ -241,7 +237,7 @@ void Clockface::update() {
 
 #if UM_PANEL_ROWS < 64
   static bool onClock = false;
-  if (screens.view == View::Clock) { _display->fillScreen(0); drawClockShort(_display, _dateTime, frame.roll); _display->flipDMABuffer(); return; }
+  if (screens.view == View::Clock) { _display->fillScreen(0); drawClockShort(_display, _dateTime, frame.roll, clockFrames / 2); _display->flipDMABuffer(); return; }
   onClock = false;
   _display->fillScreen(0);
   if (screens.view == View::Live && screens.index < overview.live.size()) drawLiveShort(_display, overview.live[screens.index], _dateTime->getHour(), _dateTime->getMinute());

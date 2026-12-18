@@ -473,6 +473,11 @@ static const char *const BIG_ROWS[10 * 23] = {
 static const GlyphSet CLOCK_GLYPHS = {10, 18, CLOCK_ROWS};
 static const GlyphSet BIG_GLYPHS = {13, 23, BIG_ROWS};
 static bool bigClock = false;  // which of the two sizes is drawn
+// 32 rows, nothing to show under the clock: the small digits stretched to 28 rows. The three bars keep their 3 rows, the two gaps grow
+// from 4 and 5 rows to 9 and 10 (the top of the 1 keeps its slant)
+static bool stretchClock = false;
+static const int STRETCH_H = 28;
+static int stretchRow(int j) { return j < 5 ? j : j < 12 ? 5 : j < 15 ? j - 5 : j < 25 ? 10 + (j - 15) / 2 : j - 10; }
 struct SoftEdge { float lo, hi; };
 static const SoftEdge WHITE_SOFT = {0.2f, 0.8f};    // the hours
 static const SoftEdge GREEN_SOFT = {0.25f, 0.75f};  // the minutes: the brighter colour looks blurrier
@@ -484,7 +489,7 @@ static const int STYLE_FADE = 1, STYLE_ROLL = 2, STYLE_DISSOLVE = 3, STYLE_DRIFT
 static const unsigned long CHANGE_MS = layout::clockTransitionMs, CHANGE_STAGGER = layout::clockDigitStaggerMs;  // a digit takes this long; the digits go one after the other
 static const int TILE_W = 10, TILE_H = 18;
 static int tileW() { return bigClock ? 13 : TILE_W; }
-static int tileH() { return bigClock ? 23 : TILE_H; }
+static int tileH() { return bigClock ? 23 : stretchClock ? STRETCH_H : TILE_H; }
 
 static int clockDigits[4] = {0, 0, 0, 0}, oldDigits[4] = {0, 0, 0, 0};
 static unsigned long changeAt[4] = {0, 0, 0, 0};
@@ -509,14 +514,16 @@ static float scatter(int i, int j, int digit) {
 // box are not drawn), dissolve says how far it has dissolved in (+) or out (-) 0..1, 0 = not at all.
 static void drawGlyph(MatrixPanel_I2S_DMA *d, int digit, int x, int y, uint16_t color, const SoftEdge &soft, int level, int dy, float dissolve) {
   const GlyphSet &set = bigClock ? BIG_GLYPHS : CLOCK_GLYPHS;
-  int gx = x + (tileW() - set.w) / 2, gy = y + (tileH() - set.h) / 2 + dy;
+  const int rows = stretchClock && !bigClock ? STRETCH_H : set.h;
+  int gx = x + (tileW() - set.w) / 2, gy = y + (tileH() - rows) / 2 + dy;
   float lo = soft.lo * 32, scale = 32 / ((soft.hi - soft.lo) * 32);
   float sweep = timeStyle == STYLE_SHIMMER ? fmodf(millis() / 40.0f, 150) - 35 : 0;  // 25 px a second, and a pause
-  for (int j = 0; j < set.h; j++) {
+  for (int j = 0; j < rows; j++) {
     int py = gy + j;
     if (py < y || py >= y + tileH()) continue;
+    const int src = rows == set.h ? j : stretchRow(j);
     for (int i = 0; i < set.w; i++) {
-      int a = (int)constrain(((set.rows[digit * set.h + j][i] == 'X' ? 32 : 0) - lo) * scale, 0.0f, 32.0f);
+      int a = (int)constrain(((set.rows[digit * set.h + src][i] == 'X' ? 32 : 0) - lo) * scale, 0.0f, 32.0f);
       if (!a) continue;
       float lv = level;
       if (dissolve != 0) {
@@ -625,8 +632,8 @@ static void drawTallClock(MatrixPanel_I2S_DMA *d, int y, bool onlyMoving) {
     colonBlock(d, clockLeft + 28, y + 13, 4, 4);
     return;
   }
-  colonBlock(d, clockLeft + 23, y + 4, 3, 3);
-  colonBlock(d, clockLeft + 23, y + 11, 3, 3);
+  colonBlock(d, clockLeft + 23, y + (stretchClock ? 8 : 4), 3, 3);
+  colonBlock(d, clockLeft + 23, y + (stretchClock ? 17 : 11), 3, 3);
 }
 
 // The clock: the small panel has the 5x7 digits two rows tall; the tall panel the soft ones above
@@ -1766,10 +1773,14 @@ void drawIdle(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int hour, int minute,
   loadingTimes = false;
   if (shortPanel()) {  // three quarters of the panel are the soft clock, the last quarter is the top of the championship
     clockLeft = 0;  // the digits end at x 47: one pixel of margin before the order list at x 49
-    drawTallClock(d, 3, false);
     // the next race along the bottom of the clock's part: its name (scrolling when it is long) and its date or time
-    for (int i = 0; i < snap.upcomingCount; i++) {
-      if (!snap.upcoming[i].city[0] || (ultime::timeStatus() == timeSet && snap.upcoming[i].start <= ultime::now())) continue;
+    int next = -1;
+    for (int i = 0; i < snap.upcomingCount && next < 0; i++)
+      if (snap.upcoming[i].city[0] && !(ultime::timeStatus() == timeSet && snap.upcoming[i].start <= ultime::now())) next = i;
+    stretchClock = next < 0;  // no race to come: the clock takes the whole height
+    drawTallClock(d, stretchClock ? 2 : 3, false);
+    stretchClock = false;
+    for (int i = next; i >= 0;) {
       char when[16];
       whenText(dateTime, snap.upcoming[i].start, when, sizeof(when));
       drawTimeRight(d, when, 48, 25, MINUTES);

@@ -15,6 +15,7 @@
 namespace {
 
 const char kApi[] = "https://api.pulselive.motogp.com/motogp/v1";
+const char kApiV2[] = "https://api.pulselive.motogp.com/motogp/v2";  // the championship: v1 answers 410 for it since Dec 2026
 const unsigned long kSeasonRefreshMs = 3UL * 60 * 60 * 1000;
 const unsigned long kStandingsRefreshMs = 30UL * 60 * 1000;
 const unsigned long kRetryMs = 60UL * 1000;
@@ -279,13 +280,13 @@ struct StandingScan {
   }
   static void leaf(void *sink, const char (*path)[JsonScan::KEY], int n, const char *value, bool text) {
     StandingScan &s = *(StandingScan *)sink;
-    if (n < 3 || strcmp(path[0], "classification")) return;
-    const int index = atoi(path[1]);
+    if (n < 4 || strcmp(path[0], "classification") || strcmp(path[1], "rider")) return;   // {"classification":{"rider":[...]}}
+    const int index = atoi(path[2]);
     if (index != s.index) { s.finish(); s.rider = RiderRow(); s.points = 0; s.index = index; }
-    if (jsonPathIs(path, n, "classification.*.rider.number")) s.rider.number = atoi(value);
-    else if (jsonPathIs(path, n, "classification.*.rider.full_name")) strlcpy(s.rider.fullName, value, sizeof(s.rider.fullName));
-    else if (jsonPathIs(path, n, "classification.*.constructor.name")) strlcpy(s.rider.maker, value, sizeof(s.rider.maker));
-    else if (jsonPathIs(path, n, "classification.*.points")) s.points = atoi(value);
+    if (jsonPathIs(path, n, "classification.rider.*.rider.number")) s.rider.number = atoi(value);
+    else if (jsonPathIs(path, n, "classification.rider.*.rider.full_name")) strlcpy(s.rider.fullName, value, sizeof(s.rider.fullName));
+    else if (jsonPathIs(path, n, "classification.rider.*.constructor.name")) strlcpy(s.rider.maker, value, sizeof(s.rider.maker));
+    else if (jsonPathIs(path, n, "classification.rider.*.points")) s.points = atoi(value);
   }
 };
 

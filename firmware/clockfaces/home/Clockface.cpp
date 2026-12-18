@@ -715,6 +715,7 @@ void Clockface::fillMedia(Frame &frame, uint32_t now) {
 namespace {
 constexpr uint32_t kSlideIn = 450;  // the swipe into the page
 constexpr uint32_t kDevicesRest = kSlideIn + 2000, kDevicesPixelMs = 150;  // ms after the page was chosen before the list moves, and per pixel (a row in about a second)
+constexpr int kDeviceRows = layout::height < 64 ? 3 : 8;  // the rows of the list that fit under the header
 constexpr uint32_t kNamesRest = kSlideIn - 400;  // long names start from their beginning; they rest 1.4 s first, so they move a second after the swipe-in
 }
 
@@ -723,7 +724,7 @@ int Clockface::deviceRows() const {
 }
 
 uint32_t Clockface::devicesScrollMs() const {
-  const int extra = deviceRows() - 8;
+  const int extra = deviceRows() - kDeviceRows;
   return extra > 0 ? kDevicesRest + extra * 7 * kDevicesPixelMs : 0;
 }
 
@@ -748,7 +749,7 @@ uint32_t Clockface::devicesNameScroll(uint32_t pageMs, uint32_t &stepMs) const {
 }
 
 void Clockface::fillDevices(Frame &frame, uint32_t now) const {
-  const int rows = deviceRows(), extra = std::max(0, rows - 8);
+  const int rows = deviceRows(), extra = std::max(0, rows - kDeviceRows);
   int first = 0, dy = 0;
   if (extra && now - _pageSince >= kDevicesRest) {
     const uint32_t pixel = (now - _pageSince - kDevicesRest) / kDevicesPixelMs;  // steadily, a pixel at a time
@@ -756,7 +757,7 @@ void Clockface::fillDevices(Frame &frame, uint32_t now) const {
     else { first = pixel / 7; dy = pixel % 7; }
   }
   frame.deviceDy = dy;
-  for (int n = 0; n < (dy ? 9 : 8) && first + n < rows; n++) {
+  for (int n = 0; n < (dy ? kDeviceRows + 1 : kDeviceRows) && first + n < rows; n++) {
     const int k = first + n;
     uint8_t kind;
     if (k < _devices.offlineShown) { ha::devices::nameAt(_devices.offline, k, frame.device[n], sizeof(frame.device[n])); kind = SI_OFFLINE; }  // offline first: the more serious

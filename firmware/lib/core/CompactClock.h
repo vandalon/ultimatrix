@@ -29,7 +29,8 @@ inline void stadium(MatrixPanel_I2S_DMA &gfx, uint16_t floorColour) {
   gfx.fillRect(0, layout::height - 2, layout::width, 2, floorColour);
 }
 // The 7 x 7 ball of the 64-row football face at x, y (its top left): four dark patches that turn by `angle` as it rolls, shading to the lower right
-inline void soccerBall(MatrixPanel_I2S_DMA &gfx, int x, int y, float angle) {
+// Rows above dimAbove are drawn at dimLevel of 255 (the ball behind a see-through band)
+inline void soccerBall(MatrixPanel_I2S_DMA &gfx, int x, int y, float angle, int dimAbove = 0, int dimLevel = 255) {
   static const uint8_t cover[7][7] = {{0, 0, 1, 1, 1, 0, 0}, {0, 1, 1, 1, 1, 1, 0}, {1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1}, {0, 1, 1, 1, 1, 1, 0}, {0, 0, 1, 1, 1, 0, 0}};
   static const char *const shade[7] = {".......", ".......", ".......", "......g", "....ggG", "....GG.", "..GGG.."};
   static const int patches[4][2] = {{0, -2}, {-2, 0}, {2, 0}, {0, 2}};
@@ -40,7 +41,9 @@ inline void soccerBall(MatrixPanel_I2S_DMA &gfx, int x, int y, float angle) {
     for (int i = 0; i < 7; i++) {
       const int px = x + i, py = y + j;
       if (!cover[j][i] || px < 0 || px >= layout::width || py < 0 || py >= layout::height) continue;
-      gfx.drawPixel(px, py, patch[j][i] ? 0 : shade[j][i] == 'g' ? 0xBDF7 : shade[j][i] == 'G' ? 0x7BEF : 0xF7BE);
+      uint16_t c = patch[j][i] ? 0 : shade[j][i] == 'g' ? 0xBDF7 : shade[j][i] == 'G' ? 0x7BEF : 0xF7BE;
+      if (py < dimAbove) c = (uint16_t)((((c >> 11) * dimLevel / 255) << 11) | ((((c >> 5) & 63) * dimLevel / 255) << 5) | ((c & 31) * dimLevel / 255));
+      gfx.drawPixel(px, py, c);
     }
 }
 // Draws when the minute, the colon phase or the date changes (or when forced, after the caller drew something else); the caller does nothing else for that frame.

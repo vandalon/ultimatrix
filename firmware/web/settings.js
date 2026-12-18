@@ -440,6 +440,7 @@ async function load() {
     const response = await fetch('/api/settings', { cache: 'no-store' });
     if (!response.ok) throw new Error('The clock could not load its settings. Reload this page to try again.');
     const data = await response.json();
+    panelRows = data.panelRows || 64;
     if (!window.wledStarted) { window.wledStarted = true; initWled(); }
     document.querySelector('#nvs-banner').hidden = !(data.nvsFree < 40);
     showPin(data.pinSet);
@@ -719,6 +720,7 @@ const HA_CAR = /car|ev_|_ev|tesla|vehicle|charger|wallbox/;
 const HA_ENERGY_KIND = ['power', 'power', 'power', 'battery', 'power', 'energy', 'energy', 'energy', 'energy'];
 const HA_ENERGY = ['House power now', 'Solar power now', 'Battery power now', 'Battery charge (%)', 'Grid power now', 'House energy today', 'Solar energy today', 'Battery energy today', 'Grid energy today'];
 let haStarted = false, haTimer = 0;
+let panelRows = 64;  // a 32-row panel has no Now playing page and no album art: their options are hidden
 const haEl = (tag, attrs = {}, ...kids) => { const node = Object.assign(document.createElement(tag), attrs); node.append(...kids); return node; };
 function haInput(value, placeholder, extra = {}) { return haEl('input', Object.assign({type: 'text', value: value || '', placeholder, autocomplete: 'off', spellcheck: false}, extra)); }
 function haSelect(names, value) { const select = haEl('select'); names.forEach((name, index) => select.add(new Option(name, index))); select.value = value; return select; }
@@ -954,15 +956,20 @@ async function initHomeAssistant() {
     grip.style.cssText = 'cursor:grab;touch-action:none;user-select:none;padding:6px 10px;font-weight:700;opacity:.7';
     const row = haEl('div', {className: 'bday'}, pageLabels[id], grip);
     row.dataset.id = id;
+    row.hidden = id === 'M' && panelRows < 64;  // kept in the list, so the saved order and choice stay as they are
     pageList.append(row);
   }
   const pageOrder = () => [...pageList.children].map(r => r.dataset.id).join('');
+  let weeksField;
+  const tall = label => { const field = haEl('div', {className: 'field'}, label); field.hidden = panelRows < 64; return field; };  // only on a 64-row panel
   haSortable(pageList, () => pageList.dispatchEvent(new Event('change', {bubbles: true})));
-  pages.append(haEl('div', {className: 'field'}, haEl('label', {textContent: 'Page order, drag to change'}), pageList), haEl('div', {className: 'field'}, backdropLabel), haEl('div', {className: 'field'}, onlineLabel), haEl('div', {className: 'field'}, logoLabel), haEl('div', {className: 'field'}, offlineLabel), haEl('div', {className: 'field'}, phonoLabel), haEl('div', {className: 'field'}, bareLabel), haEl('div', {className: 'field'}, exportLabel), haEl('div', {className: 'field'}, thinLabel), haEl('div', {className: 'field'}, haEl('label', {textContent: 'Seconds per page'}), secs), haEl('div', {className: 'field'}, haEl('label', {textContent: 'Energy graph: weeks of history for the expected usage'}), weeks, haEl('small', {textContent: 'The expected usage of the coming hours is the average of the same weekday over this many weeks. Use 8 or more if you travel a lot. Needs a house or grid power sensor with statistics.'})));
+  pages.append(haEl('div', {className: 'field'}, haEl('label', {textContent: 'Page order, drag to change'}), pageList), tall(backdropLabel), tall(onlineLabel), tall(logoLabel), haEl('div', {className: 'field'}, offlineLabel), tall(phonoLabel), tall(bareLabel), tall(exportLabel), haEl('div', {className: 'field'}, thinLabel), haEl('div', {className: 'field'}, haEl('label', {textContent: 'Seconds per page'}), secs), weeksField = haEl('div', {className: 'field'}, haEl('label', {textContent: 'Energy graph: weeks of history for the expected usage'}), weeks, haEl('small', {textContent: 'The expected usage of the coming hours is the average of the same weekday over this many weeks. Use 8 or more if you travel a lot. Needs a house or grid power sensor with statistics.'})));
+  weeksField.hidden = panelRows < 64;  // 32 rows: the Energy page has no graph
   body.append(pages);
   const playing = haGroup('Now playing', 'Pick up to four media players (drag to change the order). The page shows the first one that is playing and is skipped when none is. Album art needs a JPEG picture from Home Assistant.');
   const rooms = haTags((state.media || []).filter(Boolean).join(','), 'Type to find a media player…', () => 'media', 400, true);
   playing.append(haEl('div', {className: 'field'}, haEl('label', {textContent: 'Rooms'}), rooms));
+  playing.hidden = panelRows < 64;  // 32 rows: no Now playing page
   body.append(playing);
 
   const rows = {tiles: [], icons: []};

@@ -505,7 +505,6 @@ bool slideStation = false;  // a slide involves a page with the station name at 
 bool sliding = false;  // a slide between two pages is being drawn: the album art stays put underneath instead of sliding with its page
 // mono >= 0 draws everything in that one colour (black on a flashing panel)
 void header(MatrixPanel_I2S_DMA &d, const Frame &f, int mono = -1, int dy = kShort ? 0 : 1) {   // 32 rows: the clock and date one pixel higher
-  if (kShort && f.thinClock && dy == 0) dy = 1;   // the thin clock already starts at row 0
   const View slide = view;  // the clock and date stay put while a page slides
   view = View();
   thinHeader = f.thinClock;
@@ -647,17 +646,27 @@ void homeScreenShort(MatrixPanel_I2S_DMA &d, const Frame &f) {
     }
     tileValue(d, f.tileText[i], valueX, y + 2, tone(T_WHITE));
   }
-  for (int k = 0; k < m; k++) {  // each state icon with its count beside it, four in a row
-    const int i = lit[k], x = (64 - 16 * m) / 2 + k * 16;
+  // each state icon with its count beside it, up to four in a row: every one as wide as its icon and count, the room that is left shared between them
+  char counts[4][4];
+  int total = 0;
+  for (int k = 0; k < m; k++) {
+    const int i = lit[k];
+    if (!(f.iconOk >> i & 1)) strlcpy(counts[k], "-", sizeof(counts[k]));
+    else if (f.iconCount[i] > 99) strlcpy(counts[k], "99", sizeof(counts[k]));
+    else snprintf(counts[k], sizeof(counts[k]), "%u", (unsigned)f.iconCount[i]);
+    total += 10 + countWidth(counts[k]);
+  }
+  const int gap = m ? std::max(1, std::min(6, (64 - total) / m)) : 0;
+  int x = (64 - total - gap * (m - 1)) / 2;
+  for (int k = 0; k < m; k++) {
+    const int i = lit[k];
+    const char *count = counts[k];
     if (f.icon[i] == SI_BULB) {
       const char *const bulb[] = {"...###...", "..#...#..", ".#.....#.", ".#.....#.", "..#...#..", "...#.#...", "...###...", ".........", "...###..."};
       bitmap(d, bulb, x, 22, tone(f.iconTone[i]));
     } else smallIcon(d, f.icon[i], x + 1, 23, tone(f.iconTone[i]));
-    char count[4];
-    if (!(f.iconOk >> i & 1)) strlcpy(count, "-", sizeof(count));
-    else if (f.iconCount[i] > 99) strlcpy(count, "99", sizeof(count));
-    else snprintf(count, sizeof(count), "%u", (unsigned)f.iconCount[i]);
     countText(d, count, x + 10, 25, tone(f.iconTone[i]));
+    x += 10 + countWidth(count) + gap;
   }
 }
 

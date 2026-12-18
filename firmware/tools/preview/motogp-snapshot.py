@@ -63,7 +63,7 @@ for r in rows(q1, "Q"):
     if all(r["code"] != x["code"] for x in qualifying):
         qualifying.append(r)
 standings = []
-for r in get(f"/results/standings?seasonUuid={season['id']}&categoryUuid={category['id']}")["classification"][:22]:
+for r in get(f"/../v2/results/world-standings?category={category['id']}&type=rider")["classification"]["rider"][:22]:
     number = str(r["rider"]["number"])
     standings.append({"code": CODES.get(number, r["rider"]["full_name"].split()[-1][:3].upper()), "points": r["points"],
                       "color": MAKER_COLORS.get(r["constructor"]["name"], "999999"),
