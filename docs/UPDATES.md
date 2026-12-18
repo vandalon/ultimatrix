@@ -48,3 +48,30 @@ Settings, Advanced, "Update server": a base URL such as `http://192.168.7.77/ult
 
 A face's static RAM (`.data` + `.bss`) is reserved in every boot, including the update-only boot that never loads the face, and it comes straight out of the heap the download needs. Every build therefore runs `firmware/tools/check-static-ram.py` and fails above 60 KB (`ULTIMATRIX_STATIC_RAM_KB`; 62 KB for the Home face, 70 KB for Pac-Man with Bluetooth). Large objects (feed tickers, snapshots, caches) are allocated on the heap when the face starts, as the Football and F1/MotoGP faces do. The update-only boot also skips telnet and mDNS.
 
+## Updates and switching faces
+
+The clock checks for updates at startup when its cached check is missing or more than 24 hours old, then about once a day while running. With Automatic updates on (the default, under Advanced), a newer version is installed by itself and the clock restarts; with it off, checking installs nothing. Available updates appear on the boot screen and settings page; with Automatic updates off, installation starts when you choose it.
+
+**Count this clock** (Advanced, on by default): once a day the clock sends the project only its face and firmware version, so active clocks can be counted. No address or ID is stored; turn it off to send nothing.
+
+**Advanced → Storage** shows how much of the clock's flash disk is free, how much the saved drawings use, and the cached data the faces keep (Football's files and the F1/MotoGP cache). **Clear cached data** removes it to free space; the faces rebuild what they need, and saved drawings are never removed.
+
+In **Advanced**, use **Check for updates** or **Install update**. The **Faces** category installs another face using the same update system. The clock refuses updates while live sports data is active. If an install fails, for example for lack of memory, the clock restarts once and installs again without loading a face, showing an update screen with a progress bar.
+
+Images need a signed manifest and a matching checksum. The updater rejects releases already installed or superseded for that face and update source. If you need one anyway, the update banner shows a **Force update** button, which skips only that check; the signature and image are still verified. Boot rollback is enabled, with startup health checks before a new image is confirmed; failure recovery still needs device checks.
+
+### Update source
+
+You can enter your own base address in **Advanced → Update server**. It must serve `manifest.json`, `manifest.sig` and the image in a folder for each face, for example `<base>/football/`.
+
+Leaving the field empty selects GitHub releases. The repository setting in [UpdateTrust.h](firmware/lib/core/UpdateTrust.h) is still `OWNER/ultimatrix`, so GitHub updates will not work until it is set to a real release repository and the firmware is rebuilt. The included public key must match the key used to sign your releases.
+
+For your own builds, the packaging script uses Python's `cryptography` package and the private signing key at `.tools/update-signing.pem`. After building, run this from the repository root:
+
+```sh
+python3 firmware/tools/package-firmware.py
+```
+
+It writes the built faces and signed manifests to `dist/firmware/`, in the folder layout expected by a private server. Keep the signing key private. Self-hosted face installation has been confirmed on a device.
+
+The [release workflow](.github/workflows/release.yml) builds all fifteen faces for the ESP32 and the ESP32-S3 when a `v*` tag is pushed. It signs the update manifests, creates a GitHub release and deploys the browser flasher and an update-file mirror to GitHub Pages. It needs the `UPDATE_SIGNING_KEY` repository secret and GitHub Pages configured for Actions. This workflow has not yet been checked end to end.

@@ -5,11 +5,11 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 16 clock fa
 - AGENTS.md -> CLAUDE.md: shared Codex/Claude project rules (one source)
 - .claude/filemap.md: this routing index; update affected entries when files change purpose
 - HANDOFF.txt, WORKLOG.txt: current shared session handoff (read first); local work log (both gitignored)
-- README.md: user docs for all clock faces and the HTTP API (links the OpenAPI docs). LICENSE*, THIRD_PARTY_NOTICES.md, LICENSE_SCOPE.md: licensing
+- README.md: short landing page (what it is, parts, install, face list, HA highlights, links to docs/). LICENSE*, THIRD_PARTY_NOTICES.md, LICENSE_SCOPE.md: licensing
 - .github/workflows/release.yml: release CI (every face for esp32 and esp32s3)
 - .gitignore: local tooling, build output and handoff/log exclusions
 - docs/openapi.yaml: OpenAPI 3.0 description of the clock's HTTP API (routes, parameters, access rules); .github/workflows/api-docs.yml builds it with Redoc and publishes it with GitHub Pages
-- docs/: HARDWARE.md (wiring, boards, power, LDR, troubleshooting), ARCHITECTURE.md (runtime/design), UPDATES.md (signed OTA)
+- docs/: HARDWARE.md (wiring, boards, power, LDR, troubleshooting), ARCHITECTURE.md (runtime/design), UPDATES.md (signed OTA, plus the settings-page update flow), FACES.md (every face, sports auto-switch, playable games and controls), HOME_ASSISTANT.md (Home face setup and the MQTT link), INSTALL.md (hardware at a glance, browser install, build from source, host the flasher, first setup), SETTINGS.md (settings page options, admin PIN, birthdays, HTTP API pointer, display quality, remote console), DEVELOPMENT.md (previews, development status). README.md is a short landing page that links them
 - docs/photos/: real-panel Home Assistant photos (connecting, home, energy, now playing; 1000 px) shown in a row at the top of README
 - docs/previews/: README GIFs (quickstart.gif: flash/Wi-Fi/face-picker intro, built by firmware/tools/preview/quickstart.py) and welcome-preview.html (standalone welcome mockup)
 - hardware/enclosure/: parametric OpenSCAD P3/P2.5 casing prototype, optical grid samples, STL exports and fit limitations

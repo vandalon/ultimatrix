@@ -1,6 +1,6 @@
 # Hardware setup
 
-How to connect an ESP32 to a 64×64 HUB75 LED panel and power it. For flashing the firmware afterwards, see [Install](../README.md#install).
+How to connect an ESP32 to a 64×64 HUB75 LED panel and power it. For flashing the firmware afterwards, see [Install](INSTALL.md).
 
 ## What you need
 
@@ -203,7 +203,7 @@ If the board refuses to boot only with the panel plugged in, disconnect the HUB7
 ## First power-up
 
 1. Check all wires against the table once more, and that no wire is shifted by one pin (the most common mistake).
-2. Flash the firmware over USB with the [browser installer](https://vandalon.github.io/ultimatrix/), or build it yourself: see [Install](../README.md#install). The panel can be connected or unpowered while flashing.
+2. Flash the firmware over USB with the [browser installer](https://vandalon.github.io/ultimatrix/), or build it yourself: see [Install](INSTALL.md). The panel can be connected or unpowered while flashing.
 3. Power the panel and the ESP32. The U logo should wipe in, then a blue pulse while it connects to Wi-Fi. On a fresh install the clock shows setup instructions and a QR code for the access point `UM-SETUP`.
 
 ## Troubleshooting
