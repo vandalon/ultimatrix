@@ -286,6 +286,16 @@ paths:
                 off: { type: integer, enum: [0, 1], description: 'With 1, `b=0` previews a dark panel instead of stopping the preview' }
       responses:
         '204': { description: Started or stopped }
+  /api/rotate-calibrate:
+    post:
+      tags: [Display]
+      summary: Calibrate automatic rotation
+      description: |
+        ESP32-S3 with the accelerometer only. The position the clock is in now becomes "upright" for
+        `rotation` 4 (automatic). The clock stores it and keeps it across restarts and updates.
+      responses:
+        '204': { description: Stored }
+        '409': { description: The clock lies flat or has no accelerometer }
   /api/auth:
     post:
       tags: [Security]

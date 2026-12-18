@@ -2488,7 +2488,7 @@ static void nvsEraseKeys(const char *name, const char *const *keys, size_t count
 // Every key any face stores in the "ultimatrix" namespace (all faces, as settings survive a face switch).
 // Anything else there is left over from older firmware. Add a key here when the code starts storing a new one.
 static const char *const kKnownKeys[] = {
-  "usagePing", "pingDay", "welcomeHidden", "welcomePending", "onboarded", "setupWifi", "setupRefresh", "adminPin",                                 // main.cpp
+  "usagePing", "pingDay", "rotCal", "welcomeHidden", "welcomePending", "onboarded", "setupWifi", "setupRefresh", "adminPin",                                 // main.cpp
   "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "dither", "birthdays", "sports", "sportsLog", "pongBg", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radUnits", "radAirp", "locMan", "wifiLoc", "locWifi", "locNet", "radMin", "radMax", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv",                        // Settings.cpp
   "mqOn", "mqCam", "mqHost", "mqPort", "mqUser", "mqPass",                                                                 // Mqtt.cpp
   "wledS", "wledP", "wledT", "searchId", "searchTok",                                                                                    // WledState.cpp
@@ -2583,6 +2583,7 @@ void setup() {
     consoleLog("[Boot] reset reason %d, setupWifi=%d setupRefreshRestart=%d welcomeMode=%d -> %s display\n", (int)esp_reset_reason(), (int)asked, (int)setupRefreshRestart, (int)welcomeMode, setupRefresh ? "fast setup" : "normal");
   }
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
+  { Preferences p; if (p.begin("ultimatrix", true)) { autorot::setOffset(p.getUChar("rotCal", 0)); p.end(); } }
   { int found = autorot::begin(); if (found >= 0) autoRotationNow = found; consoleLog("[Rotate] accelerometer %s\n", found >= 0 ? "found" : "not found"); }
 #endif
   HUB75_I2S_CFG panel(layout::width, layout::height, 1);
@@ -2865,6 +2866,14 @@ var attempts=0,timer=setInterval(function(){if(++attempts>30){clearInterval(time
     nightClock.reset(); if (face) face->invalidate();
     server.send(204);
   });
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  postRoute("/api/rotate-calibrate", []() {  // automatic rotation: the position the clock is in now becomes "upright" (NVS rotCal)
+    int offset = autorot::present() ? autorot::calibrate() : -1;
+    if (offset < 0) { server.send(409, "text/plain", "Stand the clock upright first."); return; }
+    Preferences p; if (p.begin("ultimatrix", false)) { p.putUChar("rotCal", (uint8_t)offset); p.end(); }
+    server.send(204);
+  });
+#endif
   server.on("/api/settings", HTTP_GET, settingsState);
   postRoute("/api/settings", saveSettings);
 #if defined(UM_PACMAN) || defined(UM_INVADERS) || defined(UM_PONG) || defined(UM_TETRIS) || defined(UM_MARIO) || defined(UM_LUIGI)
