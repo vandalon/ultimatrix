@@ -6,7 +6,6 @@
 void Clockface::setup(ClockTime *) {
   _started = millis();
   _reported = _started;
-  _display->setRotation(0);
   const uint32_t clearAt = micros();
   for (int frame = 0; frame < 32; ++frame) _display->fillScreenRGB888(0, 0, 0);
   const uint32_t clearUs = (micros() - clearAt) / 32;

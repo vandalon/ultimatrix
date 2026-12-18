@@ -62,6 +62,12 @@ enum EntityId : uint8_t {
 };
 enum Flag : uint8_t { STATE = 1, COMMAND = 2, CONFIG = 4, DIAGNOSTIC = 8, CUSTOM = 16 };  // CUSTOM: its extra part brings its own state topic
 struct Entity { const char *component, *key, *name; uint8_t flags; const char *extra; };
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+constexpr const char *kRotationOptions = "\"options\":[\"0\",\"90\",\"180\",\"270\",\"auto\"]";
+static const char *rotationText(uint8_t r) { static const char *const t[] = {"0", "90", "180", "270", "auto"}; return t[r < 5 ? r : 0]; }
+#else
+constexpr const char *kRotationOptions = "\"options\":[\"0\",\"90\",\"180\",\"270\"]";
+#endif
 constexpr const char *kSlider = "\"min\":1,\"max\":255,\"step\":1,\"mode\":\"slider\"";
 constexpr const char *kClock = "\"min\":5,\"max\":5,\"pattern\":\"^([01][0-9]|2[0-3]):[0-5][0-9]$\"";
 const Entity kEntities[E_COUNT] = {
@@ -74,7 +80,7 @@ const Entity kEntities[E_COUNT] = {
     {"switch", "night_sun", "Night from sunset to sunrise", STATE | COMMAND | CONFIG, ""},
     {"text", "night_start", "Night starts", STATE | COMMAND | CONFIG, kClock},
     {"text", "night_end", "Night ends", STATE | COMMAND | CONFIG, kClock},
-    {"select", "rotation", "Display orientation", STATE | COMMAND | CONFIG, "\"options\":[\"0\",\"90\",\"180\",\"270\"]"},
+    {"select", "rotation", "Display orientation", STATE | COMMAND | CONFIG, kRotationOptions},
     {"switch", "time_24h", "24-hour clock", STATE | COMMAND | CONFIG, ""},
     {"switch", "auto_timezone", "Automatic time zone", STATE | COMMAND | CONFIG, ""},
     {"text", "timezone", "Time zone", STATE | COMMAND | CONFIG, "\"min\":1,\"max\":47"},
@@ -384,7 +390,12 @@ void Mqtt::applyCommand(const Command &command, Settings &s) {
     case E_NIGHT_SUN: if (on >= 0) s.nightSun = on; break;
     case E_NIGHT_START: if (clockMinutes(value, minutes)) s.nightStart = minutes; break;
     case E_NIGHT_END: if (clockMinutes(value, minutes)) s.nightEnd = minutes; break;
-    case E_ROTATION: if (numeric && number >= 0 && number <= 270 && number % 90 == 0) s.rotation = number / 90; break;
+    case E_ROTATION:
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+      if (!strcmp(value, "auto")) { s.rotation = 4; break; }
+#endif
+      if (numeric && number >= 0 && number <= 270 && number % 90 == 0) s.rotation = number / 90;
+      break;
     case E_TIME_24H: if (on >= 0) s.use24h = on; break;
     case E_AUTO_TIMEZONE: if (on >= 0) s.manualTimezone = !on; break;
     case E_TIMEZONE:
@@ -648,7 +659,12 @@ void Mqtt::publishState(uint32_t now) {
             onoff(s.autoBrightness), onoff(s.nightClock), (unsigned)s.minimumBrightness);
     out.add("\"night_mode\":\"%s\",\"night_sun\":\"%s\",\"night_start\":\"%02u:%02u\",\"night_end\":\"%02u:%02u\",", onoff(s.nightEnabled),
             onoff(s.nightSun), s.nightStart / 60u, s.nightStart % 60u, s.nightEnd / 60u, s.nightEnd % 60u);
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+    out.add("\"rotation\":\"%s\",", rotationText(s.rotation));
+    out.add("\"time_24h\":\"%s\",\"auto_timezone\":\"%s\",\"timezone\":\"%s\",\"ntp_server\":\"%s\",",
+#else
     out.add("\"rotation\":\"%u\",\"time_24h\":\"%s\",\"auto_timezone\":\"%s\",\"timezone\":\"%s\",\"ntp_server\":\"%s\",", (unsigned)s.rotation * 90,
+#endif
             onoff(s.use24h), onoff(!s.manualTimezone), s.timezone.c_str(), s.ntpServer.c_str());
     out.add("\"ldr_dark\":%u,\"ldr_light\":%u,\"swap_blue_green\":\"%s\",\"auto_update\":\"%s\",\"telnet\":\"%s\",", (unsigned)s.ldrDark,
             (unsigned)s.ldrLight, onoff(s.swapBlueGreen), onoff(s.autoUpdate), onoff(s.telnet));

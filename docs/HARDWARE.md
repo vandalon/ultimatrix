@@ -163,6 +163,16 @@ Notes:
 - If you also connect USB while the supply powers the board through VIN, it is normally fine on boards with a protection diode. If you are unsure, disconnect the supply's 5 V from VIN while flashing and power the ESP32 from USB alone (the panel stays off, which is fine).
 - Use a supply with a stable 5 V. A cheap supply that sags under load shows up as dim colours or a restarting clock.
 
+## Automatic rotation (ESP32-S3)
+
+The Adafruit Matrix Portal S3 has an LIS3DH accelerometer (a motion sensor) on its I2C bus: SDA is GPIO 16, SCL is GPIO 17 and the address is 0x19. The HUB75 socket uses none of these pins, and the clock uses them for nothing else.
+
+At start the clock looks for the sensor. If it finds one, the display orientation setting gets an **Automatic** choice. Without the sensor (a classic ESP32, or another S3 board), the choice does not appear, and a clock that was set to Automatic stays upright.
+
+In Automatic mode the clock reads the sensor four times a second, smooths the reading and ignores it while the clock lies flat. It keeps the current orientation until gravity points more than 60 degrees away from it. A new orientation must then hold for 3 seconds before the picture turns, so a bump or a short tilt does not flip it. The clock reads the sensor again at every start, so it comes up the right way round.
+
+The panel is a single square 64x64 panel, so all four orientations fit. Chains and non-square panels are not supported in this build.
+
 ## Light sensor (optional)
 
 Automatic brightness needs a light-dependent resistor. Wire a voltage divider:

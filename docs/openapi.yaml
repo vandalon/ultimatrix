@@ -1152,7 +1152,8 @@ components:
         mdnsUseName: { type: boolean, description: 'Use a hostname-safe version of `clockName` as the network address (for example `living-room-clock.local`) instead of `ultimatrix.local`. Several clocks add their MAC suffix automatically' }
         clockName: { type: string, description: 'Name of this clock. Used for MQTT, WLED, Home Assistant and the network address. Up to 48 characters' }
         brightness: { type: integer, minimum: 1, maximum: 255, description: 'Panel brightness, 1 (dimmest) to 255. Ignored while `autoBrightness` follows the light sensor, which then uses it as the top of its range' }
-        rotation: { type: integer, minimum: 0, maximum: 3, description: 'Display orientation: 0 upright, 1 right 90°, 2 upside down 180°, 3 left 270°' }
+        rotation: { type: integer, minimum: 0, maximum: 4, description: 'Display orientation: 0 upright, 1 right 90°, 2 upside down 180°, 3 left 270°, 4 automatic (ESP32-S3 with the accelerometer only: the clock turns the picture with the board. Values above 3 are refused when `rotationSensor` is false)' }
+        rotationSensor: { type: boolean, readOnly: true, description: 'ESP32-S3 only, read-only: true when the clock found its accelerometer at start, so `rotation` 4 (automatic) is available. Absent on the classic ESP32' }
         use24h: { type: integer, enum: [0, 1], description: 'Time format. 1 = 24-hour, 0 = 12-hour (the status JSON reports it as a boolean, true = 24-hour)' }
         ntpServer: { type: string, description: 'Host name of the primary time server (NTP)' }
         autoBrightness: { type: boolean, description: 'Set the brightness from the light sensor on `ldrPin`' }

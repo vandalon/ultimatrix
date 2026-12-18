@@ -61,6 +61,9 @@
 #include <DlnaRenderer.h>
 #include <GzipAsset.h>
 #include <Preferences.h>
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+#include "AutoRotate.h"
+#endif
 #include "CacheBlob.h"  // loadDimColour() uses it in every image, not only with the sports switch
 #ifdef UM_SPORTS_SWITCH
 #include <SportsWatch.h>
@@ -76,6 +79,13 @@
 // Temporary service flags used by the existing sport data modules during migration.
 std::atomic<uint32_t> memoryAllocationFailures{0};
 static bool displayReady = false;
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+// Rotation setting 4 = automatic: the Matrix Portal S3's accelerometer picks it (lib/core/AutoRotate.h); without the sensor it stays upright
+static uint8_t autoRotationNow = 0;
+static uint8_t shownRotation(uint8_t saved) { return saved == 4 ? (autorot::present() ? autoRotationNow : 0) : saved; }
+#else
+static uint8_t shownRotation(uint8_t saved) { return saved; }
+#endif
 
 static void allocationFailed(size_t, uint32_t, const char *) {
   memoryAllocationFailures.fetch_add(1, std::memory_order_relaxed);
@@ -688,7 +698,11 @@ static void settingsState() {
   }
   json += ",\"network\":{\"ssid\":" + jsonText(WiFi.SSID()) + ",\"ip\":" + jsonText(WiFi.localIP().toString()) + ",\"hostname\":" + jsonText(String(mdnsHost) + ".local") + "},\"welcomeHidden\":" + String(welcomeHidden() ? "true" : "false") + ",\"welcomeMode\":" + String(welcomeMode ? "true" : "false") + ",\"settings\":{";
   json += "\"accessScope\":" + String(s.accessScope) + ",\"anyHost\":" + String(s.anyHost ? "true" : "false") + ",\"mdnsUseName\":" + String(s.mdnsUseName ? "true" : "false") + ",\"clockName\":" + jsonText(s.clockName) + ",";
-  json += "\"brightness\":" + String(s.brightness) + ",\"rotation\":" + String(s.rotation);
+  json += "\"brightness\":" + String(s.brightness) + ",\"rotation\":" + String(s.rotation)
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+    + ",\"rotationSensor\":" + String(autorot::present() ? "true" : "false")
+#endif
+    ;
   json += ",\"use24h\":" + String(s.use24h ? "true" : "false") + ",\"ntpServer\":" + jsonText(s.ntpServer);
   json += ",\"autoBrightness\":" + String(s.autoBrightness ? "true" : "false") + ",\"ldrPin\":" + String(s.ldrPin);
   json += ",\"minimumBrightness\":" + String(s.minimumBrightness) + ",\"ldrDark\":" + String(s.ldrDark) + ",\"ldrLight\":" + String(s.ldrLight);
@@ -994,7 +1008,11 @@ static void saveSettings() {
   for (int i = 0; i < server.args(); ++i) if (server.argName(i) == "fbLeagues") ++leagueCount;
   if (leagueCount > 10) { settingsResponse(400, "Choose up to 10 competitions."); return; }
   if (!number("brightness", 1, 255, bright)) { settingsResponse(400, "Choose a brightness using the slider."); return; }
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  if (!number("rotation", 0, autorot::present() ? 4 : 3, rotation)) { settingsResponse(400, "Choose a display orientation."); return; }
+#else
   if (!number("rotation", 0, 3, rotation)) { settingsResponse(400, "Choose a display orientation."); return; }
+#endif
 #if !defined(UM_SIMPLE_FACE) || defined(UM_NBA) || defined(UM_MLB) || defined(UM_NFL)
   if (!number("matchSecs", 3, 60, seconds)) { settingsResponse(400, "Page duration must be between 3 and 60 seconds."); return; }
   if (!number("resultMins", 0, 1440, results)) { settingsResponse(400, "Keep results for between 0 and 1440 minutes."); return; }
@@ -1305,7 +1323,7 @@ static void saveSettings() {
   bool consoleChanged = previous.telnet != s.telnet;
   bool nameChanged = previous.clockName != s.clockName || previous.mdnsUseName != s.mdnsUseName;
   *Settings::getInstance() = candidate;
-  if (displayReady) display->setRotation(s.rotation);
+  if (displayReady) display->setRotation(shownRotation(s.rotation));
   if (timeChanged && face) clockTime.begin(s.timezone.c_str(), s.use24h, s.ntpServer.c_str(), "");
   if (consoleChanged) {
     if (s.telnet && !telnetLow && !btMode()) { telnet.begin(telnetCommand, UM_TELNET_COMMON_HELP UM_TELNET_HELP); telnetStarted = true; }
@@ -1387,7 +1405,7 @@ static void displayStatus() { server.send(200, "application/json", String("{\"pa
 // page, and the restart and update actions
 static void mqttSettingsChanged(const Settings &previous) {
   auto &s = *Settings::getInstance();
-  if (displayReady && previous.rotation != s.rotation) display->setRotation(s.rotation);
+  if (displayReady && previous.rotation != s.rotation) display->setRotation(shownRotation(s.rotation));
   if ((previous.timezone != s.timezone || previous.use24h != s.use24h || previous.ntpServer != s.ntpServer) && face)
     clockTime.begin(s.timezone.c_str(), s.use24h, s.ntpServer.c_str(), "");
   if (previous.telnet != s.telnet) {
@@ -2564,6 +2582,9 @@ void setup() {
     setupRefresh = asked || setupRefreshRestart || welcomeMode;  // no saved network: the portal comes up late and restarts into it (the saved SSID can't be read before Wi-Fi is initialised)
     consoleLog("[Boot] reset reason %d, setupWifi=%d setupRefreshRestart=%d welcomeMode=%d -> %s display\n", (int)esp_reset_reason(), (int)asked, (int)setupRefreshRestart, (int)welcomeMode, setupRefresh ? "fast setup" : "normal");
   }
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  { int found = autorot::begin(); if (found >= 0) autoRotationNow = found; consoleLog("[Rotate] accelerometer %s\n", found >= 0 ? "found" : "not found"); }
+#endif
   HUB75_I2S_CFG panel(layout::width, layout::height, 1);
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
   // Adafruit Matrix Portal S3: the HUB75 socket is wired to fixed pins
@@ -2615,7 +2636,7 @@ void setup() {
     loadDimColour();
     applyDimColour();
     display->setBrightness8(appliedBrightness);
-    display->setRotation(s.rotation);
+    display->setRotation(shownRotation(s.rotation));
     bootAt = millis();
     if (setupRefresh) drawBoot(boot::Kind::Connecting);  // the setup display skips the logo
     else {
@@ -2931,6 +2952,12 @@ void loop() {
   if (portalActive && backgroundMs > 40) consoleLog("[Portal] background() took %u ms\n", (unsigned)backgroundMs);
   if (!displayReady) { delay(50); return; }
   uint32_t now = millis();
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  if (Settings::getInstance()->rotation == 4 && autorot::present()) {
+    uint8_t turned = autorot::poll(now);
+    if (turned != autoRotationNow) { autoRotationNow = turned; display->setRotation(turned); consoleLog("[Rotate] turned to %u\n", (unsigned)turned); }
+  }
+#endif
   if (WiFi.status() == WL_CONNECTED && !portalActive && !welcomeMode && !updateOnly) {
     auto &s = *Settings::getInstance();
     if (!geoSettled && !geoWanted && geoState.load() == 0) {  // once per start: the network's zone and location
