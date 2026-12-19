@@ -61,6 +61,7 @@ struct Settings {
   // Radar face: smallest and widest scope range in km (5 to 250, steps of 5; the scope zooms between them), speed unit (0 km/h, 1 knots, 2 mph), the airport labels on or off, and the user's own airports as "AMS 52.31 4.76, RTM 51.96 4.44" (at most 8; three letters, latitude, longitude). Own NVS keys "radRange", "radUnits", "radAirp", "radCustom"
   struct RadarOptions { uint8_t units = 0, airports = 1, minKm = 15, maxKm = 100; } radar;
   String radarCustom;
+  uint8_t beatStyle = 0;  // Beat Time: 0 bar (amber), 1 ring or frame (cyan), 2 blocks (green and pink); own NVS key "beatSt"
   uint8_t pongBackdrop = 3;  // Pong: brightness of the clock behind the court, 0 off to 5 brightest; own NVS key, outside the record
   bool nbaExtra = false;  // NBA: the extra pages in the round (today's games, quarter scores, favourites, tables); off: only the next-up page / big clock, and the live games; own NVS key "nbaExtra"
   bool nbaLiveOnly = true;  // NBA: while a game is live only the live games (and their quarters) are shown; own NVS key "nbaLive"

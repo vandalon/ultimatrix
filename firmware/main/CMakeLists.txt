@@ -38,7 +38,7 @@ if(ULTIMATRIX_MODE STREQUAL "football")
         "${root}/lib/${sport}/GoalAnimation.cpp"
         "${root}/lib/${sport}/TeamColors.cpp")
     set(mode_definitions UM_FOOTBALL_ONLY UM_FOOTBALL_CATALOG UM_MODE_NAME="Football")
-elseif(ULTIMATRIX_MODE MATCHES "^(word|mario|luigi|pacman|invaders|pong|binary)$")
+elseif(ULTIMATRIX_MODE MATCHES "^(word|mario|luigi|pacman|invaders|pong|binary|beat)$")
     # The pixel-art faces: no feed, so only the face itself and its shared helpers
     set(sport "faces")
     if(ULTIMATRIX_MODE STREQUAL "word")
@@ -58,6 +58,8 @@ elseif(ULTIMATRIX_MODE MATCHES "^(word|mario|luigi|pacman|invaders|pong|binary)$
         set(mode_definitions UM_SIMPLE_FACE UM_INVADERS UM_MODE_NAME="Invaders")
     elseif(ULTIMATRIX_MODE STREQUAL "binary")
         set(mode_definitions UM_SIMPLE_FACE UM_BINARY UM_MODE_NAME="Binary")
+    elseif(ULTIMATRIX_MODE STREQUAL "beat")
+        set(mode_definitions UM_SIMPLE_FACE UM_BEAT UM_MODE_NAME="Beat Time")
     elseif(ULTIMATRIX_MODE STREQUAL "pong")
         list(APPEND sources "${root}/lib/core/PlaySocket.cpp")
         set(mode_definitions UM_SIMPLE_FACE UM_PONG UM_MODE_NAME="Pong")
@@ -218,7 +220,7 @@ add_dependencies(${COMPONENT_LIB} web_gz)
 # Installable-app manifest and its LED-matrix U icons.
 target_add_binary_data(${COMPONENT_LIB} "${root}/web/manifest.webmanifest" TEXT)
 # Clock face thumbnails for the face picker (64x64, one frame of each face).
-foreach(thumb football f1 motogp tetris word mario luigi pacman invaders pong binary nba mlb nfl radar home)
+foreach(thumb football f1 motogp tetris word mario luigi pacman invaders pong binary beat nba mlb nfl radar home)
     target_add_binary_data(${COMPONENT_LIB} "${root}/web/faces/${thumb}.png" BINARY)
 endforeach()
 foreach(icon icon-192 icon-512 icon-maskable-192 apple-touch-icon favicon-32)

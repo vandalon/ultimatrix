@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [football, f1, motogp, tetris, word, mario, luigi, pacman, invaders, pong, binary, nba, mlb, nfl, radar, home]
+        mode: [football, f1, motogp, tetris, word, mario, luigi, pacman, invaders, pong, binary, beat, nba, mlb, nfl, radar, home]
         chip: [esp32, esp32s3]
         rows: [64, 32]  # panel height: 64 is the 64x64 panel (build/<mode>[-s3]), 32 the 64x32 panel (build/<mode>[-s3]-r32)
     env:

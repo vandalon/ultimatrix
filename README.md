@@ -42,6 +42,7 @@ Each face has its own firmware image, so the clock runs one face at a time. You 
 - Tetris: falling blocks build the time. In Game style the computer plays real Tetris.
 - Words: the time spelled out in 16 languages.
 - Binary: the time as columns of dots.
+- Beat Time: Internet Time, the day in 1000 beats (@000 to @999), in three styles.
 - Mario and Luigi: scrolling worlds with the time in the blocks.
 - Pac-Man, Space Invaders and Pong: self-playing games with the time on screen.
 

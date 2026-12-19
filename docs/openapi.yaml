@@ -1260,6 +1260,7 @@ components:
         binUnlit: { type: integer, minimum: 0, maximum: 5, description: 'Binary face, brightness of the unlit dots: 0 hidden, 1 very dim, 2 dim, 3 medium (default), 4 bright, 5 brightest' }
         binShowSeconds: { type: boolean, description: 'Binary face, show the seconds columns (default true); off centres hours and minutes. On POST the checkbox is left out when off, sent together with binUnlit' }
         binShowDate: { type: boolean, description: 'Binary face, show the day (5 bits) and month (4 bits) dot rows (default true)' }
+        beatStyle: { type: integer, minimum: 0, maximum: 2, default: 0, description: 'Beat Time face, style: 0 bar (amber), 1 ring, a frame on a 32-row panel (cyan), 2 blocks (green and pink)' }
         color: { type: integer, description: 'Pac-Man wall colour: 0 blue walls with a dark red night clock (default), 1 pastel purple, 2 pastel green, 3 pastel pink, 4 pastel blue, 5 peach, 6 lemon, 7 orange, 8 red, 9 cyan. The wall colour also sets the night-clock colour' }
         dotColor: { type: integer, description: 'Pac-Man dot colour: 0 the face''s own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white' }
         btPad: { type: boolean, description: 'Allow a Bluetooth game controller to steer Pac-Man. Off by default; uses about 90 KB of memory while on' }

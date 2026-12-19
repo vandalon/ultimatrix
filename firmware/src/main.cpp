@@ -626,6 +626,7 @@ UM_FACE(pacman);
 UM_FACE(invaders);
 UM_FACE(pong);
 UM_FACE(binary);
+UM_FACE(beat);
 UM_FACE(nba);
 UM_FACE(mlb);
 UM_FACE(nfl);
@@ -747,6 +748,9 @@ static void settingsState() {
 #ifdef UM_BINARY
   json += ",\"binHours\":" + String(s.binary.hours) + ",\"binMinutes\":" + String(s.binary.minutes) + ",\"binSeconds\":" + String(s.binary.seconds) + ",\"binDay\":" + String(s.binary.day) + ",\"binMonth\":" + String(s.binary.month);
   json += ",\"binShapeHours\":" + String(s.binary.shape) + ",\"binShapeMinutes\":" + String(s.binary.shapeMinutes) + ",\"binShapeSeconds\":" + String(s.binary.shapeSeconds) + ",\"binRows\":" + String(s.binary.rows) + ",\"binUnlit\":" + String(s.binary.unlit) + ",\"binShowSeconds\":" + String(s.binary.showSeconds ? "true" : "false") + ",\"binShowDate\":" + String(s.binary.showDate ? "true" : "false");
+#endif
+#ifdef UM_BEAT
+  json += ",\"beatStyle\":" + String(s.beatStyle);
 #endif
 #ifdef UM_RADAR
   json += ",\"radarUnits\":" + String(s.radar.units) + ",\"radarAirports\":" + String(s.radar.airports) + ",\"radarMin\":" + String(s.radar.minKm) + ",\"radarMax\":" + String(s.radar.maxKm) + ",\"radarCustom\":" + jsonText(s.radarCustom);
@@ -1160,6 +1164,13 @@ static void saveSettings() {
     long level;
     if (!number("pongBackdrop", 0, 5, level)) { settingsResponse(400, "Choose a brightness from the list."); return; }
     s.pongBackdrop = level;
+  }
+#endif
+#ifdef UM_BEAT
+  if (server.hasArg("beatStyle")) {
+    long style;
+    if (!number("beatStyle", 0, 2, style)) { settingsResponse(400, "Choose a style from the list."); return; }
+    s.beatStyle = style;
   }
 #endif
 #ifdef UM_BINARY
@@ -2489,7 +2500,7 @@ static void nvsEraseKeys(const char *name, const char *const *keys, size_t count
 // Anything else there is left over from older firmware. Add a key here when the code starts storing a new one.
 static const char *const kKnownKeys[] = {
   "usagePing", "pingDay", "rotCal", "welcomeHidden", "welcomePending", "onboarded", "setupWifi", "setupRefresh", "adminPin",                                 // main.cpp
-  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "dither", "birthdays", "sports", "sportsLog", "pongBg", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radUnits", "radAirp", "locMan", "wifiLoc", "locWifi", "locNet", "radMin", "radMax", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv",                        // Settings.cpp
+  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "dither", "birthdays", "sports", "sportsLog", "pongBg", "beatSt", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radUnits", "radAirp", "locMan", "wifiLoc", "locWifi", "locNet", "radMin", "radMax", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv",                        // Settings.cpp
   "mqOn", "mqCam", "mqHost", "mqPort", "mqUser", "mqPass",                                                                 // Mqtt.cpp
   "wledS", "wledP", "wledT", "searchId", "searchTok",                                                                                    // WledState.cpp
   "haCfg", "haTile4", "haTile5", "haTile6", "haWasher", "haMedia", "haTok", "haEn", "haBarV", "haIcnV", "haWeather", "haOrder", "haPhono", "haNoInfo", "haCover", "haWeeks", "haExport", "haThin",  // HaConfig.cpp
@@ -2800,6 +2811,7 @@ var attempts=0,timer=setInterval(function(){if(++attempts>30){clearInterval(time
   server.on("/faces/invaders.png", HTTP_GET, []() { sendIcon(invadersStart, invadersEnd); });
   server.on("/faces/pong.png", HTTP_GET, []() { sendIcon(pongStart, pongEnd); });
   server.on("/faces/binary.png", HTTP_GET, []() { sendIcon(binaryStart, binaryEnd); });
+  server.on("/faces/beat.png", HTTP_GET, []() { sendIcon(beatStart, beatEnd); });
   server.on("/faces/nba.png", HTTP_GET, []() { sendIcon(nbaStart, nbaEnd); });
   server.on("/faces/mlb.png", HTTP_GET, []() { sendIcon(mlbStart, mlbEnd); });
   server.on("/faces/nfl.png", HTTP_GET, []() { sendIcon(nflStart, nflEnd); });

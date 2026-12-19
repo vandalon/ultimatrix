@@ -140,6 +140,8 @@ void Settings::load() {
       binary.unlit = old[6]; binary.showSeconds = old[7] != 0; binary.showDate = old[8] != 0;
     }
   }
+  beatStyle = p.getUChar("beatSt", 0);
+  if (beatStyle > 2) beatStyle = 0;
   pongBackdrop = p.getUChar("pongBg", 3);
   if (pongBackdrop > 5) pongBackdrop = 3;
   arcHours = p.getUChar("arcHrs", 0); arcMinutes = p.getUChar("arcMin", 0); arcScore = p.getUChar("arcPts", 0);
@@ -287,6 +289,7 @@ bool Settings::save() {
   if (saved) p.putUChar("nflExtra", nflExtra ? 1 : 0);
   if (saved) { p.putBool("locMan", locationManual); p.putBool("wifiLoc", wifiLocate); p.putBool("locWifi", locationWifi); p.putBool("locNet", locationNetwork); p.putUChar("radUnits", radar.units); p.putUChar("radAirp", radar.airports); p.putUChar("radMin", radar.minKm); p.putUChar("radMax", radar.maxKm); p.putString("radCustom", radarCustom); }
   if (saved) p.putBytes("binCfg", &binary, sizeof(binary));
+  if (saved) p.putUChar("beatSt", beatStyle);
   if (saved) p.putUChar("pongBg", pongBackdrop);  // and this one: the record's size must not change
   p.end();
   if (saved) { memcpy(faceOptions, options, sizeof(options)); counter()++; }

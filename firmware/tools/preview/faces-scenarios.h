@@ -102,6 +102,20 @@ static void scenarios() {
 }
 #endif
 
+#if defined(FACE_BEAT)
+static void scenarios() {   // each style for six seconds (the hundredths count up), then the bar style at night
+  for (int style = 0; style < 3; ++style) {
+    Settings::getInstance()->beatStyle = style;
+    show("beat", 6000, at(2026, 10, 14, 13, 17, 47));
+  }
+#ifdef BEAT_NIGHT
+  Settings::getInstance()->beatStyle = 0;
+  face->setNight(true);
+  show("beat at night", 2000, at(2026, 10, 14, 13, 17, 47));
+#endif
+}
+#endif
+
 #if defined(FACE_BINARY)
 static void scenarios() {   // twelve seconds: the seconds count up and the bits change slowly
   show("binary", 12000, at(2026, 10, 14, 21, 34, 50));
