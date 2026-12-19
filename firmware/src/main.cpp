@@ -1366,7 +1366,9 @@ static void firmwareStatus() {
   char updateServer[96]; FirmwareUpdate::server(updateServer, sizeof(updateServer));
   json += ",\"server\":" + jsonText(updateServer);
   json += ",\"freeHeap\":" + String(heap_caps_get_free_size(MALLOC_CAP_8BIT));
-  json += ",\"minimumHeap\":" + String(heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT)) + "}";
+  json += ",\"minimumHeap\":" + String(heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT));
+  json += ",\"freeInternalHeap\":" + String(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  json += ",\"freePsram\":" + String(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) + "}";
   server.sendHeader("Cache-Control", "no-store"); server.send(200, "application/json", json);
 }
 
@@ -1826,8 +1828,10 @@ static void reportMemory() {
   const uint32_t walkAt = micros();
   const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
   const uint32_t walkUs = micros() - walkAt;  // walks every free block with the heap lock held: interrupts on this core wait that long
-  consoleLog("[Memory] free=%u min=%u largest=%u dma=%u stack_free=%u failures=%u (largest-block walk %u us) at=%u ms\n",
+  consoleLog("[Memory] free=%u internal=%u psram=%u min=%u largest=%u dma=%u stack_free=%u failures=%u (largest-block walk %u us) at=%u ms\n",
       (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+      (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+      (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
       (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
       (unsigned)largest,
       (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA),

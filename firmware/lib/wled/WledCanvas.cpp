@@ -40,7 +40,11 @@ namespace canvas {
 UM_GZIP_ASSET(canvasHtmlGz, "canvas_html")
 
 namespace {
+#if CONFIG_IDF_TARGET_ESP32S3
+constexpr int kMaxFrames = 128;  // imported frames live in PSRAM on the S3 (malloc over 4 KB goes there); the browser asks for this limit in GET /api/canvas
+#else
 constexpr int kMaxFrames = 64;
+#endif
 constexpr uint32_t kMagic = 0x31564357;  // "WCV1"
 constexpr size_t kBufferBytes = kPixels * 2;
 constexpr size_t kCanvasHeadroom = 8000;  // data heap that stays free after the canvas buffer itself
@@ -410,7 +414,7 @@ bool frameFits(size_t bytes) {
 
 void info() {
   trimLast(millis());
-  String out = String("{\"active\":") + (buf ? "true" : "false") + ",\"slot\":" + shown + ",\"cycle\":" + options().cycleSec + ",\"frames\":" + (anim.frames > 1 ? anim.frames : 1) + ",\"room\":" + importRoom() +
+  String out = String("{\"active\":") + (buf ? "true" : "false") + ",\"slot\":" + shown + ",\"cycle\":" + options().cycleSec + ",\"frames\":" + (anim.frames > 1 ? anim.frames : 1) + ",\"room\":" + importRoom() + ",\"maxFrames\":" + kMaxFrames +
                ",\"importBytes\":" + ram.bytes + ",\"headroom\":" + kHeadroom +
                ",\"free\":" + (mount() ? (int)(LittleFS.totalBytes() - LittleFS.usedBytes()) : 0) + ",\"total\":" + (mount() ? (int)LittleFS.totalBytes() : 0) + ",\"slots\":[";
   bool first = true;

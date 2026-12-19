@@ -108,6 +108,12 @@ The Adafruit Matrix Portal S3 is a second target with its own images (8 MiB flas
 quad PSRAM, fixed HUB75 pins, `sdkconfig.defaults.esp32s3`, `partitions-esp32s3.csv`, a separate
 `dependencies.lock.esp32s3`). The text here is for the classic target.
 
+On the S3, PSRAM is part of the heap (`CONFIG_SPIRAM_USE_MALLOC`): `malloc` calls over 4 KB, Wi-Fi and
+lwIP buffers go to PSRAM, and `heap_caps_get_free_size(MALLOC_CAP_8BIT)` counts it, so the memory gates
+see it. The panel buffers and DMA descriptors stay in internal RAM (explicit `MALLOC_CAP_INTERNAL` or
+`MALLOC_CAP_DMA`) so the display does not flicker. Imported GIF animations can hold 128 frames
+instead of 64. Status and the `[Memory]` log line show internal and PSRAM free memory separately.
+
 ESP32 Dev Module, 4 MiB flash, one 64×64 HUB75 panel, E address pin 18,
 7-bit colour depth, double buffering, and a 50 ms target frame interval.
 Other HUB75 pins use the pinned driver's ESP32 defaults. The settings page

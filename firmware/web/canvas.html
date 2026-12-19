@@ -85,7 +85,7 @@ html.fs-open,html.fs-open body{overflow:hidden}
 <details style="margin-top:14px"><summary><small>Help</small></summary><small><ol style="margin:6px 0;padding-left:20px">
 <li>The clock does the search for you through a small online search service, so it needs internet access.</li>
 
-<li>Search (or leave the box empty for Trending, or tap a category), then tap a GIF. A crop square opens first (GIFs are cropped on their first frame), or tick <b>Always fill the screen</b> to skip it and crop to the middle. Animated GIFs are loaded as frames (up to 64, as many as fit) into the clock's memory and play at once. Use Previous/Next for more results.</li>
+<li>Search (or leave the box empty for Trending, or tap a category), then tap a GIF. A crop square opens first (GIFs are cropped on their first frame), or tick <b>Always fill the screen</b> to skip it and crop to the middle. Animated GIFs are loaded as frames (up to 64, or 128 on the ESP32-S3, as many as fit) into the clock's memory and play at once. Use Previous/Next for more results.</li>
 <li>An imported GIF is temporary until you press <b>Save played GIF</b>. Saved animations keep up to 24 frames / 5 seconds and can be selected from Home Assistant. Pictures and drawings you press <b>Save as new</b> for are also kept on the clock.</li>
 </ol>
 The search happens on the clock, the pictures load in this browser. Animated import needs Chrome or Edge; Safari and the WLED app load the first frame only.</small></details></section>
@@ -276,6 +276,7 @@ function playbackBusy(active) { if (parent !== window) parent.postMessage({ type
 async function slots() {
   const info = await (await fetch('/api/canvas', { cache: 'no-store' })).json(), list = $('slots'), target = $('target');
   playbackBusy(info.frames > 1);
+  if (info.maxFrames) MAXF = info.maxFrames;
   list.replaceChildren(); target.replaceChildren(new Option('New slot', -1));
   $('cycle').value = info.cycle;
   for (const s of info.slots) {
@@ -339,7 +340,7 @@ function cropImage(bitmap) {
   });
 }
 // GIF frames without the browser's ImageDecoder (Safari, the WLED app): at most MAXF frames, spread over the animation, each already scaled to 64x64
-const MAXF = 64;
+let MAXF = 64;  // the clock raises it in GET /api/canvas (maxFrames)
 function lzw(min, data, n) {
   const out = new Uint8Array(n), clear = 1 << min, eoi = clear + 1, prefix = new Uint16Array(4096), suffix = new Uint8Array(4096), stack = new Uint8Array(4097);
   let size = min + 1, next = eoi + 1, bits = 0, acc = 0, ip = 0, op = 0, old = -1, first = 0;

@@ -1126,8 +1126,10 @@ components:
         checking: { type: boolean, description: 'True while the clock is checking for updates' }
         checkedAt: { type: integer, description: Unix time }
         server: { type: string, description: 'Update server address in use' }
-        freeHeap: { type: integer, description: 'Free memory in bytes now' }
+        freeHeap: { type: integer, description: 'Free memory in bytes now (on the ESP32-S3 this includes PSRAM)' }
         minimumHeap: { type: integer, description: 'Lowest free memory in bytes since the last restart' }
+        freeInternalHeap: { type: integer, description: 'Free internal memory in bytes now (without PSRAM)' }
+        freePsram: { type: integer, description: 'Free PSRAM in bytes now, 0 on a clock without PSRAM' }
     SettingsState:
       type: object
       description: Status fields, and the settings under `settings`.

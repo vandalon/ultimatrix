@@ -18,7 +18,7 @@ Also supported: the Adafruit Matrix Portal S3 (see [ESP32-S3](#esp32-s3)). Not s
 
 ## ESP32-S3
 
-The S3 images are built for the Adafruit Matrix Portal S3 (8 MB flash, 2 MB quad PSRAM). The panel plugs into its HUB75 socket, so there are no jumper wires. Other ESP32-S3 boards use different pins and memory, and these images do not start on them. For automatic brightness, wire a [light sensor](#light-sensor-optional).
+The S3 images are built for the Adafruit Matrix Portal S3 (8 MB flash, 2 MB quad PSRAM). The panel plugs into its HUB75 socket, so there are no jumper wires. Other ESP32-S3 boards use different pins and memory, and these images do not start on them. The firmware uses the PSRAM as extra heap for large buffers (such as imported GIF frames); the panel buffers stay in internal RAM. For automatic brightness, wire a [light sensor](#light-sensor-optional).
 
 The pin map below is for the classic ESP32 only.
 
