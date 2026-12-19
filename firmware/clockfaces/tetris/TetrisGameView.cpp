@@ -63,18 +63,19 @@ struct Painter {
 
 namespace {
 
-// A 32-row panel: the board at one pixel a cell on the left (10 x 21 and its frame), the time, date, score, level and next piece beside it
+// A 32-row panel: the board is 10 x 16 cells of 2 pixels (the full 32 rows) on the left with a frame line at each side; the time,
+// date, score, level and next piece are beside it
 void drawShort(MatrixPanel_I2S_DMA &display, const Game &game, const Clock &clock) {
+  constexpr int kPx = 2, kLeft = 1, kText = 25;  // cell size, the board's first column, the text column
   Painter p{display};
   display.fillScreen(0);
   const uint16_t frame = p.rgb(40, 40, 60);
-  display.drawFastVLine(0, 0, kRows + 1, frame);
-  display.drawFastVLine(11, 0, kRows + 1, frame);
-  display.drawFastHLine(0, kRows, 12, frame);
+  display.drawFastVLine(0, 0, layout::height, frame);
+  display.drawFastVLine(kLeft + kCols * kPx, 0, layout::height, frame);
 
   const bool over = game.phase == Over;
   const bool dimmed = over && (game.phaseMs / 200) % 2 == 0;
-  auto cell = [&](int cx, int cy, uint16_t colour) { if (cy >= 0) display.drawPixel(1 + cx, cy, colour); };
+  auto cell = [&](int cx, int cy, uint16_t colour) { if (cy >= 0) display.fillRect(kLeft + cx * kPx, cy * kPx, kPx, kPx, colour); };
   for (int row = 0; row < kRows; row++) {
     bool clearing = false;
     if (game.phase == Clearing)
@@ -98,22 +99,22 @@ void drawShort(MatrixPanel_I2S_DMA &display, const Game &game, const Clock &cloc
 
   char buf[8];
   snprintf(buf, sizeof(buf), clock.zeroHour ? "%02d" : "%d", clock.hour);
-  p.text(buf, 15 + (clock.hour < 10 && !clock.zeroHour ? 7 : 0), 1, 2, p.rgb(210, 215, 255));
+  p.text(buf, kText + (clock.hour < 10 && !clock.zeroHour ? 7 : 0), 1, 2, p.rgb(210, 215, 255));
   snprintf(buf, sizeof(buf), "%02d", clock.minute);
-  p.text(buf, 31, 1, 2, p.rgb(255, 165, 70));
+  p.text(buf, kText + 16, 1, 2, p.rgb(255, 165, 70));
   const uint16_t dateColour = p.rgb(120, 200, 170);
   const int dayLen = clock.day > 9 ? 2 : 1;
   snprintf(buf, sizeof(buf), "%d", clock.day);
-  p.text(buf, 15, 14, 1, dateColour);
-  p.text(kMonths[(clock.month + 11) % 12], 15 + dayLen * 4 + 3, 14, 1, dateColour);
+  p.text(buf, kText, 14, 1, dateColour);
+  p.text(kMonths[(clock.month + 11) % 12], kText + dayLen * 4 + 3, 14, 1, dateColour);
   snprintf(buf, sizeof(buf), "%05lu", (unsigned long)(game.score > 99999 ? 99999 : game.score));
-  p.text(buf, 15, 21, 1, p.rgb(240, 240, 240));
+  p.text(buf, kText, 21, 1, p.rgb(240, 240, 240));
   snprintf(buf, sizeof(buf), "%02d", game.level > 99 ? 99 : game.level);
-  p.glyph('L', 15, 27, 1, p.rgb(150, 150, 200));
-  p.text(buf, 20, 27, 1, p.rgb(150, 150, 200));
+  p.glyph('L', kText, 27, 1, p.rgb(150, 150, 200));
+  p.text(buf, kText + 5, 27, 1, p.rgb(150, 150, 200));
   int8_t n[4][2];
   Game::cells(game.next, 0, n);
-  for (auto &q : n) display.fillRect(48 + q[0] * 3, 15 + q[1] * 3, 3, 3, p.piece(game.next + 1));
+  for (auto &q : n) display.fillRect(51 + q[0] * 3, 21 + q[1] * 3, 3, 3, p.piece(game.next + 1));
 }
 
 }  // namespace

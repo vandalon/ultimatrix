@@ -3,16 +3,17 @@
 // See LICENSE_SCOPE.md; upstream and third-party portions retain their licences.
 #pragma once
 
-// The playable half of the Tetris face: a 10 x 21 board, seven-bag pieces, scoring and a computer player. No drawing
+// The playable half of the Tetris face: a 10 x 21 board (10 x 16 on a 32-row panel, so that a cell is 2 pixels there), seven-bag pieces, scoring and a computer player. No drawing
 // and no hardware, so it also builds on a host. The computer picks the placement that scores best on height, holes,
 // bumpiness and lines; its skill (0..8) adds noise to that score, so the weak ones misjudge and top out.
 
 #include <stdint.h>
 #include <string.h>
+#include "PanelLayout.h"
 
 namespace tetrisgame {
 
-constexpr int kCols = 10, kRows = 21;
+constexpr int kCols = 10, kRows = layout::height < 64 ? 16 : 21;
 constexpr uint16_t kOverMs = 1800;  // how long the finished board stays up
 
 enum Phase : uint8_t { Falling, Clearing, Over };
