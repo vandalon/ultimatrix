@@ -53,3 +53,28 @@ Use `help` for the available commands. Shared commands include `status`, `heap`,
 Mario and Luigi add `world list` and `world <name>`.
 
 `factory-reset yes` erases Wi-Fi credentials, settings, cached data and update history, then restarts into setup.
+
+## USB console
+
+The clock also takes commands over its USB cable. Use it when you cannot reach the clock over the network. It is always on, because it needs the cable.
+
+Open the serial port at 115200 baud and send one command per line. The clock does not echo what you type. Each answer ends with a `> ` prompt. The log of the clock comes over the same port, so log lines can appear between answers.
+
+| Command | What it does |
+| --- | --- |
+| `help` | Shows the commands. |
+| `api GET <path>` | Calls a route of the clock's web server, for example `api GET /api/settings`. |
+| `api POST <path> [body]` | The same with a form body, for example `api POST /api/night-test level=20`. The body can have 500 characters at most. |
+| `pin <pin>` | Logs in on a clock that has an admin PIN. |
+| `reboot` | Restarts the clock. |
+| `wifi <name> <password>` | Saves a Wi-Fi network and restarts the clock to connect to it. Put a name with spaces in double quotes. |
+
+The commands of the [remote console](#remote-console) that belong to the face also work.
+
+An `api` answer starts with a line `< 200` (the HTTP status), then the body follows as the route sent it. The routes are in the [HTTP API description](openapi.yaml). The web server starts when the clock is on Wi-Fi, so before that an `api` call tells you that there is no web server yet.
+
+If the clock has an admin PIN, the same rules apply as on the network. Send `pin <pin>` first. Without it, the face commands are refused and a `POST` gets the answer `401`.
+
+On an ESP32-S3 clock, the clock can restart when a program opens the serial port. Wait for the start to end before you send a command.
+
+`firmware/tools/serial-console.py <port> "<command>"` sends one command and prints the answer. It needs the Python package pyserial.

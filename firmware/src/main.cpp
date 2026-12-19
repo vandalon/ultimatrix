@@ -63,7 +63,9 @@
 #include <Preferences.h>
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
 #include "AutoRotate.h"
+#include "FaceSwap.h"
 #endif
+#include "SerialControl.h"
 #include "CacheBlob.h"  // loadDimColour() uses it in every image, not only with the sports switch
 #ifdef UM_SPORTS_SWITCH
 #include <SportsWatch.h>
@@ -222,6 +224,9 @@ static uint32_t nvsFreeEntries = 1000;  // free entries in the settings storage,
 static void watchNvs();
 static bool dlnaShown = false;      // a picture sent to the DLNA renderer is on the panel instead of the face
 static bool noticeShown = false;    // a message from Home Assistant is on the panel instead of the face
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+static bool swapShown = false;      // the face swapper (the board's two buttons) is on the panel instead of the face
+#endif
 #ifdef UM_WLED_OVERLAY
 static bool wledShown = false;      // WLED content (an effect, a drawing or a pixel stream) is on the panel instead of the face
 #endif
@@ -1454,6 +1459,15 @@ static bool switchFace(const char *mode, bool force) {
   return accepted;
 }
 static void mqttSwitchFace(const char *mode) { switchFace(mode, false); }
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+// The face swapper on the board's buttons (lib/core/FaceSwap.h): a choice made at the clock itself, so a live match does not hold it up
+static bool swapInstall(const char *mode) { return switchFace(mode, true); }
+static void swapProgress(bool &busy, bool &failed, int &percent) {
+  FirmwareUpdate::Status status; firmwareUpdate.status(status);
+  busy = status.busy; failed = status.failed;
+  percent = status.busy && status.total ? (int)((uint64_t)status.received * 100 / status.total) : -1;
+}
+#endif
 
 static void mqttUpdateInfo(Mqtt::UpdateInfo &out) {
   FirmwareUpdate::Status status; firmwareUpdate.status(status);
@@ -2443,6 +2457,25 @@ static void background() {
   reportMemory();
   shedOnLowMemory();
   telnet.poll();
+  serialctl::poll([](const char *c, Print &out) {  // the USB cable: the same commands, for a clock that is not reachable over the network
+    if (!strcasecmp(c, "reboot")) { out.print("Restarting.\r\n"); restartAt = millis() + 500; return true; }
+    if (!strncasecmp(c, "wifi ", 5)) {  // wifi <name> <password>, or wifi "name with spaces" <password>: remembered like a network from the setup page
+      char ssid[33] = "", pass[65] = "";
+      const char *p = c + 5;
+      const char *end = *p == '"' ? strchr(++p, '"') : strchr(p, ' ');
+      if (!end) end = p + strlen(p);
+      if (end == p || (size_t)(end - p) >= sizeof(ssid)) { out.print("! wifi <name> <password>\r\n"); return true; }
+      memcpy(ssid, p, end - p);
+      p = *end ? end + 1 : end;
+      while (*p == ' ') ++p;
+      strlcpy(pass, p, sizeof(pass));
+      wifinets::remember(ssid, pass);
+      out.printf("Saved \"%s\". Restarting to connect.\r\n", ssid);
+      restartAt = millis() + 500;
+      return true;
+    }
+    return telnetCommand(c, out);
+  }, UM_TELNET_COMMON_HELP UM_TELNET_HELP);
   if (mdnsDue) { mdnsDue = false; startMdns(); }
   if (restartAt && (int32_t)(millis() - restartAt) >= 0) {
     if (provisioningRestart) FirmwareUpdate::confirmForProvisioning(startupHealthy());
@@ -2596,6 +2629,7 @@ void setup() {
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
   { Preferences p; if (p.begin("ultimatrix", true)) { autorot::setOffset(p.getUChar("rotCal", 0)); p.end(); } }
   { int found = autorot::begin(); if (found >= 0) autoRotationNow = found; consoleLog("[Rotate] accelerometer %s\n", found >= 0 ? "found" : "not found"); }
+  faceswap::begin();
 #endif
   HUB75_I2S_CFG panel(layout::width, layout::height, 1);
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
@@ -3104,6 +3138,18 @@ void loop() {
       mqttPixelsShown = Mqtt::instance().pixelsActive();
       const bool popup = face->alertOverridesNight();  // an alert that must show through the night clock and the birthday screen
       const bool night = ((nightTesting && Settings::getInstance()->nightClock) || displayControl.nightClockShown(face->handlesNight())) && !popup;  // the tuning only shows the red clock when the night clock is on, else the face at that brightness
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+      // The board's two buttons choose another face; only with a network (the face is a download) and not during a game played from a phone
+      if (!portalActive && !welcomeMode && !playing(now) && (faceswap::active() || WiFi.status() == WL_CONNECTED))
+        faceswap::poll(now, UM_MODE_ID, {swapInstall, swapProgress});
+      if (swapShown && !faceswap::active()) { swapShown = false; nightClock.reset(); face->invalidate(); }  // whatever comes back draws itself anew
+      if (faceswap::active()) {  // on top of everything: someone stands at the clock and presses its buttons
+        mqttDisplayMode = "face-swap";
+        usePanel(panel);
+        faceswap::draw(*display, now);
+        swapShown = true;
+      } else
+#endif
       if (!btMode() && !playing(now) && notice::active(now, displayControl.nightActive() && !popup)) {  // a message sent from Home Assistant takes the panel, whatever the face; a normal one waits out the night
         mqttDisplayMode = "notification";
         notice::draw(*display, now);

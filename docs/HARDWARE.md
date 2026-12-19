@@ -163,6 +163,17 @@ Notes:
 - If you also connect USB while the supply powers the board through VIN, it is normally fine on boards with a protection diode. If you are unsure, disconnect the supply's 5 V from VIN while flashing and power the ESP32 from USB alone (the panel stays off, which is fine).
 - Use a supply with a stable 5 V. A cheap supply that sags under load shows up as dim colours or a restarting clock.
 
+## Choose a face with the buttons (ESP32-S3)
+
+The Adafruit Matrix Portal S3 has two buttons, UP (GPIO 6) and DOWN (GPIO 7). With them you install another face at the clock itself, without the settings page. The clock must be on your Wi-Fi network, because it downloads the face.
+
+1. Press UP or DOWN. The panel shows the name of a face. Each press shows the next or the previous face. The face that runs now is not in the list.
+2. Wait 3 seconds. The panel asks what to do.
+3. Press UP to install the face. The panel shows the progress, and the clock restarts into the new face.
+4. Press DOWN to go back to the list.
+
+If you press nothing for 15 seconds, the clock comes back and nothing changes. After 2 seconds a line at the bottom shows how much time is left. The install is the same signed install as on the settings page. A classic ESP32 board has no such buttons, so this is not there.
+
 ## Automatic rotation (ESP32-S3)
 
 The Adafruit Matrix Portal S3 has an LIS3DH accelerometer (a motion sensor) on its I2C bus: SDA is GPIO 16, SCL is GPIO 17 and the address is 0x19. The HUB75 socket uses none of these pins, and the clock uses them for nothing else.
