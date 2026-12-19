@@ -137,6 +137,8 @@ static football::Snapshot blank() {
   for (const Table &t : tables) {
     football::Group &group = out.groups[out.groupCount++];
     copyText(group.name, t.name.c_str());
+    static const uint16_t kSample[] = {0xFC60, 0x07FF, 0xF986, 0x8688};  // sample competition colours
+    group.color = kSample[(out.groupCount - 1) % 4];
     group.first = out.teamCount;
     group.rows = t.teams.size();
     for (size_t i = 0; i < t.teams.size(); i++) {

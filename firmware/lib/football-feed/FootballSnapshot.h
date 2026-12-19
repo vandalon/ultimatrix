@@ -68,6 +68,7 @@ struct Group {
   char name[32];  // "Eredivisie", "Champions League A"
   uint8_t rows;
   uint16_t first;
+  uint16_t color;  // the competition's colour (RGB565), 0 = none
 };
 
 struct TableRow {

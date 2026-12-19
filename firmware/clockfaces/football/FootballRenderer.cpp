@@ -68,7 +68,20 @@ static uint16_t backgroundAt(int x, int y, int stripe, bool withBoards);
 // a coming match changes
 static int blockDim = 32;
 
+// With ringOn, fill() paints only the ring of one pixel around the ball at (ringX, ringY), at kRingLevel/32 of the brightness:
+// the 32-row clock draws its digits a second time this way, so they show dimmed through the ball's dark ring
+static bool ringOn = false;
+static int ringX = 0, ringY = 0;
+static const int kRingLevel = 14;
+
 static void fill(MatrixPanel_I2S_DMA *d, int x, int y, int w, int h, uint16_t color) {
+  if (ringOn) {
+    color = scaleColor(color, kRingLevel);
+    for (int py = max(y, ringY - 1); py < min(y + h, ringY + 8); py++)
+      for (int px = max(x, ringX - 1); px < min(x + w, ringX + 8); px++)
+        if (compactclock::soccerBallRing(px - ringX, py - ringY) && px >= 0 && px < W && py >= 0 && py < layout::height) d->drawPixel(px, py, color);
+    return;
+  }
   if (blockDim < 32) color = scaleColor(color, blockDim);
   if (y < clipTop) {
     h -= clipTop - y;
@@ -1426,7 +1439,7 @@ void kickoffText(ClockTime *dateTime, time_t utc, char *out, size_t size, const 
 const uint16_t GOLD_TEXT = 0xFE40, POINTS_GREY = 0x9CF3;   // the ticker on the 32-row clock
 
 void drawClockShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int roll, uint32_t step) {
-  const int kBandDim = 90;   // of 255: how bright the crowd and the ball are behind the table
+  const int kBandDim = 204;   // of 255: how bright the crowd and the ball are behind the table
   // the stands, then the boarding, a line and the grass: the 64-row stadium's six bottom rows (front 8, ads 9-10, line 11, grass 12-13) at the foot of 32 rows
   // the crowd stirs: every place slowly dims out and comes up again, on its own cycle of 8-16 s, so some are always going dark while others light up
   const uint32_t crowdNow = millis();
@@ -1474,21 +1487,37 @@ void drawClockShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int roll, uint3
     if (pts != INT16_MIN) { char p[8]; snprintf(p, sizeof(p), "%d", pts); w += 2 + facekit::miniWidth(p); }
     return w;
   };
+  // The competition's name in capitals, as the mini font draws it (other characters are left out): it leads every pass
+  auto title = [&](const football::Group &g, char *out, size_t size) {
+    size_t n = 0;
+    for (const char *c = g.name; *c && n + 1 < size; c++) {
+      const char u = *c >= 'a' && *c <= 'z' ? *c - 32 : *c;
+      if ((u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9') || u == ' ' || u == '-' || u == '.') out[n++] = u;
+    }
+    out[n] = 0;
+  };
+  const int kTitleGap = 6;   // pixels between the name and place 1
   auto passWidth = [&](const football::Group &g) {
-    int w = 0;
-    char text[16];
+    char text[32];
+    title(g, text, sizeof(text));
+    int w = facekit::miniWidth(text) + kTitleGap;
     for (int r = 0; r < g.rows; r++) w += drawnWidth(g, r) + kGapW;
     return w;
   };
   if (shownGroup >= tables.groupCount || (shownGroup >= 0 && tables.groups[shownGroup].rows == 0)) shownGroup = -1;
-  if (shownGroup < 0 || (now - passStart) >= (uint32_t)(passWidth(tables.groups[shownGroup]) + W)) {   // the next competition with a table
-    int next = -1;
+  const int kNextGap = 10;   // pixels between the end of one table and the name of the next
+  auto nextGroup = [&](int from) {   // the next competition with a table (itself when it is the only one), -1 when there is none
     for (int k = 1; k <= tables.groupCount; k++) {
-      const int g = (shownGroup + k + tables.groupCount) % tables.groupCount;
-      if (tables.groups[g].rows > 0) { next = g; break; }
+      const int g = (from + k + tables.groupCount) % tables.groupCount;
+      if (tables.groups[g].rows > 0) return g;
     }
-    shownGroup = next;
-    passStart = now;
+    return -1;
+  };
+  if (shownGroup < 0) { shownGroup = nextGroup(-1); passStart = now; }   // the first table comes in from the right
+  // The tables follow each other without an empty bar between them: when one has left the panel, the next (already in view) leads
+  while (shownGroup >= 0 && (int)(now - passStart) >= passWidth(tables.groups[shownGroup]) + W) {
+    passStart += passWidth(tables.groups[shownGroup]) + kNextGap;
+    shownGroup = nextGroup(shownGroup);
   }
   const bool table = shownGroup >= 0;
   const int clockTop = table ? 7 : 3;
@@ -1498,30 +1527,48 @@ void drawClockShort(MatrixPanel_I2S_DMA *d, ClockTime *dateTime, int roll, uint3
   const int band = table ? 7 : 0;   // the rows of the table: the crowd and the ball show through it, dimmed
   for (int y = 0; y < band; y++)
     for (int x = 0; x < W; x++) d->drawPixel(x, y, facekit::dim(crowdAt(x, y), kBandDim));
-  if (roll < 0) compactclock::soccerBall(*d, W / 3 - 3, groundY, 0, band, kBandDim);
-  else if (ballLeft) compactclock::soccerBall(*d, W - roll, groundY - ballLift, -roll / 3.5f, band, kBandDim);
-  else compactclock::soccerBall(*d, roll - 7, groundY - ballLift, roll / 3.5f, band, kBandDim);
+  const int ballX = roll < 0 ? W / 3 - 3 : ballLeft ? W - roll : roll - 7, ballY = roll < 0 ? groundY : groundY - ballLift;
+  compactclock::soccerBall(*d, ballX, ballY, roll < 0 ? 0 : ballLeft ? -roll / 3.5f : roll / 3.5f, band, kBandDim);
+  // The ball's ring is see-through: the digits and the boarding come back in it, dimmed
+  ringOn = true; ringX = ballX; ringY = ballY;
+  drawFlipPair(d, glyphs, 0, 1, clockTop, 14, 19, CLOCK, WHITE_SOFT);
+  drawFlipPair(d, glyphs, 2, 34, clockTop, 14, 19, MINUTES, GREEN_SOFT);
+  fill(d, 0, 26, W, 1, BG_FRONT);
+  for (int x = max(0, ballX - 1); x < min(W, ballX + 8); x++) { fill(d, x, 27, 1, 2, adAt(x)); fill(d, x, 30, 1, 2, grassAt(x, 12)); }
+  fill(d, 0, 29, W, 1, BG_LINE);
+  ringOn = false;
   if (table) {
-    const football::Group &group = tables.groups[shownGroup];
-    int x = W - (int)(now - passStart);   // it comes in from the right
-    char text[16];
-    for (int r = 0; r < group.rows && x < W; r++) {
-      entry(group, r, text, sizeof(text));
-      const int width = drawnWidth(group, r);
-      if (x + width >= 0) {
-        char pos[12];
-        snprintf(pos, sizeof(pos), "%d", r + 1);
-        const int posWidth = facekit::miniWidth(pos);
-        facekit::miniText(*d, pos, x, 1, GOLD_TEXT);                     // the place in gold, the club in white, the points dim
-        const char *rest = text + strlen(pos) + 1;
-        char club[5];
-        strlcpy(club, rest, sizeof(club));
-        if (char *space = strchr(club, ' ')) *space = 0;
-        facekit::miniText(*d, club, x + posWidth + 2, 1, 0xFFFF);
-        const char *points = strchr(rest, ' ');
-        if (points) facekit::miniText(*d, points + 1, x + posWidth + 2 + facekit::miniWidth(club) + 2, 1, POINTS_GREY);
+    int x = W - (int)(now - passStart);   // the leading table; the ones after it follow at kNextGap
+    for (int g = shownGroup; x < W; g = nextGroup(g)) {
+      const football::Group &group = tables.groups[g];
+      const int start = x;
+      char text[32];
+      title(group, text, sizeof(text));
+      // The name and the places take the competition's colour, so a glance shows which table this is. Gold when the competition has
+      // none, or has white (the clubs are white)
+      const bool pale = (group.color >> 11) > 26 && ((group.color >> 5) & 63) > 54 && (group.color & 31) > 26;
+      const uint16_t tint = group.color && !pale ? group.color : GOLD_TEXT;
+      if (x + facekit::miniWidth(text) >= 0) facekit::miniText(*d, text, x, 1, tint);
+      x += facekit::miniWidth(text) + kTitleGap;
+      for (int r = 0; r < group.rows && x < W; r++) {
+        entry(group, r, text, sizeof(text));
+        const int width = drawnWidth(group, r);
+        if (x + width >= 0) {
+          char pos[12];
+          snprintf(pos, sizeof(pos), "%d", r + 1);
+          const int posWidth = facekit::miniWidth(pos);
+          facekit::miniText(*d, pos, x, 1, tint);                          // the place in the competition's colour, the club in white, the points dim
+          const char *rest = text + strlen(pos) + 1;
+          char club[5];
+          strlcpy(club, rest, sizeof(club));
+          if (char *space = strchr(club, ' ')) *space = 0;
+          facekit::miniText(*d, club, x + posWidth + 2, 1, 0xFFFF);
+          const char *points = strchr(rest, ' ');
+          if (points) facekit::miniText(*d, points + 1, x + posWidth + 2 + facekit::miniWidth(club) + 2, 1, POINTS_GREY);
+        }
+        x += width + kGapW;
       }
-      x += width + kGapW;
+      x = start + passWidth(group) + kNextGap;
     }
   }
 }

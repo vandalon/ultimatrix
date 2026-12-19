@@ -1644,6 +1644,7 @@ void FootballTicker::fillStandings(football::Snapshot &out) {
       football::Group &group = out.groups[out.groupCount++];
       group = {};
       strlcpy(group.name, FOOTBALL_LEAGUE_NAMES[league - FOOTBALL_LEAGUES], sizeof(group.name));
+      group.color = league->color;
       if (groups > 1) {
         size_t n = strlen(group.name);
         if (n + 2 < sizeof(group.name)) {

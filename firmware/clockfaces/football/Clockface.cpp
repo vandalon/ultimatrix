@@ -118,6 +118,9 @@ void Clockface::setup(ClockTime *dateTime) {
 }
 
 bool Clockface::animating() const {
+#if UM_PANEL_ROWS < 64
+  if (screens.view == View::Clock) return true;  // the scrolling table sets its own even pace (see update())
+#endif
   return animation.kind != animation.None;
 }
 
@@ -224,10 +227,27 @@ void Clockface::update() {
   // Only draw when something changed
   const Frame &frame = screens.frame();
 #if UM_PANEL_ROWS < 64
-  // The 32-row clock page: the table moves one pixel every second frame. The frames are counted, not timed, so every step lasts as long;
-  // the loop keeps its normal 50 ms pace (a faster one draws into the buffer that an ESP32-S3 still shows, which flickers)
-  static uint32_t clockFrames = 0;
-  const bool stir = screens.view == View::Clock && ++clockFrames % 2 == 0;
+  // The 32-row clock page draws once every step, and the table moves one pixel each time (about 14 pixels a second), so every
+  // step lasts as long. A step is a whole number of panel refreshes (the one nearest to 71 ms), so every picture is on the panel
+  // for the same number of refreshes. animating() asks the loop for its fast pace on this page so that the steps come on time;
+  // between two steps nothing is drawn (drawing faster goes into the buffer that an ESP32-S3 still shows, which flickers)
+  static const uint32_t kLeadUs = 32000;
+  static uint32_t clockSteps = 0, lastStepUs = 0, stepUs = 0;
+  if (!stepUs) {
+    const uint32_t refreshUs = _display->calculated_refresh_rate > 0 ? 1000000u / _display->calculated_refresh_rate : 10000u;
+    stepUs = max((uint32_t)1, (uint32_t)((71000u + refreshUs / 2) / refreshUs)) * refreshUs;
+    consoleLog("[Football] panel refresh %d Hz, table step %u us\n", _display->calculated_refresh_rate, (unsigned)stepUs);
+  }
+  bool stir = false;
+  if (screens.view == View::Clock) {
+    // The picture is drawn kLeadUs before its step is due and shown exactly when it is due, so the time that the drawing takes
+    // (which changes from picture to picture) does not move the step
+    const uint32_t nowUs = micros();
+    if (nowUs - lastStepUs + kLeadUs < stepUs) return;
+    lastStepUs = nowUs - lastStepUs < 2 * stepUs ? lastStepUs + stepUs : nowUs + kLeadUs;
+    clockSteps++;
+    stir = true;
+  }
   if (haveFrame && !stir && memcmp(&frame, &lastFrame, sizeof(Frame)) == 0) return;
 #else
   if (haveFrame && memcmp(&frame, &lastFrame, sizeof(Frame)) == 0) return;
@@ -237,7 +257,13 @@ void Clockface::update() {
 
 #if UM_PANEL_ROWS < 64
   static bool onClock = false;
-  if (screens.view == View::Clock) { _display->fillScreen(0); drawClockShort(_display, _dateTime, frame.roll, clockFrames / 2); _display->flipDMABuffer(); return; }
+  if (screens.view == View::Clock) {
+    _display->fillScreen(0); drawClockShort(_display, _dateTime, frame.roll, clockSteps);
+    while ((int32_t)(lastStepUs - micros()) > 1500) delay(1);          // wait for the moment the step is due (lastStepUs)
+    while ((int32_t)(lastStepUs - micros()) > 0) {}
+    _display->flipDMABuffer();
+    return;
+  }
   onClock = false;
   _display->fillScreen(0);
   if (screens.view == View::Live && screens.index < overview.live.size()) drawLiveShort(_display, overview.live[screens.index], _dateTime->getHour(), _dateTime->getMinute());

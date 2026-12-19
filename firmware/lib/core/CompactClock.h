@@ -30,6 +30,14 @@ inline void stadium(MatrixPanel_I2S_DMA &gfx, uint16_t floorColour) {
 }
 // The 7 x 7 ball of the 64-row football face at x, y (its top left): four dark patches that turn by `angle` as it rolls, shading to the lower right
 // Rows above dimAbove are drawn at dimLevel of 255 (the ball behind a see-through band)
+// The football's shape: (i, j) in its 7 x 7 box; and the ring of one pixel around it
+inline bool soccerBallCovers(int i, int j) {
+  static const uint8_t rows[7] = {0x1C, 0x3E, 0x7F, 0x7F, 0x7F, 0x3E, 0x1C};
+  return i >= 0 && i < 7 && j >= 0 && j < 7 && (rows[j] >> (6 - i) & 1);
+}
+inline bool soccerBallRing(int i, int j) {
+  return !soccerBallCovers(i, j) && (soccerBallCovers(i - 1, j) || soccerBallCovers(i + 1, j) || soccerBallCovers(i, j - 1) || soccerBallCovers(i, j + 1));
+}
 inline void soccerBall(MatrixPanel_I2S_DMA &gfx, int x, int y, float angle, int dimAbove = 0, int dimLevel = 255) {
   static const uint8_t cover[7][7] = {{0, 0, 1, 1, 1, 0, 0}, {0, 1, 1, 1, 1, 1, 0}, {1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1}, {0, 1, 1, 1, 1, 1, 0}, {0, 0, 1, 1, 1, 0, 0}};
   static const char *const shade[7] = {".......", ".......", ".......", "......g", "....ggG", "....GG.", "..GGG.."};
@@ -37,6 +45,13 @@ inline void soccerBall(MatrixPanel_I2S_DMA &gfx, int x, int y, float angle, int 
   const float c = cosf(angle), sn = sinf(angle);
   bool patch[7][7] = {};
   for (const auto &q : patches) patch[(int)roundf(3 + q[0] * sn + q[1] * c)][(int)roundf(3 + q[0] * c - q[1] * sn)] = true;
+  // A black ring of one pixel around the ball, so that it stays clear in front of light digits (a caller can paint what is
+  // behind the ball back into the ring, dimmed: see soccerBallRing)
+  for (int j = -1; j < 8; j++)
+    for (int i = -1; i < 8; i++) {
+      const int px = x + i, py = y + j;
+      if (soccerBallRing(i, j) && px >= 0 && px < layout::width && py >= 0 && py < layout::height) gfx.drawPixel(px, py, 0);
+    }
   for (int j = 0; j < 7; j++)
     for (int i = 0; i < 7; i++) {
       const int px = x + i, py = y + j;
