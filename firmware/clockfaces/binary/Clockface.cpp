@@ -13,10 +13,10 @@ using namespace facekit;
 
 namespace {
 
-// Two panel sizes (the last three numbers are the rows layout): the 64 x 64 panel (7 px dots, date row on top) and the 32 x 64 panel (4 px dots, date row on top, everything tighter)
+// Two panel sizes (the last three numbers are the rows layout): the 64 x 64 panel (7 px dots, date row on top) and the 32 x 64 panel (5 px dots over the full height, no date in the columns layout; the rows layout keeps the date row)
 struct Layout { int dot, pitchX, pitchY, gap, top, dateDot, datePitch, dateY, monthX, rowPitchX, rowPitchY, rowTop, rowDot; };
 const Layout TALL = {7, 9, 11, 4, 15, 3, 5, 2, 43, 10, 17, 12, 7};
-const Layout SHORT = {4, 6, 6, 4, 6, 3, 5, 1, 43, 10, 8, 8, 5};   // rows: 5 px dots (odd, so diamonds and crosses are centred) at the 64-row horizontal pitch, 3 px between rows, 4 clear rows under the date and 3 at the bottom
+const Layout SHORT = {5, 9, 8, 4, 1, 3, 5, 1, 43, 10, 8, 8, 5};   // rows: 5 px dots (odd, so diamonds and crosses are centred) at the 64-row horizontal pitch, 3 px between rows, 4 clear rows under the date and 3 at the bottom
 
 const uint32_t FADE_MS = 550;   // a bit that changes lights up or dims over FADE_MS
 const uint8_t BITS[6] = {2, 4, 3, 4, 3, 4};
@@ -120,7 +120,8 @@ void Clockface::update() {
   }
 
   // Day left (5 bits), month right (4 bits); smallest bit first (left), so each group counts 1, 2, 4, 8, 16 from the left
-  if (o.showDate) {
+  const bool rowsLayout = o.rows == 1 || (o.rows == 2 && _display->height() < 64);
+  if (o.showDate && (rowsLayout || _display->height() >= 64)) {   // the columns layout on 32 rows uses the whole height, so it has no date
     const int day = _time->getDay(), month = _time->getMonth();
     const uint16_t dayOwn = choose(o.day, kDay), monOwn = choose(o.month, kMonth);
     for (int i = 0; i < 5; ++i) cell(*_display, 2 + i * L.datePitch, L.dateY, L.dateDot, 0, (day >> i) & 1 ? lit(dayOwn) : unlitOf(dayOwn), 0, 0, 255);
