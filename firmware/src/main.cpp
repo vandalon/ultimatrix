@@ -1018,9 +1018,9 @@ static void saveSettings() {
   if (leagueCount > 10) { settingsResponse(400, "Choose up to 10 competitions."); return; }
   if (!number("brightness", 1, 255, bright)) { settingsResponse(400, "Choose a brightness using the slider."); return; }
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
-  if (!number("rotation", 0, autorot::present() ? 4 : 3, rotation)) { settingsResponse(400, "Choose a display orientation."); return; }
+  if (!number("rotation", 0, autorot::present() ? 4 : 3, rotation) || (layout::height == 32 && (rotation == 1 || rotation == 3))) { settingsResponse(400, "Choose a display orientation."); return; }  // 64x32: upright, upside down or automatic
 #else
-  if (!number("rotation", 0, 3, rotation)) { settingsResponse(400, "Choose a display orientation."); return; }
+  if (!number("rotation", 0, 3, rotation) || (layout::height == 32 && (rotation == 1 || rotation == 3))) { settingsResponse(400, "Choose a display orientation."); return; }
 #endif
 #if !defined(UM_SIMPLE_FACE) || defined(UM_NBA) || defined(UM_MLB) || defined(UM_NFL)
   if (!number("matchSecs", 3, 60, seconds)) { settingsResponse(400, "Page duration must be between 3 and 60 seconds."); return; }
@@ -2536,7 +2536,7 @@ static void nvsEraseKeys(const char *name, const char *const *keys, size_t count
 // Every key any face stores in the "ultimatrix" namespace (all faces, as settings survive a face switch).
 // Anything else there is left over from older firmware. Add a key here when the code starts storing a new one.
 static const char *const kKnownKeys[] = {
-  "usagePing", "pingDay", "rotCal", "welcomeHidden", "welcomePending", "onboarded", "setupWifi", "setupRefresh", "adminPin",                                 // main.cpp
+  "usagePing", "pingDay", "rotCal", "rotSet", "welcomeHidden", "welcomePending", "onboarded", "setupWifi", "setupRefresh", "adminPin",                                 // main.cpp
   "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "dither", "birthdays", "sports", "sportsLog", "pongBg", "beatSt", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radUnits", "radAirp", "locMan", "wifiLoc", "locWifi", "locNet", "radMin", "radMax", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv",                        // Settings.cpp
   "mqOn", "mqCam", "mqHost", "mqPort", "mqUser", "mqPass",                                                                 // Mqtt.cpp
   "wledS", "wledP", "wledT", "searchId", "searchTok",                                                                                    // WledState.cpp
@@ -2633,6 +2633,10 @@ void setup() {
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
   { Preferences p; if (p.begin("ultimatrix", true)) { autorot::setOffset(p.getUChar("rotCal", 0)); p.end(); } }
   { int found = autorot::begin(); if (found >= 0) autoRotationNow = found; consoleLog("[Rotate] accelerometer %s\n", found >= 0 ? "found" : "not found"); }
+  {  // a clock that never chose an orientation turns automatically when the board has the sensor (rotSet marks a choice; a saved 90/180/270 is a choice as well)
+    auto &st = *Settings::getInstance();
+    if (autorot::present() && !st.rotationChosen && st.rotation == 0) { st.rotation = 4; st.rotationBaseline = 4; }
+  }
   faceswap::begin();
 #endif
   HUB75_I2S_CFG panel(layout::width, layout::height, 1);
@@ -3145,7 +3149,7 @@ void loop() {
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
       // The board's two buttons choose another face; only with a network (the face is a download) and not during a game played from a phone
       if (!portalActive && !welcomeMode && !playing(now) && (faceswap::active() || WiFi.status() == WL_CONNECTED))
-        faceswap::poll(now, UM_MODE_ID, {swapInstall, swapProgress});
+        faceswap::poll(now, UM_MODE_ID, {swapInstall, swapProgress}, shownRotation(Settings::getInstance()->rotation) >= 2);  // rotation 2 and 3: the buttons are the other way round on the picture
       if (swapShown && !faceswap::active()) { swapShown = false; nightClock.reset(); face->invalidate(); }  // whatever comes back draws itself anew
       if (faceswap::active()) {  // on top of everything: someone stands at the clock and presses its buttons
         mqttDisplayMode = "face-swap";

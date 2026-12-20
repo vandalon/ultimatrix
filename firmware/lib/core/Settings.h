@@ -26,6 +26,8 @@ struct Settings {
   uint8_t displayHeight = 64;
   uint8_t brightness = 32;
   uint8_t rotation = 0;
+  bool rotationChosen = false;  // own NVS key rotSet: the user picked an orientation, so the automatic default (boards with the accelerometer) does not apply
+  uint8_t rotationBaseline = 0;  // rotation as it was after start-up (not saved): a different value at save() means the user chose
   bool use24h = true;
   String ntpServer = "time.cloudflare.com";
   bool autoBrightness = false;

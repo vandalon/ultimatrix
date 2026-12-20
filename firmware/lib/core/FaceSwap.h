@@ -54,11 +54,13 @@ inline int indexOf(const char *mode) {
 }
 
 // Call from the main loop. current = the running face's mode name
-inline void poll(uint32_t now, const char *current, const Host &host) {
+// turned = the picture shown is rotated 180 or 270 degrees: the buttons then sit the other way round on the picture, so UP and DOWN swap
+inline void poll(uint32_t now, const char *current, const Host &host, bool turned = false) {
   Swap &s = swap();
   if (now - s.lastSample < kSampleMs) return;
   s.lastSample = now;
-  const bool up = digitalRead(kUp) == LOW, down = digitalRead(kDown) == LOW;
+  const bool upPin = digitalRead(kUp) == LOW, downPin = digitalRead(kDown) == LOW;
+  const bool up = turned ? downPin : upPin, down = turned ? upPin : downPin;
   const bool pressUp = up && !s.upHeld, pressDown = down && !s.downHeld && !pressUp;
   s.upHeld = up; s.downHeld = down;
   auto go = [&](State state) { s.state = state; s.since = now; s.dirty = true; };

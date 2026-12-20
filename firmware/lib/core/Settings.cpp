@@ -152,6 +152,7 @@ void Settings::load() {
   pongDay = p.getUChar("pongDy", 1);
   if (pongDate > 2) pongDate = 1;
   if (pongDay > 2) pongDay = 1;
+  rotationChosen = p.getUChar("rotSet", 0) != 0;
   pongLevel = p.getUChar("pongLv", 0);
   if (pongLevel > 8) pongLevel = 0;
   pongSpeed = p.getUChar("pongSp", 2);
@@ -211,6 +212,7 @@ void Settings::load() {
     hasLocation = false;
     faceOptions[kNumberSlot] = numberFont; faceOptions[kStyleSlot] = timeStyle;
   }
+  rotationBaseline = rotation;
   p.end();
 }
 
@@ -266,6 +268,8 @@ bool Settings::save() {
   }
   if (saved) { p.putUChar("arcHrs", arcHours); p.putUChar("arcMin", arcMinutes); p.putUChar("arcPts", arcScore); }
   if (saved) { p.putUChar("pongDt", pongDate); p.putUChar("pongDy", pongDay); }
+  if (rotation != rotationBaseline) rotationChosen = true;
+  if (saved && rotationChosen) p.putUChar("rotSet", 1);
   if (saved) p.putUChar("pongLv", pongLevel);
   if (saved) p.putUChar("pongSp", pongSpeed);
   if (saved) p.putUChar("tetSt", tetrisStyle);
