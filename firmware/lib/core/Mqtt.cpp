@@ -63,10 +63,10 @@ enum EntityId : uint8_t {
 enum Flag : uint8_t { STATE = 1, COMMAND = 2, CONFIG = 4, DIAGNOSTIC = 8, CUSTOM = 16 };  // CUSTOM: its extra part brings its own state topic
 struct Entity { const char *component, *key, *name; uint8_t flags; const char *extra; };
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
-constexpr const char *kRotationOptions = "\"options\":[\"0\",\"90\",\"180\",\"270\",\"auto\"]";
+constexpr const char *kRotationOptions = layout::height == 32 ? "\"options\":[\"0\",\"180\",\"auto\"]" : "\"options\":[\"0\",\"90\",\"180\",\"270\",\"auto\"]";  // 64x32: no quarter turns
 static const char *rotationText(uint8_t r) { static const char *const t[] = {"0", "90", "180", "270", "auto"}; return t[r < 5 ? r : 0]; }
 #else
-constexpr const char *kRotationOptions = "\"options\":[\"0\",\"90\",\"180\",\"270\"]";
+constexpr const char *kRotationOptions = layout::height == 32 ? "\"options\":[\"0\",\"180\"]" : "\"options\":[\"0\",\"90\",\"180\",\"270\"]";
 #endif
 constexpr const char *kSlider = "\"min\":1,\"max\":255,\"step\":1,\"mode\":\"slider\"";
 constexpr const char *kClock = "\"min\":5,\"max\":5,\"pattern\":\"^([01][0-9]|2[0-3]):[0-5][0-9]$\"";
@@ -394,7 +394,7 @@ void Mqtt::applyCommand(const Command &command, Settings &s) {
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
       if (!strcmp(value, "auto")) { s.rotation = 4; break; }
 #endif
-      if (numeric && number >= 0 && number <= 270 && number % 90 == 0) s.rotation = number / 90;
+      if (numeric && number >= 0 && number <= 270 && number % 90 == 0 && (layout::height != 32 || number % 180 == 0)) s.rotation = number / 90;
       break;
     case E_TIME_24H: if (on >= 0) s.use24h = on; break;
     case E_AUTO_TIMEZONE: if (on >= 0) s.manualTimezone = !on; break;

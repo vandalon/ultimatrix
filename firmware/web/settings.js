@@ -441,6 +441,7 @@ async function load() {
     if (!response.ok) throw new Error('The clock could not load its settings. Reload this page to try again.');
     const data = await response.json();
     panelRows = data.panelRows || 64;
+    if (panelRows < 64) for (const o of [...field('rotation').options]) if (o.value === '1' || o.value === '3') o.remove();  // a 64x32 picture does not fit turned 90 degrees
     if (!window.wledStarted) { window.wledStarted = true; initWled(); }
     document.querySelector('#nvs-banner').hidden = !(data.nvsFree < 40);
     showPin(data.pinSet);

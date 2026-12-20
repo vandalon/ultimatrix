@@ -5,17 +5,20 @@
 //
 // The sensor is read 20 times a second (50 Hz output rate, 8-bit, +-2 g). The reading is smoothed, a tilt towards flat is ignored,
 // the current orientation stays until gravity is more than 60 degrees from it, and a new one must hold for 0.3 seconds (about half a second in all).
+// On a 64x32 panel only 0 and 180 degrees are used and the other one must be within 60 degrees of gravity to take over.
 // calibrate() makes the position the clock is in now "upright" (an offset of 0..3 quarter turns, kept by main.cpp in NVS).
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
 #include <Arduino.h>
 #include <Wire.h>
 #include <math.h>
+#include "PanelLayout.h"
 
 namespace autorot {
 constexpr uint8_t kAddr = 0x19, kSda = 16, kScl = 17;
 constexpr uint32_t kReadMs = 50, kHoldMs = 300;
 constexpr float kFlat = 0.4f;     // g in the panel plane below which the clock lies (nearly) flat: keep the orientation
-constexpr float kKeep = 60.0f;    // degrees from the current orientation before another one is considered
+constexpr int kTurns = layout::height == 32 ? 2 : 1;  // 64x32: only upright and upside down (a picture 64 wide does not fit when turned 90 degrees)
+constexpr float kKeep = kTurns == 2 ? 120.0f : 60.0f;    // degrees from the current orientation before another one is considered
 // Gravity angle (atan2(y, x) of the sensor, degrees) when the picture is upright (rotation 0), and the direction rotation 1..3 turn it
 constexpr float kAngle0 = 90.0f, kStep = 90.0f;
 
@@ -40,7 +43,7 @@ inline bool writeReg(uint8_t reg, uint8_t value) { Wire.beginTransmission(kAddr)
 inline float angleDiff(float a, float b) { float d = fmodf(a - b + 540.0f, 360.0f) - 180.0f; return d; }
 inline int nearest(float angle) {
   int best = 0; float bestDiff = 1000;
-  for (int r = 0; r < 4; ++r) { float d = fabsf(angleDiff(angle, kAngle0 + kStep * r)); if (d < bestDiff) { bestDiff = d; best = r; } }
+  for (int r = 0; r < 4; r += kTurns) { float d = fabsf(angleDiff(angle, kAngle0 + kStep * r)); if (d < bestDiff) { bestDiff = d; best = r; } }
   return best;
 }
 

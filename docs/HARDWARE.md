@@ -180,11 +180,13 @@ The Adafruit Matrix Portal S3 has an LIS3DH accelerometer (a motion sensor) on i
 
 At start the clock looks for the sensor. If it finds one, the display orientation setting gets an **Automatic** choice. Without the sensor (a classic ESP32, or another S3 board), the choice does not appear, and a clock that was set to Automatic stays upright.
 
+Automatic is the default on a clock with the sensor. A new install uses it. A clock that never had an orientation chosen also switches to it at the next start, which includes a clock that kept the old default of 0. If you chose 90, 180 or 270 before, the clock keeps your choice. If you choose 0 (or any other value) yourself, the clock remembers that you chose and does not switch back to Automatic.
+
 In Automatic mode the clock reads the sensor 20 times a second, smooths the reading and ignores it while the clock lies flat. It keeps the current orientation until gravity points more than 60 degrees away from it. The picture turns about half a second after the clock does, so a bump does not flip it. The clock reads the sensor again at every start, so it comes up the right way round.
 
 If the picture is turned the wrong way (the board can sit behind the panel in more than one way), hold the clock the right way up and press **Calibrate** below the orientation setting. The clock stores that position.
 
-The panel is a single square 64x64 panel, so all four orientations fit. Chains and non-square panels are not supported in this build.
+On a 64x64 panel all four orientations fit. A 64x32 panel has only two: upright (0) and upside down (180). A 64x32 picture does not fit when it is turned 90 degrees, so the settings page and Home Assistant show only 0, 180 and Automatic, and Automatic turns the picture only between those two. Because a quarter turn is not possible, the clock changes over when gravity is within 60 degrees of the other orientation. Chains are not supported in this build.
 
 ## Light sensor (optional)
 
