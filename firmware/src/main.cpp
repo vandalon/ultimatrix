@@ -3145,7 +3145,7 @@ void loop() {
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
       // The board's two buttons choose another face; only with a network (the face is a download) and not during a game played from a phone
       if (!portalActive && !welcomeMode && !playing(now) && (faceswap::active() || WiFi.status() == WL_CONNECTED))
-        faceswap::poll(now, UM_MODE_ID, {swapInstall, swapProgress});
+        faceswap::poll(now, UM_MODE_ID, {swapInstall, swapProgress}, shownRotation(Settings::getInstance()->rotation) >= 2);  // rotation 2 and 3: the buttons are the other way round on the picture
       if (swapShown && !faceswap::active()) { swapShown = false; nightClock.reset(); face->invalidate(); }  // whatever comes back draws itself anew
       if (faceswap::active()) {  // on top of everything: someone stands at the clock and presses its buttons
         mqttDisplayMode = "face-swap";

@@ -184,6 +184,8 @@ Automatic is the default on a clock with the sensor. A new install uses it. A cl
 
 In Automatic mode the clock reads the sensor 20 times a second, smooths the reading and ignores it while the clock lies flat. It keeps the current orientation until gravity points more than 60 degrees away from it. The picture turns about half a second after the clock does, so a bump does not flip it. The clock reads the sensor again at every start, so it comes up the right way round.
 
+The two buttons of the Matrix Portal S3 follow the picture. When the picture is upside down (180), the buttons swap, so the button that is nearer the top of the picture is still UP. For 270 the buttons swap as well and for 90 they do not, because the two buttons then lie side by side on the picture and UP is the one on the left. The 90 and 270 case is not tested on a clock.
+
 If the picture is turned the wrong way (the board can sit behind the panel in more than one way), hold the clock the right way up and press **Calibrate** below the orientation setting. The clock stores that position.
 
 On a 64x64 panel all four orientations fit. A 64x32 panel has only two: upright (0) and upside down (180). A 64x32 picture does not fit when it is turned 90 degrees, so the settings page and Home Assistant show only 0, 180 and Automatic, and Automatic turns the picture only between those two. Because a quarter turn is not possible, the clock changes over when gravity is within 60 degrees of the other orientation. Chains are not supported in this build.
