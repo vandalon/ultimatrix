@@ -35,5 +35,6 @@ class TetrisScreens {
   uint16_t _dateKey, _timeKey;  // what the digits were last set to (0xFFFF: nothing yet)
   uint32_t _nextStepAt;
   uint32_t _rng;                // xorshift state for the digit variants (0: not seeded yet)
+  bool _randomPieces = true;   // the mode used for the current digits
   bool _firstRun;               // the time has not fallen yet since reset(): it falls faster
 };

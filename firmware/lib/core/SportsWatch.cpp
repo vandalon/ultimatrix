@@ -171,6 +171,11 @@ SportsWatch &SportsWatch::instance() {
 
 void SportsWatch::configure(const Config &cfg) {
   xSemaphoreTake(_lock, portMAX_DELAY);
+  if (cfg.sports[FOOTBALL] != _cfg.sports[FOOTBALL] || cfg.favouritesOnly != _cfg.favouritesOnly || cfg.othersFav != _cfg.othersFav ||
+      strcmp(cfg.leagues, _cfg.leagues) || strcmp(cfg.teams, _cfg.teams)) {
+    _footballDirty = true;
+    _events[FOOTBALL] = Events();
+  }
   _cfg = cfg;
   _dirty = true;
   xSemaphoreGive(_lock);
@@ -206,7 +211,7 @@ time_t SportsWatch::finishedAt(uint8_t sport, time_t start, time_t secs, time_t 
 
 void SportsWatch::publish(uint8_t sport, const Events &found) {
   xSemaphoreTake(_lock, portMAX_DELAY);
-  _events[sport] = found;
+  if (sport != FOOTBALL || !_footballDirty) _events[sport] = found;
   xSemaphoreGive(_lock);
 }
 
@@ -218,31 +223,43 @@ void SportsWatch::task(void *self) {
 
 void SportsWatch::loop() {
   time_t due[SPORTS] = {};
+  int first = 0;
   while (!_stop && !firmwareUpdating) {
     vTaskDelay(pdMS_TO_TICKS(1000));
     const time_t now = time(nullptr);
-    if (now < 100000 || feedsHalted() || WiFi.status() != WL_CONNECTED) continue;
+    if (_stop || now < 100000 || feedsHalted() || WiFi.status() != WL_CONNECTED) continue;
     xSemaphoreTake(_lock, portMAX_DELAY);
     const Config cfg = _cfg;
-    const bool dirty = _dirty;
+    const bool dirty = _dirty, footballDirty = _footballDirty;
     _dirty = false;
+    _footballDirty = false;
     xSemaphoreGive(_lock);
     if (dirty) for (int s = 0; s < SPORTS; ++s) due[s] = 0;
-    for (int s = 0; s < SPORTS; ++s) {
+    if (footballDirty) {
+      for (auto &source : _footballSources) source = FootballSource();
+      _footballCount = 0;
+    }
+    for (int offset = 0; offset < SPORTS; ++offset) {
+      const int s = (first + offset) % SPORTS;
       if (!cfg.sports[s]) {
         if (_events[s].count) publish(s, Events());
         continue;
       }
       if (now < due[s]) continue;
-      due[s] = now + (s == F1 ? refreshF1(cfg, now) : s == MOTOGP ? refreshMotoGp(cfg, now) : s == FOOTBALL ? refreshFootball(cfg, now) : s == NBA ? refreshNba(cfg, now) : s == MLB ? refreshMlb(cfg, now) : refreshNfl(cfg, now));  // one sport per second at most
+      const time_t wait = s == F1 ? refreshF1(cfg, now) : s == MOTOGP ? refreshMotoGp(cfg, now) :
+                          s == FOOTBALL ? refreshFootball(cfg, now) : s == NBA ? refreshNba(cfg, now) :
+                          s == MLB ? refreshMlb(cfg, now) : refreshNfl(cfg, now);
+      due[s] = time(nullptr) + wait;
+      first = (s + 1) % SPORTS;  // a slow or overdue sport still gives the others a turn
       break;
     }
   }
 }
 
 bool SportsWatch::get(const char *url, JsonScan::Leaf leaf, void *sink) {
+  if (_stop || feedsHalted()) return false;
   std::lock_guard<std::mutex> download(networkBudget());
-  if (firmwareUpdating || feedsHalted()) return false;
+  if (_stop || feedsHalted()) return false;
   const bool secure = !strncmp(url, "https", 5);
   if (secure && heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < 45000) return false;  // a TLS handshake needs this much in one piece
   WiFiClientSecure tls;
@@ -458,105 +475,156 @@ time_t SportsWatch::refreshNfl(const Config &cfg, time_t now) {  // the scoreboa
   return refreshBoard(NFL, "http://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard", cfg.nflTeams, 215 * 60, cfg, now);
 }
 
+bool SportsWatch::footballLive(const FootballEvent &item, time_t now) const {
+  const time_t checked = _footballSources[item.source].checkedAt;
+  return item.event.live && checked && now - checked <= kStale;
+}
+
+void SportsWatch::rememberFootball(uint8_t source, const Events &found, time_t now, time_t wait) {
+  _footballSources[source] = {now, now + wait};
+  for (uint8_t i = 0; i < _footballCount;) {
+    if (_footballEvents[i].source == source) _footballEvents[i] = _footballEvents[--_footballCount];
+    else ++i;
+  }
+  // Share a fixed-size cache among boards. Keep live matches first, then the earliest results and upcoming matches.
+  const auto earlier = [&](const FootballEvent &a, const FootballEvent &b) {
+    const bool liveA = footballLive(a, now), liveB = footballLive(b, now);
+    if (liveA != liveB) return liveA;
+    const bool wideA = a.source >= kFootballWide, wideB = b.source >= kFootballWide;
+    if (wideA != wideB) return !wideA;
+    return a.event.start < b.event.start;
+  };
+  for (uint8_t i = 0; i < found.count; ++i) {
+    FootballEvent item{found.list[i], source};
+    if (_footballCount < 2 * kMaxEvents) _footballEvents[_footballCount++] = item;
+    else {
+      auto *last = std::max_element(_footballEvents, _footballEvents + _footballCount, earlier);
+      if (earlier(item, *last)) *last = item;
+    }
+  }
+}
+
 time_t SportsWatch::refreshFootball(const Config &cfg, time_t now) {
-  // the favourites' ids with a trailing comma, to look a team up as ",id,"
-  char teams[300];
-  teams[0] = ',';
-  size_t at = 1;
-  for (const char *p = cfg.teams; *p && at < sizeof(teams) - 12;) {
-    while (*p == ',') ++p;
-    while (*p >= '0' && *p <= '9') teams[at++] = *p++;
-    teams[at++] = ',';
+  // The favourites' IDs with leading and trailing commas, to match an exact ID.
+  char teams[300] = ",";
+  size_t used = 1;
+  for (const char *p = cfg.teams; *p && used < sizeof(teams) - 12;) {
+    const char *id = p;
+    while (*p >= '0' && *p <= '9') ++p;
+    const size_t size = p - id;
+    if (size && size < 12) {
+      memcpy(teams + used, id, size);
+      used += size;
+      teams[used++] = ',';
+    }
     while (*p && *p != ',') ++p;
+    if (*p) ++p;
   }
-  teams[at] = 0;
-  const bool anyTeam = at > 2;
-  Events found;
-  found.checkedAt = now;
-  bool ahead = false;  // a match that has not finished
-  if (!cfg.favouritesOnly || anyTeam) {
-    char url[160];
-    int leagues = 0;
-    for (const char *p = cfg.leagues; *p && leagues < 8;) {
-      char code[32];
-      size_t n = 0;
-      while (p[n] && p[n] != ',' && n < sizeof(code) - 1) { code[n] = p[n]; ++n; }
-      code[n] = 0;
-      p += n;
-      while (*p == ',') ++p;
-      if (!n) continue;
-      ++leagues;
-      BoardScan scan;
-      scan.teams = teams;
-      snprintf(url, sizeof(url), "http://site.api.espn.com/apis/site/v2/sports/soccer/%s/scoreboard", code);
-      if (!get(url, BoardScan::leaf, &scan)) return kRetry;
-      for (int i = 0; i < scan.count; ++i) {
-        const auto &m = scan.m[i];
-        const time_t start = parseEspnDate(m.date);
-        if (!start || (cfg.favouritesOnly && !m.favourite)) continue;
-        time_t secs = 150 * 60;
-        const bool over = !strcmp(m.state, "post");
-        if (over) {  // full time: kept for the stay after the end, then dropped
-          secs = finishedAt(FOOTBALL, start, secs, now) - start;
-          if (start + secs + 2 * 3600 <= now) continue;
-        }
-        addEvent(found, start, secs, !over && !strcmp(m.state, "in"), m.name);
-        if (!over) ahead = true;
-      }
-    }
+  teams[used] = 0;
+  const bool anyTeam = used > 1;
+
+  for (uint8_t i = 0; i < _footballCount;) {
+    const auto &item = _footballEvents[i];
+    const bool expired = item.source >= kFootballWide ? item.event.start <= now : item.event.end + 2 * 3600 <= now;
+    if (expired && !footballLive(item, now)) _footballEvents[i] = _footballEvents[--_footballCount];
+    else ++i;
   }
-  if (cfg.othersFav && anyTeam) {  // favourites playing where no followed league lists them (cups, friendlies): ask per team
-    char url[128];
-    int index = 0;
-    for (const char *p = teams + 1; *p && index < 6; ++index) {
-      char id[12];
-      size_t n = 0;
-      while (p[n] && p[n] != ',' && n < sizeof(id) - 1) { id[n] = p[n]; ++n; }
-      id[n] = 0;
-      p += n + 1;
-      if (!n) { --index; continue; }
-      TeamScan scan;
-      snprintf(url, sizeof(url), "http://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/%s/schedule?fixture=true", id);
-      if (!get(url, TeamScan::leaf, &scan)) return kRetry;
-      for (const auto &m : scan.m) {
-        const time_t start = parseEspnDate(m.date);
-        if (!start || !strcmp(m.state, "post")) continue;
-        addEvent(found, start, 150 * 60, !strcmp(m.state, "in"), m.name);
-        ahead = true;
-      }
-    }
-  }
-  if (!ahead && !cfg.favouritesOnly) {  // a break: the boards show no coming match. Ask for the next four weeks, now and then
-    if (!_wideAt || now - _wideAt >= 6 * 3600) {
-      _wide = Events();
-      char url[200];
+
+  time_t next = now + kSlow;
+  bool anySource = false;
+  const auto keepReading = [&]() { return !_stop && !feedsHalted() && WiFi.status() == WL_CONNECTED; };
+  auto readBoards = [&](bool wide) {
+    char dates[40] = "";
+    if (wide) {
       struct tm from, to;
       const time_t end = now + 28 * 86400;
       gmtime_r(&now, &from); gmtime_r(&end, &to);
-      int leagues = 0;
-      for (const char *p = cfg.leagues; *p && leagues < 8;) {
-        char code[32];
-        size_t n = 0;
-        while (p[n] && p[n] != ',' && n < sizeof(code) - 1) { code[n] = p[n]; ++n; }
-        code[n] = 0;
-        p += n;
-        while (*p == ',') ++p;
-        if (!n) continue;
-        ++leagues;
+      char first[12], last[12];
+      if (!strftime(first, sizeof(first), "%Y%m%d", &from) || !strftime(last, sizeof(last), "%Y%m%d", &to)) return;
+      snprintf(dates, sizeof(dates), "?dates=%s-%s", first, last);
+    }
+    uint8_t index = 0;
+    for (const char *p = cfg.leagues; *p && index < kFootballLeagues && keepReading();) {
+      const char *end = strchr(p, ',');
+      const size_t size = end ? (size_t)(end - p) : strlen(p);
+      if (!size) { ++p; continue; }
+      const uint8_t source = (wide ? kFootballWide : 0) + index++;
+      auto &state = _footballSources[source];
+      if (now >= state.due) {
         BoardScan scan;
         scan.teams = teams;
-        snprintf(url, sizeof(url), "http://site.api.espn.com/apis/site/v2/sports/soccer/%s/scoreboard?dates=%04d%02d%02d-%04d%02d%02d", code, from.tm_year + 1900, from.tm_mon + 1, from.tm_mday, to.tm_year + 1900, to.tm_mon + 1, to.tm_mday);
-        if (!get(url, BoardScan::leaf, &scan)) break;
-        for (int i = 0; i < scan.count; ++i) {
-          const time_t start = parseEspnDate(scan.m[i].date);
-          if (start > now && strcmp(scan.m[i].state, "post")) addEvent(_wide, start, 150 * 60, false, scan.m[i].name);
-        }
+        char url[200];
+        snprintf(url, sizeof(url), "http://site.api.espn.com/apis/site/v2/sports/soccer/%.*s/scoreboard%s", (int)std::min(size, size_t(31)), p, dates);
+        const bool ok = get(url, BoardScan::leaf, &scan);
+        const time_t completed = time(nullptr);
+        if (ok) {
+          Events board;
+          for (int i = 0; i < scan.count; ++i) {
+            const auto &m = scan.m[i];
+            const time_t start = parseEspnDate(m.date);
+            if (!start || (cfg.favouritesOnly && !m.favourite)) continue;
+            const bool over = !strcmp(m.state, "post");
+            if (wide && (start <= completed || over)) continue;
+            const time_t secs = over ? finishedAt(FOOTBALL, start, 150 * 60, completed) - start : 150 * 60;
+            if (over && start + secs + 2 * 3600 <= completed) continue;
+            addEvent(board, start, secs, !over && !strcmp(m.state, "in"), m.name);
+          }
+          rememberFootball(source, board, completed, wide ? 6 * 3600 : nextPoll(board, completed));
+        } else if (keepReading()) state.due = completed + kRetry;
       }
-      _wideAt = now;
+      anySource = true;
+      next = std::min(next, state.due);
+      p = end ? end + 1 : p + size;
     }
-    for (uint8_t i = 0; i < _wide.count; ++i) if (_wide.list[i].start > now) addEvent(found, _wide.list[i].start, _wide.list[i].end - _wide.list[i].start, false, _wide.list[i].label);
+  };
+
+  if (!cfg.favouritesOnly || anyTeam) readBoards(false);
+  if (cfg.othersFav && anyTeam) {
+    const char *id = teams + 1;
+    for (uint8_t index = 0; *id && index < kFootballTeams && keepReading(); ++index) {
+      const char *end = strchr(id, ',');  // every ID in teams has a trailing comma
+      const uint8_t source = kFootballLeagues + index;
+      auto &state = _footballSources[source];
+      if (now >= state.due) {
+        char url[128];
+        snprintf(url, sizeof(url), "http://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/%.*s/schedule?fixture=true", (int)(end - id), id);
+        TeamScan scan;
+        const bool ok = get(url, TeamScan::leaf, &scan);
+        const time_t completed = time(nullptr);
+        if (ok) {
+          Events board;
+          for (const auto &m : scan.m) {
+            const time_t start = parseEspnDate(m.date);
+            if (!start || !strcmp(m.state, "post")) continue;
+            addEvent(board, start, 150 * 60, !strcmp(m.state, "in"), m.name);
+          }
+          rememberFootball(source, board, completed, nextPoll(board, completed));
+        } else if (keepReading()) state.due = completed + kRetry;
+      }
+      anySource = true;
+      next = std::min(next, state.due);
+      id = end + 1;
+    }
+  }
+  bool ahead = false;
+  for (uint8_t i = 0; i < _footballCount; ++i) {
+    const auto &item = _footballEvents[i];
+    if (item.source < kFootballWide && (item.event.end > now || footballLive(item, now))) ahead = true;
+  }
+  const bool useWide = !ahead && !cfg.favouritesOnly;
+  if (useWide) readBoards(true);
+  if (!keepReading()) return 0;
+
+  now = time(nullptr);
+  Events found;
+  for (uint8_t source = 0; source < (useWide ? kFootballWide + kFootballLeagues : kFootballWide); ++source)
+    found.checkedAt = std::max(found.checkedAt, _footballSources[source].checkedAt);
+  if (!anySource) found.checkedAt = now;
+  for (uint8_t i = 0; i < _footballCount; ++i) {
+    const auto &item = _footballEvents[i];
+    if (item.source >= kFootballWide && !useWide) continue;
+    addEvent(found, item.event.start, item.event.end - item.event.start, footballLive(item, now), item.event.label);
   }
   publish(FOOTBALL, found);
-  const time_t wait = nextPoll(found, now);
-  return wait == kSlow && found.count && found.list[0].start - now > 2 * 86400 ? 3600 : wait;  // days away: once an hour
+  return std::max<time_t>(0, next - now);
 }

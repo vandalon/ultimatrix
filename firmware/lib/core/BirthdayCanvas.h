@@ -8,10 +8,12 @@
 #include <algorithm>
 #include <math.h>
 #include <string.h>
+#include "PanelLayout.h"
 
 namespace birthday {
 
-constexpr int W = 64, H = 64, BAND = 16;
+constexpr int W = 64, H = UM_PANEL_ROWS, BAND = 16;  // 64 rows, or 32 on a 64x32 panel
+constexpr bool SHORT = H < 64;
 
 struct RGB { float r, g, b; };
 

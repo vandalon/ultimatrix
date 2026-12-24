@@ -2,7 +2,7 @@ name: Build and release
 # Every push to main, pull request and manual run builds every clock face (no signing, nothing published).
 # Push a tag such as v0.3.0 to also sign the update manifests, publish a GitHub release and deploy the web flasher and a mirror of the update files to GitHub Pages.
 # A tag with -beta in it (v0.3.0-beta.1) builds and signs the same way but only replaces the beta channel: the branch beta, laid out as <face>/manifest.json,
-# and puts a beta web flasher and the beta API docs under /beta/ on the Pages site (the stable site comes back from the pages-stable branch).
+# and puts a beta web flasher and API docs under /beta/. Each Pages deploy keeps the other channel from the pages-stable snapshot.
 # Clocks follow it by entering https://raw.githubusercontent.com/vandalon/ultimatrix/beta as the update server (Settings > Advanced); empty goes back to stable.
 on:
   push:
@@ -130,19 +130,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0  # the release notes come from the commits since the previous stable tag
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          pattern: build-*
-          merge-multiple: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: signed-release
@@ -151,96 +142,190 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 firmware/tools/release-notes.py "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" dist/release/* --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
-      - name: Mirror the signed update files on Pages
-        run: |
-          mkdir -p web-flasher/updates
-          cp dist/release/* web-flasher/updates/
-          python firmware/tools/build-updates-page.py web-flasher/updates "$GITHUB_REF_NAME"
-      - name: Build the API docs (the page is /api/ on the site)
-        run: |
-          mkdir -p web-flasher/api
-          npx --yes @redocly/cli@1.34.5 build-docs docs/openapi.yaml -o web-flasher/api/index.html
-          cp docs/openapi.yaml web-flasher/api/openapi.yaml
-      - name: Keep a copy of this site for the beta deploys (one commit on pages-stable, so a beta can rebuild the whole site)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          rm -rf "$RUNNER_TEMP/snapshot" && mkdir "$RUNNER_TEMP/snapshot" && cp -a web-flasher/. "$RUNNER_TEMP/snapshot/"
-          cd "$RUNNER_TEMP/snapshot"
-          git init -q -b pages-stable
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -q -m "Stable site $GITHUB_REF_NAME"
-          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" pages-stable
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
-      # The artifact name carries the attempt number: a retried job uploads again, and deploy-pages refuses two artifacts with one name
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
-        with:
-          name: github-pages-${{ github.run_attempt }}
-          path: web-flasher
-      # GitHub sometimes lists a new artifact a moment after the upload; deploy-pages then finds none and fails
-      - name: Wait for the artifact to be listed
-        run: sleep 20
-      - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
-        with:
-          artifact_name: github-pages-${{ github.run_attempt }}
-  beta-pages:
-    # A beta tag publishes a beta web flasher and the beta API docs under /beta/. A Pages deploy replaces the whole site, so the stable
-    # site is restored first from the pages-stable branch (written by the stable release job). Without that branch nothing is deployed.
-    needs: sign
-    if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-beta')
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$draft" == true ]]; then
+              echo '::error::A draft already exists for this tag. Review and finish that draft before retrying the release job.'
+              exit 1
+            fi
+          else
+            python3 firmware/tools/release-notes.py "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+            gh release create "$GITHUB_REF_NAME" dist/release/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+  pages:
+    needs: [release, beta]
+    if: ${{ !cancelled() && (needs.release.result == 'success' || needs.beta.result == 'success') }}
     runs-on: ubuntu-latest
+    concurrency:
+      group: ultimatrix-pages
+      queue: max
     permissions:
-      contents: read
+      actions: read
+      contents: write
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Restore the saved Pages site
+        run: |
+          mkdir site
+          snapshot=$(git ls-remote --heads origin pages-stable)
+          if [[ -n "$snapshot" ]]; then
+            git fetch --depth 1 origin refs/heads/pages-stable
+            git archive FETCH_HEAD | tar -x -C site
+          fi
+      - name: Find the current beta build if the saved site predates beta snapshots
+        if: needs.release.result == 'success'
+        id: recovery
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ -f site/beta/index.html ]]; then exit 0; fi
+          beta=$(git ls-remote --heads origin beta)
+          if [[ -z "$beta" ]]; then exit 0; fi
+          git fetch --depth 1 origin refs/heads/beta
+          subject=$(git log -1 --format=%s FETCH_HEAD)
+          [[ "$subject" == 'Beta v'*-beta* ]]
+          tag=${subject#Beta }
+          git fetch --depth 1 origin "refs/tags/$tag"
+          sha=$(git rev-parse 'FETCH_HEAD^{commit}')
+          # The beta website can still be queued or failed after firmware publication succeeds.
+          runs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?head_sha=$sha&event=push" |
+            jq -r --arg tag "$tag" --arg repo "$GITHUB_REPOSITORY" --arg sha "$sha" '
+              .workflow_runs[] | select(.head_branch == $tag and .head_repository.full_name == $repo and .head_sha == $sha) | .id')
+          run_id=
+          for candidate in $runs; do
+            jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$candidate/jobs?per_page=100&filter=all" |
+              jq -s '[.[].jobs[]]')
+            if ! jq -e 'any(.[]; .name == "beta" and .conclusion == "success")' <<< "$jobs" > /dev/null; then continue; fi
+            builds=$(jq '[.[] | select((.name | startswith("build (")) and .conclusion == "success") | .name] | unique | length' <<< "$jobs")
+            artifacts=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$candidate/artifacts?per_page=100" |
+              jq -s '[.[].artifacts[] | select((.name | startswith("build-")) and (.expired | not)) | .name] | unique | length')
+            if (( builds > 0 && artifacts == builds )); then
+              run_id=$candidate
+              break
+            fi
+          done
+          if [[ -z "$run_id" ]]; then
+            echo "::error::No successful beta publication with retained build artifacts for $tag."
+            exit 1
+          fi
+          mkdir beta-source
+          git archive FETCH_HEAD web-flasher docs/openapi.yaml | tar -x -C beta-source
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.recovery.outputs.tag != ''
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.recovery.outputs.run_id }}
+          pattern: build-*
+          merge-multiple: true
+          path: beta-source
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.release.result == 'success' || needs.beta.result == 'success'
         with:
           pattern: build-*
           merge-multiple: true
-      - name: Is there a stable site to keep?
-        id: stable
+      - name: Update the stable part of the site
+        if: needs.release.result == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if git ls-remote --exit-code --heads origin pages-stable >/dev/null 2>&1; then echo "found=true" >> "$GITHUB_OUTPUT"
-          else echo "::warning::No pages-stable branch yet (it appears after the next stable release), so the beta site is not deployed"; fi
-      - name: Restore the stable site
-        if: steps.stable.outputs.found == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: pages-stable
-          path: site
-      - name: Add the beta flasher and the beta API docs
-        if: steps.stable.outputs.found == 'true'
+          latest=$(gh release view --json tagName --jq .tagName)
+          if [[ "$latest" != "$GITHUB_REF_NAME" ]]; then exit 0; fi
+          mkdir -p web-flasher/updates web-flasher/api
+          gh release download "$GITHUB_REF_NAME" --dir web-flasher/updates
+          python firmware/tools/build-updates-page.py web-flasher/updates "$GITHUB_REF_NAME"
+          npx --yes @redocly/cli@1.34.5 build-docs docs/openapi.yaml -o web-flasher/api/index.html
+          cp docs/openapi.yaml web-flasher/api/openapi.yaml
+          if [[ -d site/beta ]]; then mv site/beta web-flasher/beta; fi
+          mv site "$RUNNER_TEMP/previous-site"
+          mv web-flasher site
+      - name: Update the beta part of the site
+        if: needs.beta.result == 'success' || steps.recovery.outputs.tag != ''
+        env:
+          RECOVERY_TAG: ${{ steps.recovery.outputs.tag }}
         run: |
-          rm -rf site/.git site/beta
-          mkdir -p site/beta/api
-          cp -r web-flasher/index.html web-flasher/img web-flasher/firmware site/beta/
-          sed -i "s|<body>|<body><p style=\"margin:0;padding:8px 12px;background:#b45309;color:#fff;text-align:center\">Beta ${GITHUB_REF_NAME}: a test version, it may have bugs. <a style=\"color:#fff\" href=\"../\">Stable flasher</a></p>|" site/beta/index.html
-          npx --yes @redocly/cli@1.34.5 build-docs docs/openapi.yaml -o site/beta/api/index.html
-          cp docs/openapi.yaml site/beta/api/openapi.yaml
-      - name: Prepare Pages
-        if: steps.stable.outputs.found == 'true'
-        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
-      - name: Upload the site
-        if: steps.stable.outputs.found == 'true'
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+          git fetch --depth 1 origin refs/heads/beta
+          tag=${RECOVERY_TAG:-$GITHUB_REF_NAME}
+          if [[ $(git log -1 --format=%s FETCH_HEAD) != "Beta $tag" ]]; then exit 0; fi
+          source_dir=.
+          if [[ -n "$RECOVERY_TAG" ]]; then source_dir=beta-source; fi
+          mkdir -p beta-site/api
+          cp -r "$source_dir/web-flasher/"{index.html,img,firmware} beta-site/
+          sed -i "s|<body>|<body><p style=\"margin:0;padding:8px 12px;background:#b45309;color:#fff;text-align:center\">Beta $tag: a test version, it may have bugs. <a style=\"color:#fff\" href=\"../\">Stable flasher</a></p>|" beta-site/index.html
+          sed -i "s|href=\"updates/\"|href=\"https://github.com/$GITHUB_REPOSITORY/tree/beta\"|" beta-site/index.html
+          npx --yes @redocly/cli@1.34.5 build-docs "$source_dir/docs/openapi.yaml" -o beta-site/api/index.html
+          cp "$source_dir/docs/openapi.yaml" beta-site/api/openapi.yaml
+          rm -rf site/beta
+          mv beta-site site/beta
+      - name: Check the assembled site
+        id: site
+        run: |
+          if [[ -f site/index.html ]]; then
+            test -f site/updates/home-s3-r32-manifest.json
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::The beta snapshot will be deployed with the first stable Pages site.'
+          fi
+          beta=$(git ls-remote --heads origin beta)
+          if [[ -n "$beta" && ! -f site/beta/firmware/home-r32/manifest.json ]]; then
+            echo '::error::The saved site is missing beta. Check the current beta run and its retained build artifacts before retrying Pages.'
+            exit 1
+          fi
+      - name: Save the complete site for the next deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp -a site "$RUNNER_TEMP/snapshot"
+          cd "$RUNNER_TEMP/snapshot"
+          git init -q -b pages-stable
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Pages site $GITHUB_REF_NAME"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" pages-stable
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+        if: steps.site.outputs.publish == 'true'
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        if: steps.site.outputs.publish == 'true'
         with:
-          name: github-pages-${{ github.run_attempt }}  # see the release job: one name per attempt
+          name: github-pages-${{ github.run_attempt }}
           path: site
+      # GitHub sometimes lists a new artifact a moment after upload.
       - name: Wait for the artifact to be listed
-        if: steps.stable.outputs.found == 'true'
+        if: steps.site.outputs.publish == 'true'
         run: sleep 20
       - id: deployment
-        if: steps.stable.outputs.found == 'true'
+        if: steps.site.outputs.publish == 'true'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
+      - name: Verify the public stable and beta manifests
+        if: steps.site.outputs.publish == 'true'
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          files=(updates/home-manifest.json updates/home-s3-r32-manifest.json firmware/home/manifest.json firmware/home-r32/manifest.json)
+          if [[ -d site/beta ]]; then files+=(beta/firmware/home/manifest.json beta/firmware/home-r32/manifest.json); fi
+          # Pages can keep the previous response in cache for ten minutes.
+          for attempt in {1..24}; do
+            missing=()
+            for file in "${files[@]}"; do
+              url="${PAGE_URL%/}/$file"
+              if ! curl --connect-timeout 5 --max-time 10 -fsSL "$url" -o "$RUNNER_TEMP/live-manifest.json" ||
+                 ! cmp -s "site/$file" "$RUNNER_TEMP/live-manifest.json"; then
+                missing+=("$file")
+              fi
+            done
+            if (( ${#missing[@]} == 0 )); then exit 0; fi
+            if (( attempt < 24 )); then sleep 30; fi
+          done
+          printf '::error::Stale or missing public manifest: %s\n' "${missing[@]}"
+          exit 1

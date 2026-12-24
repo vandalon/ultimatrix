@@ -62,7 +62,7 @@ tags:
   - name: WLED
     description: WLED-compatible control and the clock's own WLED options
   - name: Canvas
-    description: Drawing canvas and GIF slots
+    description: Drawing canvas and GIF slots. On a 64x32 panel, the canvas shows the middle 32 rows of the drawing and supports one frame per slot.
   - name: DLNA
     description: DLNA media renderer for pictures
 security:
@@ -458,7 +458,7 @@ paths:
     get:
       tags: [Sports]
       summary: Auto-switch plan and schedules
-      description: Order, lead and hold times, per-sport next events and the day's count.
+      description: Order, lead and hold times, per-sport next events and the day's count of successful automatic switches into sports faces.
       responses:
         '200':
           description: Plan
@@ -806,14 +806,14 @@ paths:
     get:
       tags: [WLED]
       summary: WLED full state, info, effects and palettes
-      description: WLED-compatible. See the WLED JSON API documentation for the format.
+      description: WLED-compatible. The matrix and segment report the panel dimensions and LED count (2048 on 64x32). See the WLED JSON API documentation for the format.
       responses:
         '200': { description: JSON, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
         '404': { description: WLED is off in the settings }
     post:
       tags: [WLED]
       summary: Set WLED state
-      description: Open without a PIN. While WLED has the panel, the panel is at full brightness and only `bri` scales the light (clock brightness settings do not apply). Body is a WLED state object. Answers `{"success":true}`.
+      description: Open without a PIN. The segment pixel array (`i`) starts at the top left of the panel and addresses 2048 LEDs on 64x32. While WLED has the panel, the panel is at full brightness and only `bri` scales the light (clock brightness settings do not apply). Body is a WLED state object. Answers `{"success":true}`.
       requestBody:
         required: true
         content:
@@ -883,14 +883,14 @@ paths:
         '101': { description: Switching protocols }
         '403': { description: Cross-site request refused }
   /gifs:
-    get: { tags: [Canvas], summary: GIF loader page (HTML), responses: { '200': { description: HTML page, content: { text/html: { schema: { type: string } } } } } }
+    get: { tags: [Canvas], summary: GIF loader page (HTML), responses: { '200': { description: HTML page, content: { text/html: { schema: { type: string } } } }, '404': { description: Animations are unavailable on a 64x32 panel } } }
   /canvas:
     get: { tags: [Canvas], summary: Canvas editor page (HTML), responses: { '200': { description: HTML page, content: { text/html: { schema: { type: string } } } } } }
   /api/canvas:
     get:
       tags: [Canvas]
       summary: Canvas state
-      description: Whether a canvas is active, the shown slot, cycle time, frames, import bytes, flash free and total, and the list of slots with id, name, frames, delay and bytes.
+      description: Whether a canvas is active, the shown slot, cycle time, frames, import bytes, flash free and total, `animations` (false on a 64x32 panel), and the list of slots with id, name, frames, delay and bytes.
       responses:
         '200': { description: State, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
   /api/canvas/pixels:
@@ -944,6 +944,7 @@ paths:
                 ram: { type: string, description: 'Present: save the imported animation held in RAM' }
       responses:
         '200': { description: Saved }
+        '404': { description: Saving imported or extra frames is unavailable on a 64x32 panel }
   /api/canvas/keep:
     post:
       tags: [Canvas]
@@ -960,6 +961,7 @@ paths:
                 estimate: { type: string, description: 'Present: only report whether it fits' }
       responses:
         '200': { description: Kept, or the estimate }
+        '404': { description: Animations are unavailable on a 64x32 panel }
   /api/canvas/frame:
     post:
       tags: [Canvas]
@@ -977,10 +979,12 @@ paths:
             schema: { type: string }
       responses:
         '200': { description: Chunk accepted }
+        '404': { description: Animations are unavailable on a 64x32 panel }
   /api/canvas/slot:
     post:
       tags: [Canvas]
       summary: Load or delete a saved slot
+      description: On a 64x32 panel, a slot with more than one frame can be deleted. Loading it returns `404`.
       requestBody:
         content:
           application/x-www-form-urlencoded:
@@ -992,6 +996,7 @@ paths:
                 import: { type: string, description: 'Present with delete: the import is still running' }
       responses:
         '200': { description: The canvas state }
+        '404': { description: Slot is empty or the animation is unavailable for this panel }
   /api/canvas/auth:
     post:
       tags: [Canvas]
@@ -1009,6 +1014,7 @@ paths:
       responses:
         '200': { description: Token, content: { application/json: { schema: { type: object, properties: { id: { type: string, description: Identifier of this sign-in }, token: { type: string, description: Token the canvas page sends to the search service }, ttl: { type: integer, description: Seconds the token stays valid } } } } } }
         '202': { description: Pending }
+        '404': { description: Animations are unavailable on a 64x32 panel }
   /api/canvas/cycle:
     post:
       tags: [Canvas]
@@ -1034,7 +1040,7 @@ paths:
     post:
       tags: [DLNA]
       summary: AVTransport SOAP control
-      description: Play and Stop of pictures. Open without a PIN. Event subscriptions answer `412 Use polling`.
+      description: Play and Stop of pictures. JPEG and PNG fill or fit the panel dimensions. A 64x64 BMP shows its middle 32 rows on a 64x32 panel. Open without a PIN. Event subscriptions answer `412 Use polling`.
       requestBody:
         content:
           text/xml:
@@ -1165,7 +1171,7 @@ components:
         mdnsUseName: { type: boolean, description: 'Use a hostname-safe version of `clockName` as the network address (for example `living-room-clock.local`) instead of `ultimatrix.local`. Several clocks add their MAC suffix automatically' }
         clockName: { type: string, description: 'Name of this clock. Used for MQTT, WLED, Home Assistant and the network address. Up to 48 characters' }
         brightness: { type: integer, minimum: 1, maximum: 255, description: 'Panel brightness, 1 (dimmest) to 255. Ignored while `autoBrightness` follows the light sensor, which then uses it as the top of its range' }
-        rotation: { type: integer, minimum: 0, maximum: 4, default: 0, description: 'Display orientation: 0 upright, 1 right 90°, 2 upside down 180°, 3 left 270°, 4 automatic (ESP32-S3 with the accelerometer only: the clock turns the picture with the board). Values above 3 are refused when `rotationSensor` is false. On a 64x32 panel (`panelRows` 32) only 0, 2 and 4 are accepted. The default is 0, but a clock with the accelerometer that never had an orientation chosen starts as 4 (automatic); once any other value is saved the clock keeps it' }
+        rotation: { type: integer, minimum: 0, maximum: 4, default: 0, description: 'Display orientation: 0 upright, 1 right 90°, 2 upside down 180°, 3 left 270°, 4 automatic (ESP32-S3 with the accelerometer only: the clock turns the picture with the board). Values above 3 are refused when `rotationSensor` is false. On a 64x32 panel (`panelRows` 32) only 0, 2 and 4 are accepted. A saved 1 or 3 from a 64x64 build starts as 0. The default is 0, but a clock with the accelerometer that never had an orientation chosen starts as 4 (automatic); once any other value is saved the clock keeps it' }
         rotationSensor: { type: boolean, readOnly: true, description: 'ESP32-S3 only, read-only: true when the clock found its accelerometer at start, so `rotation` 4 (automatic) is available. Absent on the classic ESP32' }
         use24h: { type: integer, enum: [0, 1], description: 'Time format. 1 = 24-hour, 0 = 12-hour (the status JSON reports it as a boolean, true = 24-hour)' }
         ntpServer: { type: string, description: 'Host name of the primary time server (NTP)' }
@@ -1199,7 +1205,7 @@ components:
         sportsOthers: { type: boolean, description: 'Football: also switch for your favourite teams matches in competitions you do not follow (cups for example)' }
         sportsRacing: { type: boolean, description: 'Which F1 and MotoGP sessions switch the clock: 0 qualifying and races, 1 races only, 2 every session' }
         sportsFav: { type: boolean, description: 'Football, NBA, MLB and NFL: switch only for your favourite teams. Off = every game in the competitions you follow' }
-        sportsMax: { type: integer, description: 'Maximum automatic switches into a sport per day' }
+        sportsMax: { type: integer, description: 'Maximum successful automatic switches into a sport per day' }
         sportsHold: { type: integer, description: 'Minutes the clock stays on a sport after it finished (end of the session or full time) before it goes home. 0 = at once' }
         sportsBridge: { type: integer, description: 'Minutes: when the same sport has another session starting within this time after one ends (for example FP1 and FP2) the clock stays. 0 = off' }
         fbLeagues: { type: string, description: 'Football competitions to follow (up to 10), as repeated fields or a comma list of competition ids' }
@@ -1242,7 +1248,7 @@ components:
         radarAirports: { type: integer, description: 'Radar face: airport dots and codes on the scope, 1 show (default), 0 hide' }
         radarCustom: { type: string, maxLength: 160, description: 'Radar face: your own airports, at most 8, comma separated, each as three letters, latitude and longitude (for example RTM 51.96 4.44). Added to the built-in list of large airports' }
         tetrisStyle: { type: integer, minimum: 0, maximum: 1, description: 'Tetris face: 0 the time and date fall in as blocks, 1 a playable game with the time, date, next piece, score and level beside the board' }
-        tetrisRandom: { type: integer, minimum: 0, maximum: 1, default: 1, description: 'Tetris face, falling digits: 1 each digit is built from one of 16 piece layouts picked at random, 0 always the same pieces' }
+        tetrisRandom: { type: integer, minimum: 0, maximum: 1, default: 1, description: 'Tetris face, falling digits: 1 each digit is built from one of 16 piece layouts picked at random, 0 always the same pieces. Changing this setting restarts the falling digit animation' }
         tetrisLevel: { type: integer, minimum: 0, maximum: 8, description: 'Tetris game: how well the computer plays, 0 (easiest) to 8 (shown as difficulty 1 to 9)' }
         pongBackdrop: { type: integer, minimum: 0, maximum: 5, description: 'Brightness of the big clock behind the court: 0 off, 1 very dim, 2 dim, 3 medium, 4 bright, 5 brightest' }
         pongSpeed: { type: integer, minimum: 0, maximum: 4, description: 'Ball speed: 0 slowest, 1 slow, 2 normal, 3 fast, 4 fastest' }

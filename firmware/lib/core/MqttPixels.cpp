@@ -91,8 +91,8 @@ bool parse(const char *json, Command &cmd, uint16_t *frame = nullptr) {
       if (!r.take(']')) do {
         uint32_t x, y; uint16_t value; const char *hex; size_t size;
         if (++count > 512 || !r.take('[') || !r.number(x) || x > 63 || !r.take(',') ||
-            !r.number(y) || y > 63 || !r.take(',') || !r.string(hex, size) || !colour(hex, size, value) || !r.take(']')) return false;
-        if (frame) frame[y * 64 + x] = value;
+            !r.number(y) || y >= (uint32_t)layout::height || !r.take(',') || !r.string(hex, size) || !colour(hex, size, value) || !r.take(']')) return false;
+        if (frame) frame[(y + layout::imageTop) * 64 + x] = value;  // y is a row of the panel: 0-31 on a 64x32 panel
         if (r.take(']')) break;
         if (!r.take(',')) return false;
       } while (true);

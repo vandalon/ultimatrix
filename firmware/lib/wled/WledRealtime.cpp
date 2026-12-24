@@ -41,7 +41,7 @@ uint16_t lastScale = 0;
 uint32_t idleSince = 0;
 
 inline void put(int index, uint8_t r, uint8_t g, uint8_t b) {
-  if ((unsigned)index >= (unsigned)kPixels) return;
+  if ((unsigned)index >= (unsigned)(kWidth * kRows)) return;  // the LEDs of the panel: 64 x 32 on a 64x32 panel
   const uint16_t k = scale.load(std::memory_order_relaxed);
   panel->drawPixelRGB888(index & (kWidth - 1), index / kWidth, (r * k) >> 8, (g * k) >> 8, (b * k) >> 8);
 }
@@ -106,7 +106,7 @@ void onWled(const uint8_t *p, size_t length) {
 
 // Art-Net ArtDMX and E1.31 data: 170 pixels per universe, universe 0 (Art-Net) or 1 (E1.31) is the first
 void dmxRun(Source from, int universe, const uint8_t *data, size_t length) {
-  if (universe < 0 || universe * kArtUniversePixels >= kPixels) return;
+  if (universe < 0 || universe * kArtUniversePixels >= kWidth * kRows) return;
   Draw draw(from, kDefaultHoldMs);
   if (!draw) return;
   rgbRun(data, length > 510 ? 510 : length, universe * kArtUniversePixels, 3);

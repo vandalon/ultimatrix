@@ -472,6 +472,7 @@ async function load() {
         : 'Open the full-screen controller: swipe left and right anywhere to move the cannon, and every touch fires, so a second finger can fire while the first one steers. The arrow keys or A D move, the space bar fires, and so does a game controller. The clock plays again after 20 seconds without a move.';
     }
     for (const a of document.querySelectorAll('.sidebar nav a[href="/wled"], .sidebar nav a[href="/canvas"], .sidebar nav a[href="/gifs"]')) a.hidden = !!data.btPad;   // off while the Bluetooth controller is on
+    if (panelRows < 64) for (const a of document.querySelectorAll('.sidebar nav a[href="/gifs"]')) a.hidden = true;   // a 64x32 panel has no animations
     if (pacman) field('clockShade').closest('.field').hidden = true;   // this face has no background clock to dim
     if (arcade && !pacman && !plumber) {   // Invaders and Pong: the clock and the score
       document.querySelector('#arc-colors').hidden = tetris; document.querySelector('#pong-date').hidden = data.mode !== 'Pong'; document.querySelector('#pong-day').hidden = data.mode !== 'Pong';

@@ -8,6 +8,8 @@ Open the clock's address from a phone or computer on the same network. Most chan
 
 The page has controls for brightness, rotation (on an ESP32-S3 clock with the accelerometer, also **Automatic**, which is the default there; a 64x32 panel offers only 0° and 180°; see [Automatic rotation](HARDWARE.md#automatic-rotation-esp32-s3)), time format, timezone, time server, the location (it shows the location in use and where it comes from, and you can set your own latitude and longitude) and the current face. Sports faces add page timing and favourites. Words adds language and transition choices. Radar adds the range limits, speed unit and airports. Mario and Luigi add the world picker and the Play yourself card. Pac-Man, Space Invaders and Pong add their colour and game controls and the Play yourself card (see [Playable games](FACES.md#playable-games)).
 
+**Sports** shows how many automatic switches into a sport succeeded today. Returning to the home face does not use a switch. If an automatic face install fails, the clock waits 30 minutes before trying again. A face running older firmware can still return home, but it cannot count the switch that brought it there. See [Sports switching](FACES.md#sports-switching).
+
 The page and its assets are stored in firmware flash. A new setting only appears after installing firmware that contains it. If an updated page still looks old, reload it without using the browser cache.
 
 **Admin PIN** (Advanced) is optional and also asked once during the first Wi-Fi setup. With a PIN set, the settings page asks for it before it changes anything; everything WLED (the apps, Home Assistant's WLED link, presets, timers, backup and the drawing editor with saving) keeps working without it. If you forget it, flash the clock again.

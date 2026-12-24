@@ -66,9 +66,9 @@ UINT writeJpeg(JDEC *jd, void *bitmap, JRECT *rect) {
   if (millis() - f.began >= kDeadlineMs || firmwareUpdating) return 0;
   const uint8_t *rgb = static_cast<const uint8_t *>(bitmap);
   const int stride = rect->right - rect->left + 1;
-  // Fill samples a centred square; fit samples the whole image and leaves black bars.
-  const int sourceWidth = f.fill ? std::min(f.width, f.height) : f.width;
-  const int sourceHeight = f.fill ? sourceWidth : f.height;
+  // Fill samples the centred part with the shape of the panel; fit samples the whole image and leaves black bars.
+  int sourceWidth, sourceHeight, boxWidth, boxHeight;
+  pictureBox(f.fill, f.width, f.height, sourceWidth, sourceHeight, boxWidth, boxHeight);
   for (int y = 0; y < f.outHeight; y++) {
     const int sy = (f.height - sourceHeight) / 2 + (2 * y + 1) * sourceHeight / (2 * f.outHeight);
     if (sy < rect->top || sy > rect->bottom) continue;
@@ -152,8 +152,9 @@ bool download(Fetch &f) {
           while (scale < 3 && (jd->width >> (scale + 1)) >= 64 && (jd->height >> (scale + 1)) >= 64) scale++;
           f.width = jd->width >> scale;
           f.height = jd->height >> scale;
-          f.outWidth = f.fill || f.width >= f.height ? 64 : std::max(1, 64 * f.width / f.height);
-          f.outHeight = f.fill || f.height >= f.width ? 64 : std::max(1, 64 * f.height / f.width);
+          int sourceWidth, sourceHeight, boxWidth, boxHeight;
+          pictureBox(f.fill, f.width, f.height, sourceWidth, sourceHeight, boxWidth, boxHeight);
+          f.outWidth = boxWidth; f.outHeight = boxHeight;
           ok = jd_decomp(jd.get(), writeJpeg, scale) == JDR_OK;
         }
       }

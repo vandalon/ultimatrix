@@ -4,7 +4,7 @@ Updates are signed application images. The clock never accepts an unsigned relea
 
 ## Default: GitHub
 
-- Push a tag (`git tag v0.3.0 && git push origin v0.3.0`). `.github/workflows/release.yml` builds all seventeen faces for both chips (ESP32 and ESP32-S3) and both panel sizes (64 rows and 32 rows, 64 images), signs the manifests and creates a GitHub release. It also publishes the browser flasher (`https://vandalon.github.io/ultimatrix/`) and a mirror of the update files (`/updates/`) to GitHub Pages.
+- Push a tag (`git tag v0.3.0 && git push origin v0.3.0`). `.github/workflows/release.yml` builds all seventeen faces for both chips (ESP32 and ESP32-S3) and both panel sizes (64 rows and 32 rows, 68 images), signs the manifests and creates a GitHub release. It also publishes the browser flasher (`https://vandalon.github.io/ultimatrix/`) and a mirror of the update files (`/updates/`) to GitHub Pages.
 - Stable releases go through a pull request: `dev` -> `main` (release notes as the description, auto-merge once checks pass). After the merge the tag is created on `main` and pushed by hand (a tag pushed by a workflow with `GITHUB_TOKEN` would not start the release workflow), then `dev` is fast-forwarded to `main`. Beta tags are cut on `dev` without a PR.
 - Release notes: `firmware/tools/release-notes.py <tag>` builds them from the commit messages (`FEATURE:`/`BUG:`/... lines and their paragraphs) since the previous tag (the previous stable tag for a stable release). A stable tag puts them on its GitHub release; a beta tag creates a file-less pre-release with them. The settings page's update banner links its "What's new" to `https://github.com/vandalon/ultimatrix/releases/tag/<version>`.
 - Clocks fetch `https://github.com/<repo>/releases/latest/download/<face>-manifest.json` (plus `.sig` and the image). An ESP32-S3 clock fetches `<face>-s3-manifest.json` (see [ESP32-S3](#esp32-s3)). A clock for the 64×32 panel (`UM_PANEL_ROWS=32`) adds `-r32` after that: `<face>-r32-manifest.json`, `<face>-s3-r32-manifest.json` (a private server: `<base>/<face>-r32/`). Its signed manifest carries `"rows":32`; a manifest without `rows` is a 64-row image. A clock refuses a manifest whose `rows` is not its own panel height ("Update is for a different panel size"), so a 64×32 clock is never given a 64×64 image or the other way round. The repo is `kUpdateRepo` in `firmware/lib/core/UpdateTrust.h`.
@@ -28,7 +28,7 @@ UM_TARGET=esp32s3 ./tools/idf.sh <face> -p PORT flash
 
 ## Beta channel
 
-- Push a tag with `-beta` in it (`git tag v0.8.0-beta.1 && git push origin v0.8.0-beta.1`). The same workflow builds and signs all faces, but publishes no release and leaves Pages alone. It force-pushes the signed files to the single-commit branch `beta` (`<face>/manifest.json`, `manifest.sig`, image), replacing the previous beta.
+- Push a tag with `-beta` in it (`git tag v0.8.0-beta.1 && git push origin v0.8.0-beta.1`). The same workflow builds and signs all faces, creates a pre-release with notes, and publishes the [beta browser flasher](https://vandalon.github.io/ultimatrix/beta/) and API docs under `/beta/`. It force-pushes the signed files to the single-commit branch `beta` (`<face>/manifest.json`, `manifest.sig`, image), replacing the previous beta.
 - Easiest: switch on Settings > Advanced > Firmware updates > Beta updates (it fills in the address below; switching off clears it). Or a clock joins the beta by entering `https://raw.githubusercontent.com/vandalon/ultimatrix/beta` as the update server (Settings > Advanced). Empty goes back to stable releases.
 - Replay protection is per source (see below), so beta and stable do not block each other. A clock on stable only moves to a newer stable when it is switched back; the beta source keeps offering the last beta until the next beta tag.
 
@@ -40,7 +40,7 @@ If an install fails with "This update release has already been used or supersede
 
 Settings, Advanced, "Update server": a base URL such as `http://192.168.7.77/ultiMatrix` (http or https). Empty means GitHub. Layout: `<base>/<face>/manifest.json`, `manifest.sig` and the image (`<face>-s3/` for an ESP32-S3).
 
-- Build, sign and upload: `firmware/tools/publish-firmware.sh [face ...]`.
+- Build the faces, [package and sign the images](#update-source), then serve the generated folders at the update server address.
 - Self-hosters who build their own images must replace the public key in `UpdateTrust.h` with their own and sign with the matching private key.
 - Replay protection is kept per source, so test releases on a private server do not block GitHub releases.
 
@@ -64,7 +64,7 @@ Images need a signed manifest and a matching checksum. The updater rejects relea
 
 You can enter your own base address in **Advanced → Update server**. It must serve `manifest.json`, `manifest.sig` and the image in a folder for each face, for example `<base>/football/`.
 
-Leaving the field empty selects GitHub releases. The repository setting in [UpdateTrust.h](firmware/lib/core/UpdateTrust.h) is still `OWNER/ultimatrix`, so GitHub updates will not work until it is set to a real release repository and the firmware is rebuilt. The included public key must match the key used to sign your releases.
+Leaving the field empty selects GitHub releases from `vandalon/ultimatrix`, configured in [UpdateTrust.h](../firmware/lib/core/UpdateTrust.h). For your own GitHub release repository, change `kUpdateRepo` and rebuild. The compiled public key must match the key used to sign your releases.
 
 For your own builds, the packaging script uses Python's `cryptography` package and the private signing key at `.tools/update-signing.pem`. After building, run this from the repository root:
 
@@ -74,4 +74,10 @@ python3 firmware/tools/package-firmware.py
 
 It writes the built faces and signed manifests to `dist/firmware/`, in the folder layout expected by a private server. Keep the signing key private. Self-hosted face installation has been confirmed on a device.
 
-The [release workflow](.github/workflows/release.yml) builds all seventeen faces for the ESP32 and the ESP32-S3, each for the 64×64 and the 64×32 panel, when a `v*` tag is pushed. It signs the update manifests, creates a GitHub release and deploys the browser flasher and an update-file mirror to GitHub Pages. It needs the `UPDATE_SIGNING_KEY` repository secret and GitHub Pages configured for Actions. This workflow has not yet been checked end to end.
+## Recovering the browser flasher
+
+The [release workflow](../.github/workflows/release.yml) needs the `UPDATE_SIGNING_KEY` repository secret and GitHub Pages configured for Actions. It keeps the complete stable and beta website on `pages-stable`. Pages deployments run one at a time and verify the public 64×64 and 64×32 manifests after publishing. For the first stable release after adding beta to the snapshot, the job can recover the current beta flasher from that tag’s original build artifacts. If those artifacts have expired, use the next beta build to restore `/beta/` before retrying Pages.
+
+To retry a deployment, open the relevant tagged run and rerun only its `pages` job. This uses the existing build artifacts and release files. There is no need to rerun signing or publish another release.
+
+Older beta runs have a job named `beta-pages`. With the original build artifacts still retained, rerunning just that job combines the current stable snapshot on `pages-stable` with the beta flasher from that run. Use the run for the beta tag currently on the `beta` branch. After redeploying, check the [stable flasher](https://vandalon.github.io/ultimatrix/), the [update index](https://vandalon.github.io/ultimatrix/updates/), and one 64×32 flasher manifest on each channel.

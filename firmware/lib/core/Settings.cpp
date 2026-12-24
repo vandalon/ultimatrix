@@ -1,4 +1,5 @@
 #include "Settings.h"
+#include "PanelLayout.h"
 #include <esp_crc.h>
 #include <stddef.h>
 
@@ -213,6 +214,10 @@ void Settings::load() {
     hasLocation = false;
     faceOptions[kNumberSlot] = numberFont; faceOptions[kStyleSlot] = timeStyle;
   }
+  if (layout::height == 32 && (rotation == 1 || rotation == 3)) {
+    rotation = 0;  // the saved quarter turn may be from a 64x64 build
+    rotationChosen = true;
+  }
   rotationBaseline = rotation;
   p.end();
 }
@@ -275,7 +280,7 @@ bool Settings::save() {
   if (saved) p.putUChar("pongSp", pongSpeed);
   if (saved) p.putUChar("tetSt", tetrisStyle);
   if (saved) p.putUChar("tetLv", tetrisLevel);
-  if (saved) p.putBool("tetRnd", tetrisRandom);
+  if (saved && p.getBool("tetRnd", true) != tetrisRandom) saved = p.putBool("tetRnd", tetrisRandom) == 1;
   if (saved) p.putString("nbaTeams", nbaTeams);
   if (saved) p.putUChar("nbaTab", nbaTables);
   if (saved) p.putUChar("nbaIdle", nbaIdle);

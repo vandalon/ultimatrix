@@ -116,6 +116,10 @@ bool TetrisScreens::stepSlots(Slot (&slots)[4]) {
 }
 
 const Frame &TetrisScreens::advance(const Input &in) {
+  if (_randomPieces != in.randomPieces) {
+    reset();
+    _randomPieces = in.randomPieces;
+  }
   if (_frame.phase == Idle) {
     const uint16_t dateKey = in.month * 32 + in.day;
     const uint16_t timeKey = in.hour * 60 + in.minute;

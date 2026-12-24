@@ -580,7 +580,7 @@ void fxTartan(Ctx &c) {
 // 16x16 candles of 4x4 pixels, each with its own flicker. The flame is brightest just below the middle of its cell.
 void fxCandleMulti(Ctx &c) {
   static const uint8_t kShape[4][4] = {{20, 120, 120, 20}, {100, 255, 255, 100}, {140, 255, 255, 140}, {40, 170, 170, 40}};
-  for (int cy = 0; cy < kHeight / 4; ++cy)
+  for (int cy = 0; cy < kRows / 4; ++cy)
     for (int cx = 0; cx < kWidth / 4; ++cx) {
       const uint32_t seed = hash32(cx, cy, 102);
       // Two octaves of noise in time: a slow sway and a quick flutter. The sum is stretched around its middle.
@@ -596,8 +596,8 @@ void fxCandleMulti(Ctx &c) {
 // Flames of noise that rise over the whole panel. The sliders set the noise scale, so time does not follow the speed.
 void fxFirenoise(Ctx &c) {
   const uint32_t xs = 16 + c.sx / 4, ys = 10 + c.ix / 8, rise = c.real / 2;
-  for (int y = 0; y < kHeight; ++y) {
-    const int base = y * 220 / (kHeight - 1) - 30;  // black at the top, hot at the bottom
+  for (int y = 0; y < kRows; ++y) {
+    const int base = y * 220 / (kRows - 1) - 30;  // black at the top, hot at the bottom
     for (int x = 0; x < kWidth; ++x) {
       const int n = (noise8(x * xs, y * ys + rise) * 2 + noise8(x * xs * 2 + 977, y * ys * 2 + rise * 2)) / 3;
       const int heat = constrain((n - 128) * 2 + base, 0, 210);  // the cap keeps the white tip of the palette out
@@ -620,12 +620,12 @@ void fxSunRadiation(Ctx &c) {
   for (int r = 0; r < 2; ++r)
     for (int x = 0; x < kWidth + 2; ++x) rows[r][x] = height(x, r);
   const int gain = 64 + c.ix;  // 1.5 times brighter at the default 128
-  for (int y = 0; y < kHeight; ++y) {
+  for (int y = 0; y < kRows; ++y) {
     const int8_t *above = rows[y % 3], *here = rows[(y + 1) % 3];
     int8_t *below = rows[(y + 2) % 3];
     for (int x = 0; x < kWidth + 2; ++x) below[x] = height(x, y + 2);
     for (int x = 0; x < kWidth; ++x) {
-      const int dx = (x - kWidth / 2) * 7 - (here[x + 2] - here[x]), dy = (y - kHeight / 2) * 7 - (below[x + 1] - above[x + 1]);
+      const int dx = (x - kWidth / 2) * 7 - (here[x + 2] - here[x]), dy = (y - kRows / 2) * 7 - (below[x + 1] - above[x + 1]);
       const int light = max(0, 255 - (dx * dx + dy * dy) / 160);
       put(c, x, y, palette(c, (uint8_t)min(240, light * gain >> 8)));
     }

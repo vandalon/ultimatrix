@@ -95,7 +95,8 @@ void writeState(Out &o) {
   o.addf("{\"on\":%s,\"bri\":%u,\"transition\":%u,\"ps\":%d,\"pl\":%d,\"ledmap\":0,", s.on ? "true" : "false", s.bri, s.transition, s.ps, s.pl);
   o.addf("\"nl\":{\"on\":%s,\"dur\":%u,\"mode\":%u,\"tbri\":%u,\"rem\":%d},", s.nl.on ? "true" : "false", s.nl.duration, s.nl.mode, s.nl.target, remaining);
   o.addf("\"udpn\":{\"send\":%s,\"recv\":%s,\"sgrp\":%u,\"rgrp\":%u},\"lor\":0,\"mainseg\":0,", s.udpSend ? "true" : "false", s.udpRecv ? "true" : "false", s.udpSend ? 1 : 0, s.udpRecv ? 1 : 0);
-  o.add("\"seg\":[{\"id\":0,\"start\":0,\"stop\":64,\"startY\":0,\"stopY\":64,\"len\":4096,\"grp\":1,\"spc\":0,\"of\":0,");
+  o.addf("\"seg\":[{\"id\":0,\"start\":0,\"stop\":64,\"startY\":0,\"stopY\":%d,\"len\":%d,", kRows, kWidth * kRows);  // the panel rows: 32 on a 64x32 panel
+  o.add("\"grp\":1,\"spc\":0,\"of\":0,");
   o.addf("\"on\":%s,\"frz\":false,\"bri\":%u,\"cct\":127,\"set\":0,\"lc\":1,\"n\":", s.segOn ? "true" : "false", s.segBri);
   o.text(s.name);
   o.add(",\"col\":");
@@ -111,7 +112,9 @@ void writeInfo(Out &o) {
   const bool live = realtimeActive(now);
   o.addf("{\"ver\":\"%s\",\"vid\":%u,\"cn\":\"Ultimatrix\",\"um\":", kReportedVersion, (unsigned)kBuild);
   o.text(esp_app_get_description()->version);
-  o.add(",\"leds\":{\"count\":4096,\"pwr\":0,\"fps\":30,\"maxpwr\":0,\"maxseg\":1,\"seglc\":[1],\"lc\":1,\"rgbw\":false,\"wv\":false,\"cct\":0,\"matrix\":{\"w\":64,\"h\":64}},");
+  o.addf(",\"leds\":{\"count\":%d,", kWidth * kRows);
+  o.add("\"pwr\":0,\"fps\":30,\"maxpwr\":0,\"maxseg\":1,\"seglc\":[1],\"lc\":1,\"rgbw\":false,\"wv\":false,\"cct\":0,\"matrix\":{\"w\":64,");
+  o.addf("\"h\":%d}},", kRows);
   o.add("\"str\":false,\"name\":");
   o.text(Settings::getInstance()->clockName.c_str());
   o.addf(",\"udpport\":21324,\"simple\":false,\"live\":%s,\"liveseg\":-1,\"lm\":", live ? "true" : "false");
@@ -245,11 +248,12 @@ void applySegment(const cJSON *seg, bool &changed) {
     for (int at = 0; at < count;) {
       const cJSON *first = cJSON_GetArrayItem(leds, at);
       if (!cJSON_IsNumber(first)) { ++at; continue; }
-      int start = number(first, 0), stop = start + 1, colourAt = at + 1;
+      const int start = constrain(number(first, 0), -1, kWidth * kRows);
+      int stop = start + 1, colourAt = at + 1;
       if (at + 1 < count && cJSON_IsNumber(cJSON_GetArrayItem(leds, at + 1))) { stop = number(cJSON_GetArrayItem(leds, at + 1), start + 1); colourAt = at + 2; }
       uint8_t rgb[3] = {0, 0, 0};
       if (colourAt < count && parseColor(cJSON_GetArrayItem(leds, colourAt), rgb)) {
-        for (int i = start; i < stop && i < kPixels; ++i) canvas::setPixel(i, rgb[0], rgb[1], rgb[2]);
+        for (int i = (start < 0 ? 0 : start); i < stop && i < kWidth * kRows; ++i) canvas::setPixel(i + kPaintTop * kWidth, rgb[0], rgb[1], rgb[2]);  // LED 0 is the top left of the panel, also on 32 rows
         if (s.fx != kPaintEffect) { s.fx = kPaintEffect; restartEffect(); }
         changed = true; engage = true;
       }

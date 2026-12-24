@@ -144,7 +144,7 @@ HaClient &HaClient::instance() {
 
 void HaClient::begin() {
   static uint32_t retryAt = 0;
-  if (_started || (int32_t)(millis() - retryAt) < 0) return;
+  if (_started || feedsHalted() || (int32_t)(millis() - retryAt) < 0) return;
   _started = true;
   if (createFeedTask(task, "homeassistant", 8192, this, 1, nullptr, 0) != pdPASS) {
     _started = false;
@@ -212,14 +212,14 @@ void HaClient::run() {
   for (;;) {
     const uint32_t version = ha::version();
     if (version != seenVersion) { seenVersion = version; rejected = false; pause = 3000; }
-    if (!ha::configured()) {
-      set(IDLE, "Not set up");
-    } else if (WiFi.status() != WL_CONNECTED) {
-      set(IDLE, "Waiting for Wi-Fi");
-    } else if (feedsHalted()) {
+    if (feedsHalted()) {
       set(IDLE, firmwareUpdating ? "Paused for an update" : "Paused for a picture or WLED");
       _started = false;  // the task parks and is deleted by reapFeedTasks(), which gives back its 8 KB stack; Clockface::poll() calls begin() again when the hold is over
       stopFeedTask();
+    } else if (!ha::configured()) {
+      set(IDLE, "Not set up");
+    } else if (WiFi.status() != WL_CONNECTED) {
+      set(IDLE, "Waiting for Wi-Fi");
     } else if (!rejected) {
       const bool ended = session(version);
       ha::media::clear();  // the Now playing page must not outlive the connection that said something was playing
@@ -231,7 +231,11 @@ void HaClient::run() {
         if (changed) { pause = 500; }
       }
       if (!rejected) {
-        vTaskDelay(pdMS_TO_TICKS(pause));
+        for (uint32_t left = pause; left && !feedsHalted() && ha::version() == version;) {
+          const uint32_t slice = left < 1000 ? left : 1000;
+          vTaskDelay(pdMS_TO_TICKS(slice));
+          left -= slice;
+        }
         pause = pause >= 60000 ? 60000 : pause * 2;
         continue;
       }
@@ -254,10 +258,11 @@ bool HaClient::session(uint32_t version) {
     secure.reset(new (std::nothrow) WiFiClientSecure);
     if (!secure) { set(FAILED, "Out of memory"); return false; }
     secure->setInsecure();
+    secure->setHandshakeTimeout(8);
     client = secure.get();
   }
   client->setTimeout(8000);
-  if (!client->connect(config->host, config->port ? config->port : 8123)) {
+  if (!client->connect(config->host, config->port ? config->port : 8123, 8000)) {
     char reason[96] = "";
     int code = secure ? secure->lastError(reason, sizeof(reason)) : 0;  // the TLS library's own words
     consoleLog("[HA] cannot connect to %s:%u over %s: %s (%d)\n", config->host, (unsigned)config->port, config->tls ? "https" : "http", reason[0] ? reason : "no answer", code);
@@ -267,6 +272,8 @@ bool HaClient::session(uint32_t version) {
     else set(FAILED, "Cannot open a secure connection");
     return false;
   }
+
+  if (feedsHalted() || ha::version() != version) return false;
 
   char request[288];  // about 155 bytes of text, a host of up to 63 and a port
   snprintf(request, sizeof(request),
@@ -278,14 +285,15 @@ bool HaClient::session(uint32_t version) {
     // Status line, then headers up to the empty line. A line is read to its end whatever its length (the part
     // that does not fit is dropped), so a long header is not taken for the empty line that ends them.
     char line[96];
-    bool upgraded = false, first = true;
+    const uint32_t headerStarted = millis();
+    bool complete = false, first = true;
     for (;;) {
       size_t stored = 0;
       bool ended = false;
       for (;;) {
-        // One byte at a time with its own wait: readBytes() on the TLS client gives up as soon as nothing is pending.
+        // Read one byte at a time under a shared deadline. The TLS client's readBytes() gives up when no bytes are pending.
         int got = -1;
-        for (uint32_t waited = millis(); got < 0 && millis() - waited < 8000;) {
+        while (got < 0 && !feedsHalted() && ha::version() == version && millis() - headerStarted < 8000) {
           if (client->available()) got = client->read();
           else if (!client->connected()) break;
           else delay(2);
@@ -296,10 +304,10 @@ bool HaClient::session(uint32_t version) {
       }
       if (!ended) break;  // closed or timed out
       line[stored] = 0;
-      if (first) { upgraded = strstr(line, " 101") != nullptr; first = false; if (!upgraded) break; continue; }
-      if (stored == 0 || (stored == 1 && line[0] == '\r')) break;  // the empty line
+      if (first) { if (!strstr(line, " 101")) break; first = false; continue; }
+      if (stored == 0 || (stored == 1 && line[0] == '\r')) { complete = true; break; }
     }
-    if (!upgraded) { set(FAILED, "Not a Home Assistant WebSocket"); client->stop(); return false; }
+    if (!complete) { set(FAILED, "Not a Home Assistant WebSocket"); client->stop(); return false; }
   }
 
   Socket socket(*client);

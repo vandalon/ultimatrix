@@ -49,7 +49,7 @@ actions:
 mode: restart
 ```
 
-Each pixel is `[x, y, "RRGGBB"]`. Coordinates range from 0 to 63, with `(0, 0)` at the top left of the oriented display. Colours are exactly six hexadecimal digits, without `#`.
+Each pixel is `[x, y, "RRGGBB"]`. Coordinates range from 0 to 63, with `(0, 0)` at the top left of the oriented display. On a 64x32 panel `y` ranges from 0 to 31; a command with a larger `y` is refused. Colours are exactly six hexadecimal digits, without `#`.
 
 - `clear: true` starts with a black image. Otherwise, updates keep the previous MQTT pixel image. If there is no MQTT image yet, the starting image is black; it does not copy the clock face.
 - `pixels` updates just the listed positions. The last entry wins if a position appears more than once.
@@ -89,7 +89,7 @@ A full-frame command replaces all pixels and carries the whole picture as base64
 }
 ```
 
-The real `data` value is 10,924 base64 characters (the one above is shortened and cannot be sent). It encodes 8,192 bytes: 4,096 little-endian RGB565 words, left to right, then top to bottom. Colours are reduced to 5 red, 6 green and 5 blue bits. A full-frame command cannot also contain `pixels`. This keeps a full image to about 11 KB instead of a much larger list of 4,096 coordinate entries. To convert a JPEG or PNG, run `python3 firmware/tools/img2base64.py picture.jpg` (needs Pillow; `--fill` crops instead of adding black borders, `--duration`, `--data-only`). It prints the complete payload. Add `--notify` to get a notification payload instead (`image_rgb565` for `notify/set`, with optional `--title`, `--text`, `--high`, `--duration`), and `--yaml` for a complete Home Assistant action. Publish the pixel payload as the payload of `pixels/set`:
+The real `data` value is 10,924 base64 characters (the one above is shortened and cannot be sent). The image is always 64x64; a 64x32 panel shows its middle 32 rows. It encodes 8,192 bytes: 4,096 little-endian RGB565 words, left to right, then top to bottom. Colours are reduced to 5 red, 6 green and 5 blue bits. A full-frame command cannot also contain `pixels`. This keeps a full image to about 11 KB instead of a much larger list of 4,096 coordinate entries. To convert a JPEG or PNG, run `python3 firmware/tools/img2base64.py picture.jpg` (needs Pillow; `--fill` crops instead of adding black borders, `--duration`, `--data-only`). It prints the complete payload. Add `--notify` to get a notification payload instead (`image_rgb565` for `notify/set`, with optional `--title`, `--text`, `--high`, `--duration`), and `--yaml` for a complete Home Assistant action. Publish the pixel payload as the payload of `pixels/set`:
 
 ```yaml
 action: mqtt.publish

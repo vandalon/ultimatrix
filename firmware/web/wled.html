@@ -96,4 +96,5 @@ document.querySelectorAll('iframe').forEach(frame=>frame.addEventListener('load'
   new ResizeObserver(fit).observe(doc.body);fit();
 }));
 init();
+fetch('/api/canvas',{cache:'no-store'}).then(r=>r.json()).then(i=>{if(i.animations===false){document.getElementById('images').remove();document.querySelector('nav a[href="#images"]')?.remove();}}).catch(()=>{});  // a 64x32 panel has no animations
 </script></body></html>

@@ -23,14 +23,18 @@
 #include <esp_rom_sys.h>
 #include <esp_flash.h>
 #include <Preferences.h>
+#if UM_PANEL_ROWS >= 64
 #include "SearchVm.h"
+#endif
 #include <algorithm>
 #include <memory>
 #include <new>
 #include <stdlib.h>
 // GIF search goes through a Cloudflare Worker (repo ultimatrix-gifs-worker) that holds the KLIPY key; forks point this at their own Worker.
+#if UM_PANEL_ROWS >= 64  // a 64x32 panel has no GIFs (wled::kAnimations), so no search sign-in
 static const char kSearchHost[] = "ultimatrix-gifs.joris-05e.workers.dev";
 void umSha256(const uint8_t *data, size_t len, uint8_t out[32]) { mbedtls_sha256(data, len, out, 0); }  // for SearchVm.h
+#endif
 
 // The canvas: a 64x64 RGB565 buffer that the pixel editor (/canvas), the segment's "i" array and saved drawings write to,
 // shown by the Paint effect. Its own small API (/api/canvas/...), independent of WLED's JSON protocol. Drawings are
@@ -333,7 +337,7 @@ bool openSlot(int id, uint16_t *out) {
   path(id, name);
   File f = LittleFS.open(name, "r");
   Header h;
-  if (!f || !readHeader(f, h)) { if (f) f.close(); return false; }
+  if (!f || !readHeader(f, h) || (!kAnimations && h.frames > 1)) { if (f) f.close(); return false; }
   Animation next;
   next.slot = id; next.frames = h.frames; next.delay = h.delay < 20 ? 20 : h.delay;
   for (int i = 0; i < h.frames; ++i) {
@@ -412,9 +416,12 @@ bool frameFits(size_t bytes) {
          heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) >= bytes + 256;
 }
 
+// A 64x32 panel has no GIFs and no drawings of more than one frame
+void noAnimations() { message(404, "Animations are not available on a 64x32 panel."); }
+
 void info() {
   trimLast(millis());
-  String out = String("{\"active\":") + (buf ? "true" : "false") + ",\"slot\":" + shown + ",\"cycle\":" + options().cycleSec + ",\"frames\":" + (anim.frames > 1 ? anim.frames : 1) + ",\"room\":" + importRoom() + ",\"maxFrames\":" + kMaxFrames +
+  String out = String("{\"active\":") + (buf ? "true" : "false") + ",\"slot\":" + shown + ",\"cycle\":" + options().cycleSec + ",\"frames\":" + (anim.frames > 1 ? anim.frames : 1) + ",\"room\":" + importRoom() + ",\"maxFrames\":" + kMaxFrames + ",\"animations\":" + (kAnimations ? "true" : "false") +
                ",\"importBytes\":" + ram.bytes + ",\"headroom\":" + kHeadroom +
                ",\"free\":" + (mount() ? (int)(LittleFS.totalBytes() - LittleFS.usedBytes()) : 0) + ",\"total\":" + (mount() ? (int)LittleFS.totalBytes() : 0) + ",\"slots\":[";
   bool first = true;
@@ -530,6 +537,7 @@ void saveRam();
 // Stores the buffer: ?slot=N&name=..&delay=ms starts the drawing, &append=1 adds it as the next frame of the animation
 void save() {
   if (indexedCanvas && playing()) { message(409, "Clear the imported animation before saving editor frames."); return; }
+  if (!kAnimations && (srv->hasArg("ram") || srv->hasArg("append"))) { noAnimations(); return; }
   materializeCanvas();
   if (srv->hasArg("ram")) { saveRam(); return; }
   const int id = srv->arg("slot").toInt();
@@ -763,6 +771,7 @@ void slot() {
   noteWriter(srv->arg("op") == "delete" ? "!delete slot" : "!load slot");
   if (id == kRamSlot) {
     if (srv->arg("op") == "delete") { freeRam(); freeLast(); importingNow = srv->hasArg("import"); importingAt = millis(); importTotal = 0; info(); return; }  // the last-frame copy goes too: the memory is wanted back
+    if (!kAnimations) { noAnimations(); return; }
     state().fx = kPaintEffect; state().on = true; lookChanged();
     if (!loadRam()) { message(404, "That slot is empty."); return; }
     info();
@@ -776,11 +785,14 @@ void slot() {
     info();
     return;
   }
+  Header stored;
+  if (!kAnimations && slotInfo(id, stored) && stored.frames > 1) { noAnimations(); return; }  // it stays listed, so that it can be deleted
   state().fx = kPaintEffect; state().on = true; lookChanged();
   if (!loadSlot(id)) { message(404, "That slot is empty."); return; }
   info();
 }
 
+#if UM_PANEL_ROWS >= 64
 // A small TLS client for the GIF search. The Arduino one cannot ask the server for small records (max_fragment_length), which saves most of the
 // 16 KB receive buffer; a server that ignores the request just sends full records, so nothing breaks.
 struct Tls {
@@ -1054,6 +1066,8 @@ void auth() {
   json(200, String("{\"id\":\"") + searchAuth.id + "\",\"token\":\"" + searchAuth.token + "\",\"ttl\":" + (searchAuth.until - millis()) / 1000 + "}");
 }
 
+#endif  // UM_PANEL_ROWS >= 64
+
 void cycle() {
   const int seconds = constrain(srv->arg("sec").toInt(), 0, 3600);
   options().cycleSec = seconds;
@@ -1124,7 +1138,7 @@ bool indexedFrame(const uint8_t *&indexes, const uint8_t *&palette) {
 
 bool slotName(int id, char *out, size_t size) {
   Header h;
-  if (id < 0 || id >= kDrawingSlots || !slotInfo(id, h)) return false;
+  if (id < 0 || id >= kDrawingSlots || !slotInfo(id, h) || (!kAnimations && h.frames > 1)) return false;  // Home Assistant does not see what cannot play
   char name[17]; memcpy(name, h.name, 16); name[16] = 0;
   strlcpy(out, name, size);
   return true;
@@ -1169,7 +1183,7 @@ void tick(uint32_t now) {
     for (int step = 1; step <= kDrawingSlots; ++step) {
       const int id = (cycleLast + step) % kDrawingSlots;
       Header h;
-      if (slotInfo(id, h)) { cycleLast = id; loadSlot(id); break; }
+      if (slotInfo(id, h) && (kAnimations || h.frames <= 1)) { cycleLast = id; loadSlot(id); break; }
     }
   }
   if (anim.frames > 1 && shown >= 0 && (int32_t)(now - anim.nextAt) >= 0) {
@@ -1196,7 +1210,8 @@ void tick(uint32_t now) {
 void attach(WebServer &server, void (*postRoute)(const char *, WebServer::THandlerFunction)) {
   srv = &server;
   clearImports();  // an import lasts until WLED lets go of the panel or the clock restarts
-  server.on("/gifs", HTTP_GET, []() { sendGzip(*srv, "text/html; charset=utf-8", canvasHtmlGz, canvasHtmlGzEnd); });
+  if (kAnimations) server.on("/gifs", HTTP_GET, []() { sendGzip(*srv, "text/html; charset=utf-8", canvasHtmlGz, canvasHtmlGzEnd); });
+  else server.on("/gifs", HTTP_GET, noAnimations);
   server.on("/canvas", HTTP_GET, []() { sendGzip(*srv, "text/html; charset=utf-8", canvasHtmlGz, canvasHtmlGzEnd); });
   server.on("/api/canvas", HTTP_GET, info);
   server.on("/api/canvas/pixels", HTTP_GET, pixels);
@@ -1205,10 +1220,14 @@ void attach(WebServer &server, void (*postRoute)(const char *, WebServer::THandl
   postRoute("/api/canvas/rows", rows);
   postRoute("/api/canvas/clear", clear);
   postRoute("/api/canvas/save", save);
-  postRoute("/api/canvas/keep", keep);
-  postRoute("/api/canvas/frame", frameChunk);
+  postRoute("/api/canvas/keep", kAnimations ? keep : noAnimations);
+  postRoute("/api/canvas/frame", kAnimations ? frameChunk : noAnimations);
   postRoute("/api/canvas/slot", slot);
+#if UM_PANEL_ROWS >= 64
   postRoute("/api/canvas/auth", auth);
+#else
+  postRoute("/api/canvas/auth", noAnimations);
+#endif
   postRoute("/api/canvas/cycle", cycle);
 }
 

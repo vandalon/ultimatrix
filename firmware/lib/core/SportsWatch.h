@@ -46,8 +46,14 @@ class SportsWatch {
     Config _cfg;
     struct Done { time_t start = 0, seen = 0; } _done[sportsplan::SPORTS][8];  // when a finished event was first seen finished: the stay after the end counts from there
     time_t finishedAt(uint8_t sport, time_t start, time_t secs, time_t now);
-    sportsplan::Events _wide;  // football: the next matches of the followed leagues when the board shows none, read at most every 6 hours
-    time_t _wideAt = 0;
+    static constexpr uint8_t kFootballLeagues = 8, kFootballTeams = 6;
+    static constexpr uint8_t kFootballWide = kFootballLeagues + kFootballTeams;
+    struct FootballSource { time_t checkedAt = 0, due = 0; } _footballSources[kFootballWide + kFootballLeagues];
+    struct FootballEvent { sportsplan::Event event; uint8_t source; } _footballEvents[2 * sportsplan::kMaxEvents];
+    uint8_t _footballCount = 0;
+    bool _footballDirty = true;  // protected by _lock, like _cfg
+    bool footballLive(const FootballEvent &item, time_t now) const;
+    void rememberFootball(uint8_t source, const sportsplan::Events &found, time_t now, time_t wait);
     struct Season { time_t at = 0, tried = 0; char name[20] = ""; } _season[sportsplan::SPORTS];  // the next season's first event, looked up every 12 hours while nothing is coming
     volatile bool _running = false, _stop = true, _dirty = true;  // stopped until a sport is chosen
 };

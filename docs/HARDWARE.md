@@ -188,7 +188,7 @@ The two buttons of the Matrix Portal S3 follow the picture. When the picture is 
 
 If the picture is turned the wrong way (the board can sit behind the panel in more than one way), hold the clock the right way up and press **Calibrate** below the orientation setting. The clock stores that position.
 
-On a 64x64 panel all four orientations fit. A 64x32 panel has only two: upright (0) and upside down (180). A 64x32 picture does not fit when it is turned 90 degrees, so the settings page and Home Assistant show only 0, 180 and Automatic, and Automatic turns the picture only between those two. Because a quarter turn is not possible, the clock changes over when gravity is within 60 degrees of the other orientation. Chains are not supported in this build.
+On a 64x64 panel all four orientations fit. A 64x32 panel has only two: upright (0) and upside down (180). A 64x32 picture does not fit when it is turned 90 degrees, so the settings page and Home Assistant show only 0, 180 and Automatic, and Automatic turns the picture only between those two. If the clock kept a 90° or 270° setting from a 64x64 build, it starts upright. Because a quarter turn is not possible, the clock changes over when gravity is within 60 degrees of the other orientation. Chains are not supported in this build.
 
 ## Light sensor (optional)
 
@@ -265,5 +265,10 @@ What a 32-row build shows:
   - **NBA:** live games (title row, two team rows with colour bars and a quarter bar) and the big clock: hours in white and minutes in orange (no colon) over the 64-row crowd, boards, wood floor and a ball that dribbles, rolls and hops across it. With favourite or table settings on, the East and West top five (colour bar and name) take turns on the right.
   - **Radar:** the scope is a 31 px circle in the middle of the panel (the same rings, sweep, darts and airport marks, in a smaller radius), so the scale (top left), the time (top right) and the chosen plane's two text lines (bottom corners) sit beside it; the darts turn small when more than five planes are in the scope.
   - **MLB, NFL:** only live games and the big clock: a title row and two team rows per live game, otherwise the clock (thin seven-stroke digits over a crowd and a floor, with the sport's ball moving along the floor: a bouncing basketball, a baseball that pauses halfway, a rolling football). No upcoming games, today lists, quarter or inning scores or tables, so the upcoming/table/idle settings have no effect. The basket, home-run and touchdown animations are left out.
-- Pictures from Home Assistant (notifications, DLNA, MQTT pixels) and the drawing/GIF editor stay 64×64; the panel shows their middle 32 rows.
+- No animations: the **Animations** page (GIF search, GIF and photo import) is not there, and a saved drawing of more than one frame does not play and is not in the Home Assistant **Saved picture** list. You can delete such a drawing in **Canvas**.
+- A drawing stays 64×64 and the panel shows its middle 32 rows. The **Canvas** editor makes the rows that are not on the panel darker.
+- A JPEG or PNG picture from Home Assistant (notification or DLNA) fits the 64×32 panel: the whole picture with black bars, or with `scale: fill` the middle part that covers the panel. A ready-made 64×64 picture (UMIMG, BMP, the base64 MQTT image) shows its middle 32 rows.
+- MQTT pixel coordinates are rows of the panel: `y` goes from 0 to 31.
+- WLED reports a 64×32 matrix (2048 LEDs) to WLED apps and pixel streams. The effects fill the 32 rows.
+- The birthday screen has a 32-row layout: the name under the bunting, the age and the time on the left, a smaller cake on the right.
 - The boot screens have 32-row layouts of their own: the U squeezed into 32 rows with the Wi-Fi symbol in its opening, the address under the symbol, a one-line "UPDATE AVAILABLE", "UPDATING" with its bar, "NO TIME" with the address, and the first-run text page. The Wi-Fi setup QR code is shown at one pixel a module when it fits 32 rows, otherwise the screen names the network and the address (192.168.4.1) instead.

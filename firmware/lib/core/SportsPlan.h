@@ -47,6 +47,9 @@ struct Log {
   char seen[16] = "";    // the last mode noticed as chosen by hand (not by us)
   char origin[16] = "";  // the face the clock was on before the first automatic switch of this run (home face "previous")
   time_t pausedUntil = 0;  // a face chosen by hand during an event: no automatic switch before this
+  char pending[16] = "";   // requested face, recorded before an install so a confirmed reboot can count it
+  char pendingFrom[16] = "";
+  time_t retryAfter = 0;   // an accepted install failed, possibly after a recovery reboot
 };
 
 static const time_t kStale = 20 * 60;  // a feed read older than this no longer vouches for "live"

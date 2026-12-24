@@ -2,6 +2,7 @@
 // Required Notice: Copyright 2026 Joris Vandalon (https://github.com/vandalon/clockwizer)
 // See LICENSE_SCOPE.md; upstream and third-party portions retain their licences.
 #include "NoticePng.h"
+#include "NoticeImage.h"
 #include "NetworkBudget.h"
 #include "Console.h"
 #include <Arduino.h>
@@ -146,10 +147,9 @@ bool decode(Png &p, uint16_t *pixels, bool fill) {
     if (firmwareUpdating) return reject(__LINE__);
     delay(1);
   }
-  const unsigned sw = fill ? std::min(p.width, p.height) : p.width;
-  const unsigned sh = fill ? sw : p.height;
-  const unsigned ow = fill || p.width >= p.height ? 64 : std::max<unsigned>(1u, 64 * p.width / p.height);
-  const unsigned oh = fill || p.height >= p.width ? 64 : std::max<unsigned>(1u, 64 * p.height / p.width);
+  int boxSw, boxSh, boxOw, boxOh;
+  notice::pictureBox(fill, (int)p.width, (int)p.height, boxSw, boxSh, boxOw, boxOh);
+  const unsigned sw = boxSw, sh = boxSh, ow = boxOw, oh = boxOh;
   for (unsigned y = 0; y < oh; y++) {
     const unsigned sy = (p.height - sh) / 2 + (2 * y + 1) * sh / (2 * oh);
     for (unsigned x = 0; x < ow; x++) {

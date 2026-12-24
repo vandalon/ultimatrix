@@ -135,7 +135,9 @@
   // ESP Web Tools 10 fires no event for a finished flash, so watch the dialog it opens (its internal _installState).
   async function countInstall(manifest) {
     try {
-      const face = /firmware\/([a-z0-9]+)\/manifest\.json/.exec(manifest)[1];
+      const match = /firmware\/([a-z0-9]+)(?:-r32)?\/manifest\.json/.exec(manifest);
+      if (!match) return;
+      const face = match[1];
       const m = await (await fetch(manifest)).json();
       await fetch('https://ultimatrix-gifs.joris-05e.workers.dev/flash', {
         method: 'POST', credentials: 'omit', keepalive: true, referrerPolicy: 'no-referrer',

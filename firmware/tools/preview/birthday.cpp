@@ -29,8 +29,8 @@ int main(int argc, char **argv) {
     char file[32];
     snprintf(file, sizeof(file), "frame-%05d.ppm", n);
     FILE *f = fopen((out + "/" + file).c_str(), "wb");
-    fprintf(f, "P6\n64 64\n255\n");
-    fwrite(panel.rgb, 1, sizeof(panel.rgb), f);
+    fprintf(f, "P6\n64 %d\n255\n", birthday::H);  // 32 rows with -DUM_PANEL_ROWS=32
+    fwrite(panel.rgb, 1, 64 * birthday::H * 3, f);
     fclose(f);
     timing << file << '\t' << ms << '\n';
   }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the birthday screens natively: birthday.py [party] [seconds] [--name N] [--age A] [--time HH:MM]."""
+"""Render the birthday screens natively: birthday.py [party] [seconds] [--name N] [--age A] [--time HH:MM]. UM_PANEL_ROWS=32 gives the 64x32 layout."""
 import argparse
 import os
 from pathlib import Path
@@ -32,7 +32,7 @@ def main():
         work.mkdir(parents=True, exist_ok=True)
         binary = work / "birthday"
         command = [os.environ.get("CXX", "c++"), "-std=c++17", "-O2", "-DARDUINO=100", "-w",
-                   "-I", str(HERE / "shim"), "-I", str(FIRMWARE / "lib/core"), str(HERE / "birthday.cpp"), "-o", str(binary)]
+                   f"-DUM_PANEL_ROWS={os.environ.get('UM_PANEL_ROWS', '64')}", "-I", str(HERE / "shim"), "-I", str(FIRMWARE / "lib/core"), str(HERE / "birthday.cpp"), "-o", str(binary)]
         subprocess.run(command, check=True)
         subprocess.run([str(binary), str(work), args.scene, str(args.seconds), args.name, args.age, args.time], check=True)
         showcase.animate(work, args.out / f"birthday-{args.scene}.gif", args.size)

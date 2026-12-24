@@ -1635,16 +1635,18 @@ static void sportsStageAhead(uint32_t now, time_t wall, const sportsplan::Config
 }
 
 static void sportsSwitch(uint32_t now) {
-  static uint32_t seenSaves = ~0u, nextCheck = 0;
+  static uint32_t seenSaves = ~0u, nextCheck = 0, retryAt = 0;
+  static constexpr uint32_t kSwitchRetryMs = 120000;
   sportsplan::Log &log = sportsLog;
   static bool logLoaded = false;
   Settings &s = *Settings::getInstance();
   static bool active = false, settleHome = false, settingsSeen = false;  // settleHome: sports or home face were just chosen, go to the home face once if nothing is on
   static uint32_t settleSince = 0;
   static String lastOrder, lastHome;
-  if (updateOnly || (s.sportsOrder.isEmpty() && !active)) return;  // nothing chosen: no object made, no task
-  SportsWatch &watch = SportsWatch::instance();
-  if (seenSaves != Settings::saveCount()) {
+  if (updateOnly) return;
+  const bool enabled = !s.sportsOrder.isEmpty();
+  SportsWatch *watch = enabled || active ? &SportsWatch::instance() : nullptr;
+  if (watch && seenSaves != Settings::saveCount()) {
     seenSaves = Settings::saveCount();
     SportsWatch::Config cfg;
     sportsplan::Config plan;
@@ -1652,28 +1654,44 @@ static void sportsSwitch(uint32_t now) {
     for (uint8_t i = 0; i < plan.orderCount; ++i) cfg.sports[plan.order[i]] = true;
     cfg.racing = s.sportsRacing; cfg.favouritesOnly = s.sportsFav; cfg.othersFav = s.sportsOthers;
     strlcpy(cfg.leagues, s.footballLeagues.c_str(), sizeof(cfg.leagues)); strlcpy(cfg.teams, s.footballTeams.c_str(), sizeof(cfg.teams)); strlcpy(cfg.nbaTeams, s.nbaTeams.c_str(), sizeof(cfg.nbaTeams)); strlcpy(cfg.mlbTeams, s.mlbTeams.c_str(), sizeof(cfg.mlbTeams)); strlcpy(cfg.nflTeams, s.nflTeams.c_str(), sizeof(cfg.nflTeams));
-    watch.configure(cfg);
-    active = !s.sportsOrder.isEmpty();
+    watch->configure(cfg);
+    active = enabled;
     if (settingsSeen && active && !s.sportsHome.isEmpty() && (s.sportsOrder != lastOrder || s.sportsHome != lastHome)) { settleHome = true; settleSince = now; }
     lastOrder = s.sportsOrder; lastHome = s.sportsHome; settingsSeen = true;
   }
-  if (active) watch.poll();  // the schedule task ends itself while an update check or install runs: start it again
-  if (s.sportsOrder.isEmpty() || (int32_t)(now - nextCheck) < 0) return;
+  if (active) watch->poll();  // the schedule task ends itself while an update check or install runs: start it again
+  if ((logLoaded && !enabled && !log.pending[0]) || (int32_t)(now - nextCheck) < 0) return;
   nextCheck = now + 15000;
   if (!bootDone || portalActive || welcomeMode || updateOnly || restartAt || scheduledMode[0] || WiFi.status() != WL_CONNECTED || wledBusy(now)) return;
   FirmwareUpdate::Status status; firmwareUpdate.status(status);
-  if (status.busy || status.ready) return;
+  if (status.busy || status.ready || firmwareUpdating || (retryAt && (int32_t)(now - retryAt) < 0)) return;
+  retryAt = 0;
   Preferences p;
   if (!logLoaded) {
     logLoaded = true;
     if (p.begin("ultimatrix", true)) {
       String v = p.getString("sportsLog", "");
       char target[16] = "", seen[16] = "", origin[16] = "";
-      unsigned day = 0, count = 0; long last = 0, paused = 0;
-      if (sscanf(v.c_str(), "%u,%u,%ld,%15[^,],%15[^,],%ld,%15[^,]", &day, &count, &last, target, seen, &paused, origin) >= 3) {  // "-" stands for an empty name
-        strlcpy(log.origin, origin, sizeof(log.origin));  // an empty field is not scanned: stays empty
-        log.day = day; log.count = count; log.last = last; log.pausedUntil = paused;
-        strlcpy(log.target, strcmp(target, "-") ? target : "", sizeof(log.target)); strlcpy(log.seen, strcmp(seen, "-") ? seen : "", sizeof(log.seen));
+      char pending[16] = "", from[16] = "", lastTarget[16] = "", lastSeen[16] = "", lastOrigin[16] = "";
+      unsigned day = 0, count = 0;
+      long last = 0, paused = 0, confirmedAt = 0;
+      const int fields = sscanf(v.c_str(), "%u,%u,%ld,%15[^,],%15[^,],%ld,%15[^,],%15[^,],%15[^,],%ld,%15[^,],%15[^,],%15[^,]",
+                                &day, &count, &last, target, seen, &paused, origin, pending, from, &confirmedAt, lastTarget, lastSeen, lastOrigin);
+      if (fields >= 3) {
+        const auto name = [](const char *v) { return strcmp(v, "-") ? v : ""; };
+        const bool confirming = fields == 13;
+        log.day = day; log.count = count; log.last = confirming ? confirmedAt : last; log.pausedUntil = paused;
+        strlcpy(log.target, name(confirming ? lastTarget : target), sizeof(log.target));
+        strlcpy(log.seen, name(confirming ? lastSeen : seen), sizeof(log.seen));
+        strlcpy(log.origin, name(confirming ? lastOrigin : origin), sizeof(log.origin));
+        if (confirming) {
+          strlcpy(log.pending, pending, sizeof(log.pending));
+          strlcpy(log.pendingFrom, from, sizeof(log.pendingFrom));
+        } else if (fields == 8) {  // a failed attempt stores its retry time after the legacy prefix
+          char *end = nullptr;
+          const long retry = strtol(pending, &end, 10);
+          if (!*end) log.retryAfter = retry;
+        }
       }
       p.end();
     }
@@ -1682,16 +1700,60 @@ static void sportsSwitch(uint32_t now) {
   sportsplan::parseOrder(s.sportsOrder.c_str(), plan);
   strlcpy(plan.home, !strcmp(s.sportsHome.c_str(), "previous") ? log.origin : s.sportsHome.c_str(), sizeof(plan.home));  // "previous": back to the face it switched from (none known: stay)
   plan.leadSecs = s.sportsLead * 60; plan.maxPerDay = s.sportsMax; plan.holdSecs = s.sportsHold * 60; plan.bridgeSecs = s.sportsBridge * 60;
-  sportsplan::Events events[sportsplan::SPORTS];
-  watch.events(events);
   const time_t wall = time(nullptr);
+  if (wall < 100000) return;
   auto saveLog = [&]() {
-    if (!p.begin("ultimatrix", false)) return;
-    char v[96];
-    snprintf(v, sizeof(v), "%u,%u,%ld,%s,%s,%ld,%s", (unsigned)log.day, (unsigned)log.count, (long)log.last, log.target[0] ? log.target : "-", log.seen[0] ? log.seen : "-", (long)log.pausedUntil, log.origin);
-    p.putString("sportsLog", v);
+    if (!p.begin("ultimatrix", false)) return false;
+    const auto name = [](const char *v) { return *v ? v : "-"; };
+    char v[192];
+    if (log.pending[0]) {
+      // Older faces read only the prefix. Give them the intended target and origin so they can still go home.
+      // Keep the confirmed count and append the previous state for a face that can confirm or undo the switch.
+      sportsplan::Log disk = log;
+      sportsplan::noteSwitch(disk, wall, log.pending, log.pendingFrom);
+      snprintf(v, sizeof(v), "%u,%u,%ld,%s,%s,%ld,%s,%s,%s,%ld,%s,%s,%s", (unsigned)log.day, (unsigned)log.count, (long)disk.last,
+               name(disk.target), name(disk.seen), (long)log.pausedUntil, name(disk.origin), log.pending, log.pendingFrom,
+               (long)log.last, name(log.target), name(log.seen), name(log.origin));
+    } else if (log.retryAfter > wall) {
+      snprintf(v, sizeof(v), "%u,%u,%ld,%s,%s,%ld,%s,%ld", (unsigned)log.day, (unsigned)log.count, (long)log.last,
+               name(log.target), name(log.seen), (long)log.pausedUntil, name(log.origin), (long)log.retryAfter);
+    } else {
+      snprintf(v, sizeof(v), "%u,%u,%ld,%s,%s,%ld,%s", (unsigned)log.day, (unsigned)log.count, (long)log.last,
+               name(log.target), name(log.seen), (long)log.pausedUntil, log.origin);
+    }
+    const bool saved = p.putString("sportsLog", v) != 0;
     p.end();
+    return saved;
   };
+  if (log.pending[0]) {
+    const bool switched = !strcmp(log.pending, UM_MODE_ID);
+    if (switched && FirmwareUpdate::pendingVerification()) return;
+    const sportsplan::Log before = log;
+    if (switched) sportsplan::noteSwitch(log, wall, log.pending, log.pendingFrom);
+    else log.retryAfter = wall + plan.minGapSecs;
+    log.pending[0] = 0;
+    log.pendingFrom[0] = 0;
+    if (!saveLog()) { log = before; retryAt = now + kSwitchRetryMs; return; }
+    if (!switched && plan.home[0] && !strcmp(before.pending, plan.home)) {
+      settleHome = true;
+      settleSince = now;
+    }
+    return;  // the next pass resolves the home face using the confirmed origin
+  }
+  if (!enabled || (log.retryAfter > wall && log.retryAfter - wall <= plan.minGapSecs)) return;
+  log.retryAfter = 0;
+  auto requestSwitch = [&](const char *mode) {
+    strlcpy(log.pending, mode, sizeof(log.pending));
+    strlcpy(log.pendingFrom, UM_MODE_ID, sizeof(log.pendingFrom));
+    if (saveLog() && switchFace(mode, true)) return true;
+    log.pending[0] = 0;
+    log.pendingFrom[0] = 0;
+    saveLog();
+    retryAt = now + kSwitchRetryMs;
+    return false;
+  };
+  sportsplan::Events events[sportsplan::SPORTS];
+  watch->events(events);
   if (sportsplan::noticeManual(log, events, wall, plan, UM_MODE_ID)) { saveLog(); consoleLog("[Sports] face chosen by hand: no automatic switch until the events now on are over\n"); }
   if (settleHome) {  // a new setup: the home face is where the clock belongs while nothing is on, wherever it was left
     if (!strcmp(UM_MODE_ID, plan.home) || !plan.orderCount) settleHome = false;
@@ -1702,25 +1764,21 @@ static void sportsSwitch(uint32_t now) {
         anyOn |= sportsplan::wanted(events[plan.order[i]], wall, plan, false);
       }
       if (known || now - settleSince > 300000) {  // the schedules are read (or could not be for 5 minutes)
-        settleHome = false;
         if (!anyOn && FirmwareUpdate::knownMode(plan.home)) {
-          sportsplan::noteSwitch(log, wall, plan.home, UM_MODE_ID);
-          saveLog();
-          consoleLog("[Sports] nothing is on: switching to the home face %s\n", plan.home);
-          switchFace(plan.home, true);
+          if (requestSwitch(plan.home)) {
+            settleHome = false;
+            consoleLog("[Sports] nothing is on: switching to the home face %s\n", plan.home);
+          }
           return;
         }
+        settleHome = false;
       }
     }
   }
   const char *target = sportsplan::decide(events, wall, plan, log, UM_MODE_ID);
   if (!target) { sportsStageAhead(now, wall, plan, events, log); return; }
   if (!FirmwareUpdate::knownMode(target)) return;
-  const sportsplan::Log before = log;
-  sportsplan::noteSwitch(log, wall, target, UM_MODE_ID);
-  saveLog();
-  consoleLog("[Sports] switching to %s\n", target);
-  if (!switchFace(target, true)) { log = before; saveLog(); }  // refused (busy, no memory): not counted, tried again in 15 seconds
+  if (requestSwitch(target)) consoleLog("[Sports] switching to %s\n", target);
 }
 
 // Settings > Sports > Prepare a face now: the same staging the clock does by itself ahead of an event

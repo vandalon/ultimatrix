@@ -329,7 +329,11 @@ void Ticker::task(void *self) {
     if (heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < kMinFreeBlock) {
       memoryAllocationFailures.fetch_add(1, std::memory_order_relaxed);  // tells main's guard to shed telnet and mDNS
       consoleLog("[NFL] heap too low, skipping a refresh\n");
-      vTaskDelay(pdMS_TO_TICKS(kRetryMs));
+      for (unsigned long left = kRetryMs; left && !feedsHalted();) {
+        const unsigned long slice = std::min(left, 1000UL);
+        vTaskDelay(pdMS_TO_TICKS(slice));
+        left -= slice;
+      }
       continue;
     }
     try {
