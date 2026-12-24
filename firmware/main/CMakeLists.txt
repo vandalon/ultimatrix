@@ -131,6 +131,7 @@ elseif(ULTIMATRIX_MODE STREQUAL "tetris")
     set(sport "tetris")
     list(APPEND sources
         "${root}/lib/${sport}/TetrisDigits.cpp"
+        "${root}/lib/${sport}/TetrisVariants.cpp"
         "${root}/lib/${sport}/TetrisShapes.cpp"
         "${root}/lib/${sport}/TetrisLayout.cpp"
         "${root}/clockfaces/tetris/TetrisRenderer.cpp"

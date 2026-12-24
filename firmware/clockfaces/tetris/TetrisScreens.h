@@ -15,6 +15,7 @@ class TetrisScreens {
     int hour, minute, second, day, month;
     uint32_t now;  // millis()
     bool zeroHour = false;  // 24-hour clock: an hour under 10 shows its leading 0
+    bool randomPieces = true;  // each digit falls as one of kVariants piece layouts; false: always the original one (variant 0)
   };
 
   // Start over: the date falls first, then the time
@@ -28,9 +29,11 @@ class TetrisScreens {
   uint32_t interval(bool date, int second) const;
   uint8_t stepsDue(uint32_t now, uint32_t every);
   static bool stepSlots(tetrisview::Slot (&slots)[4]);
+  uint8_t pickVariant(int digit, const tetrisview::Slot (&line)[4], int self, uint32_t now);
 
   tetrisview::Frame _frame;
   uint16_t _dateKey, _timeKey;  // what the digits were last set to (0xFFFF: nothing yet)
   uint32_t _nextStepAt;
+  uint32_t _rng;                // xorshift state for the digit variants (0: not seeded yet)
   bool _firstRun;               // the time has not fallen yet since reset(): it falls faster
 };

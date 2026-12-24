@@ -18,6 +18,7 @@ struct Slot {
   int8_t digit;    // tetris::kBlank for none
   uint8_t piece;   // pieces before this one have landed; the digit's piece count means all have
   uint8_t fall;
+  uint8_t variant; // which of the digit's kVariants piece lists it is built from
 };
 
 struct Frame {
@@ -26,7 +27,7 @@ struct Frame {
   int8_t timeX, dateX, separatorX, colonX;
   Slot time[4], date[4];
 };
-static_assert(sizeof(Frame) == 6 + 24, "Frame must have no padding: it is compared with memcmp");
+static_assert(sizeof(Frame) == 6 + 32, "Frame must have no padding: it is compared with memcmp");
 
 // Clear the panel and paint the frame; the caller flips the buffer
 void draw(MatrixPanel_I2S_DMA &display, const Frame &frame);

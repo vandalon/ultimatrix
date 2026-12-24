@@ -1242,6 +1242,7 @@ components:
         radarAirports: { type: integer, description: 'Radar face: airport dots and codes on the scope, 1 show (default), 0 hide' }
         radarCustom: { type: string, maxLength: 160, description: 'Radar face: your own airports, at most 8, comma separated, each as three letters, latitude and longitude (for example RTM 51.96 4.44). Added to the built-in list of large airports' }
         tetrisStyle: { type: integer, minimum: 0, maximum: 1, description: 'Tetris face: 0 the time and date fall in as blocks, 1 a playable game with the time, date, next piece, score and level beside the board' }
+        tetrisRandom: { type: integer, minimum: 0, maximum: 1, default: 1, description: 'Tetris face, falling digits: 1 each digit is built from one of 16 piece layouts picked at random, 0 always the same pieces' }
         tetrisLevel: { type: integer, minimum: 0, maximum: 8, description: 'Tetris game: how well the computer plays, 0 (easiest) to 8 (shown as difficulty 1 to 9)' }
         pongBackdrop: { type: integer, minimum: 0, maximum: 5, description: 'Brightness of the big clock behind the court: 0 off, 1 very dim, 2 dim, 3 medium, 4 bright, 5 brightest' }
         pongSpeed: { type: integer, minimum: 0, maximum: 4, description: 'Ball speed: 0 slowest, 1 slow, 2 normal, 3 fast, 4 fastest' }

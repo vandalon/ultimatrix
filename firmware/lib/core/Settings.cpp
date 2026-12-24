@@ -160,6 +160,7 @@ void Settings::load() {
   if (tetrisStyle > 1) tetrisStyle = 0;
   tetrisLevel = p.getUChar("tetLv", 5);
   if (tetrisLevel > 8) tetrisLevel = 5;
+  tetrisRandom = p.getBool("tetRnd", true);
   if (pongSpeed > 4) pongSpeed = 2;
   Record record{};
   bool valid = p.isKey("settingsV2") && p.getBytesLength("settingsV2") == sizeof(record) &&
@@ -274,6 +275,7 @@ bool Settings::save() {
   if (saved) p.putUChar("pongSp", pongSpeed);
   if (saved) p.putUChar("tetSt", tetrisStyle);
   if (saved) p.putUChar("tetLv", tetrisLevel);
+  if (saved) p.putBool("tetRnd", tetrisRandom);
   if (saved) p.putString("nbaTeams", nbaTeams);
   if (saved) p.putUChar("nbaTab", nbaTables);
   if (saved) p.putUChar("nbaIdle", nbaIdle);

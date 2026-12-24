@@ -24,6 +24,7 @@ struct Settings {
   uint8_t pongBackdrop = 3;
   uint8_t beatStyle = 0;
   uint8_t tetrisStyle = 0, tetrisLevel = 5;
+  bool tetrisRandom = true;
   uint8_t ghostColors[4] = {};
   uint8_t wordLang = 0;  // Time in Words: position in WORD_LANGUAGES
   uint16_t wallColor() const { return pacmancolors::wall(color); }

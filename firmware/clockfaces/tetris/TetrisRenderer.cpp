@@ -25,7 +25,7 @@ static void drawLine(MatrixPanel_I2S_DMA &display, const Slot (&slots)[4], int x
   for (int i = 0; i < 4; i++) {
     const Slot &slot = slots[i];
     if (slot.digit < 0) continue;
-    const Digit &digit = kDigits[slot.digit];
+    const Digit &digit = digitVariant(slot.digit, slot.variant);
     const int left = x + slotOffset(i);
     if (slot.piece < digit.count) {
       const Piece &piece = digit.pieces[slot.piece];

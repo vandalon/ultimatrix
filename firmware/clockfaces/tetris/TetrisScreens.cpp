@@ -22,7 +22,25 @@ void TetrisScreens::reset() {
   _frame.phase = Idle;
   _dateKey = _timeKey = 0xFFFF;
   _nextStepAt = 0;
+  _rng = 0;
   _firstRun = true;
+}
+
+// A random piece list for `digit` that no other slot of the same line with the same digit uses, so two equal digits
+// side by side (2 2) look different. Slots of other digits do not matter.
+uint8_t TetrisScreens::pickVariant(int digit, const Slot (&line)[4], int self, uint32_t now) {
+  if (_rng == 0) _rng = now * 2654435761u | 1;
+  for (int tries = 0; tries < 16; tries++) {
+    _rng ^= _rng << 13;
+    _rng ^= _rng >> 17;
+    _rng ^= _rng << 5;
+    const uint8_t v = (_rng >> 8) % kVariants;
+    bool used = false;
+    for (int j = 0; j < 4; j++)
+      if (j != self && line[j].digit == digit && line[j].variant == v) used = true;
+    if (!used) return v;
+  }
+  return 0;
 }
 
 void TetrisScreens::beginDate(const Input &in) {
@@ -32,8 +50,12 @@ void TetrisScreens::beginDate(const Input &in) {
   _frame.separatorX = layout.separatorX;
   // Only the date is on the screen while it falls; the time falls again afterwards
   for (int i = 0; i < 4; i++) {
-    _frame.date[i] = {layout.digits[i], 0, 0};
-    _frame.time[i] = {kBlank, 0, 0};
+    _frame.date[i] = {kBlank, 0, 0, 0};
+    _frame.time[i] = {kBlank, 0, 0, 0};
+  }
+  for (int i = 0; i < 4; i++) {
+    _frame.date[i].digit = layout.digits[i];
+    if (in.randomPieces && layout.digits[i] >= 0) _frame.date[i].variant = pickVariant(layout.digits[i], _frame.date, i, in.now);
   }
   _frame.colon = 0;
   _dateKey = in.month * 32 + in.day;
@@ -48,7 +70,10 @@ void TetrisScreens::beginTime(const Input &in) {
   _frame.colonX = layout.colonX;
   // Only the digits that changed fall again
   for (int i = 0; i < 4; i++)
-    if (layout.digits[i] != _frame.time[i].digit) _frame.time[i] = {layout.digits[i], 0, 0};
+    if (layout.digits[i] != _frame.time[i].digit) {
+      _frame.time[i] = {layout.digits[i], 0, 0, 0};
+      if (in.randomPieces && layout.digits[i] >= 0) _frame.time[i].variant = pickVariant(layout.digits[i], _frame.time, i, in.now);
+    }
   _frame.colon = 0;
   _timeKey = in.hour * 60 + in.minute;
   _nextStepAt = in.now + interval(false, in.second);
@@ -79,7 +104,7 @@ bool TetrisScreens::stepSlots(Slot (&slots)[4]) {
   bool falling = false;
   for (Slot &slot : slots) {
     if (slot.digit < 0) continue;
-    const Digit &digit = kDigits[slot.digit];
+    const Digit &digit = digitVariant(slot.digit, slot.variant);
     if (slot.piece >= digit.count) continue;
     if (++slot.fall > digit.pieces[slot.piece].stop) {
       slot.fall = 0;

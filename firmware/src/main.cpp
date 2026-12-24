@@ -748,7 +748,7 @@ static void settingsState() {
   json += ",\"nflTeams\":" + jsonText(s.nflTeams) + ",\"nflIdle\":" + String(s.nflIdle) + ",\"nflTables\":" + String(s.nflTables) + ",\"nflLiveOnly\":" + String(s.nflLiveOnly ? 1 : 0) + ",\"nflExtra\":" + (s.nflExtra ? "true" : "false") + ",\"nflHours\":" + String(s.nflHours) + ",\"nflMinutes\":" + String(s.nflMinutes);
 #endif
 #ifdef UM_TETRIS
-  json += ",\"tetrisStyle\":" + String(s.tetrisStyle) + ",\"tetrisLevel\":" + String(s.tetrisLevel);
+  json += ",\"tetrisStyle\":" + String(s.tetrisStyle) + ",\"tetrisLevel\":" + String(s.tetrisLevel) + ",\"tetrisRandom\":" + String(s.tetrisRandom ? 1 : 0);
 #endif
 #ifdef UM_BINARY
   json += ",\"binHours\":" + String(s.binary.hours) + ",\"binMinutes\":" + String(s.binary.minutes) + ",\"binSeconds\":" + String(s.binary.seconds) + ",\"binDay\":" + String(s.binary.day) + ",\"binMonth\":" + String(s.binary.month);
@@ -1142,6 +1142,11 @@ static void saveSettings() {
     long level = 0;
     if (!number("tetrisLevel", 0, 8, level)) { settingsResponse(400, "Choose a difficulty from the list."); return; }
     s.tetrisLevel = level;
+  }
+  if (server.hasArg("tetrisRandom")) {
+    long random = 0;
+    if (!number("tetrisRandom", 0, 1, random)) { settingsResponse(400, "Choose Random or Always the same."); return; }
+    s.tetrisRandom = random;
   }
 #endif
 #ifdef UM_PONG
@@ -2537,7 +2542,7 @@ static void nvsEraseKeys(const char *name, const char *const *keys, size_t count
 // Anything else there is left over from older firmware. Add a key here when the code starts storing a new one.
 static const char *const kKnownKeys[] = {
   "usagePing", "pingDay", "rotCal", "rotSet", "welcomeHidden", "welcomePending", "onboarded", "setupWifi", "setupRefresh", "adminPin",                                 // main.cpp
-  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "dither", "birthdays", "sports", "sportsLog", "pongBg", "beatSt", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radUnits", "radAirp", "locMan", "wifiLoc", "locWifi", "locNet", "radMin", "radMax", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv",                        // Settings.cpp
+  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "dither", "birthdays", "sports", "sportsLog", "pongBg", "beatSt", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radUnits", "radAirp", "locMan", "wifiLoc", "locWifi", "locNet", "radMin", "radMax", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv", "tetRnd",                        // Settings.cpp
   "mqOn", "mqCam", "mqHost", "mqPort", "mqUser", "mqPass",                                                                 // Mqtt.cpp
   "wledS", "wledP", "wledT", "searchId", "searchTok",                                                                                    // WledState.cpp
   "haCfg", "haTile4", "haTile5", "haTile6", "haWasher", "haMedia", "haTok", "haEn", "haBarV", "haIcnV", "haWeather", "haOrder", "haPhono", "haNoInfo", "haCover", "haWeeks", "haExport", "haThin",  // HaConfig.cpp

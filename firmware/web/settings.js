@@ -462,7 +462,7 @@ async function load() {
     if (arcade && !pacman) {   // no colours and no Bluetooth controller (yet) on these faces, and their own instructions
       for (const node of document.querySelectorAll('[data-pacman] > :not(#play):not(#pong-opts):not(#pong-speed):not(#pong-level):not(#tet-style):not(#tet-level):not(#pong-date):not(#pong-day):not(#arc-colors):not(#arc-play-h):not(#arc-clock-h), #pad-status, #pad-power')) node.hidden = true;
       document.querySelector('#pad-power').closest('.row').hidden = true;
-      document.querySelector('#pong-opts').hidden = data.mode !== 'Pong'; document.querySelector('#pong-speed').hidden = data.mode !== 'Pong'; document.querySelector('#pong-level').hidden = data.mode !== 'Pong'; document.querySelector('#tet-style').hidden = !tetris; document.querySelector('#tet-level').hidden = !tetris;
+      document.querySelector('#pong-opts').hidden = data.mode !== 'Pong'; document.querySelector('#pong-speed').hidden = data.mode !== 'Pong'; document.querySelector('#pong-level').hidden = data.mode !== 'Pong'; document.querySelector('#tet-style').hidden = !tetris; document.querySelector('#tet-random').hidden = !tetris; document.querySelector('#tet-level').hidden = !tetris;
       document.querySelector('#play > .hint').textContent = plumber
         ? 'Open the full-screen controller: touch and drag anywhere to walk (drag all the way to run). Tap to jump, or flick up while you hold, or tap with a second finger. The arrow keys or A D walk, down stops, up or the space bar jumps. Jump on a Goomba, collect coins and mushrooms, and jump the pipe and the ledge. The clock keeps the time, and plays again after a minute without a move, or when your game ends.'
         : tetris
