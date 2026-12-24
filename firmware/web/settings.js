@@ -140,7 +140,8 @@ async function sportsPlan() {
   try { d = await (await fetch('/api/sports', { cache: 'no-store' })).json(); } catch (_) { box.textContent = 'The clock did not answer.'; return; }
   if (!d.order.length) { box.textContent = 'Tick a sport above to see what the clock will switch to.'; return; }
   const names = Object.fromEntries(SPORTS), rows = [];
-  d.order.forEach((id, rank) => (d.sports[id]?.events || []).forEach(e => rows.push({ id, rank, ...e })));
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');  // event names come from the feeds and go into innerHTML below
+  d.order.forEach((id, rank) => (d.sports[id]?.events || []).forEach(e => rows.push({ id, rank, ...e, n: esc(e.n) })));
   rows.sort((a, b) => a.s - b.s || a.rank - b.rank);
   const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   // A start further than a week away shows its date instead of the weekday, the time below it in the table
@@ -174,10 +175,10 @@ async function sportsPlan() {
     o.textContent = o.dataset.label + (ready ? ' (ready)' : '');
     o.style.fontWeight = ready ? 'bold' : '';
   });
-  const seasons = d.order.filter(id => !upcoming(id) && d.sports[id]?.next > d.now).map(id => names[id] + ' ' + (d.sports[id].nextName ? d.sports[id].nextName + ', ' : '') + time(d.sports[id].next));
+  const seasons = d.order.filter(id => !upcoming(id) && d.sports[id]?.next > d.now).map(id => names[id] + ' ' + (d.sports[id].nextName ? esc(d.sports[id].nextName) + ', ' : '') + time(d.sports[id].next));
   const checked = Math.max(0, ...Object.values(d.sports).map(x => x.checked || 0));
   box.innerHTML = (lines.length ? '<table class="plan"><thead><tr><th>Sport</th><th>What</th><th>Starts</th><th>Plan</th></tr></thead><tbody>' + lines.join('') + '</tbody></table>' : 'Nothing found yet. The clock reads the schedules every few minutes.')
-    + (seasons.length ? '<small>Next season: ' + seasons.join('; ') + '.</small> ' : '') + '<small>' + (checked ? 'Schedules read ' + time(checked) + '. ' : '') + d.today + ' of ' + d.max + ' automatic switches used today. ' + (d.spare ? 'Ready in the spare slot: ' + (SPORTS.find(s => s[0] === d.spare)?.[1] || d.spare) + ' (a switch to it takes seconds).' : 'Nothing is prepared in the spare slot yet.') + (d.home ? '' : ' No home face: the clock stays on the sport face after the event.') + '</small>';
+    + (seasons.length ? '<small>Next season: ' + seasons.join('; ') + '.</small> ' : '') + '<small>' + (checked ? 'Schedules read ' + time(checked) + '. ' : '') + d.today + ' of ' + d.max + ' automatic switches used today. ' + (d.spare ? 'Ready in the spare slot: ' + (SPORTS.find(s => s[0] === d.spare)?.[1] || esc(d.spare)) + ' (a switch to it takes seconds).' : 'Nothing is prepared in the spare slot yet.') + (d.home ? '' : ' No home face: the clock stays on the sport face after the event.') + '</small>';
 }
 // Progress of a face being prepared (also one the clock started by itself): message and bar under the button, the list locked meanwhile
 let prepTimer = 0, prepSeenBusy = false, prepWatchUntil = 0;

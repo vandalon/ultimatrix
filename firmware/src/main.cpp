@@ -3064,7 +3064,7 @@ void loop() {
     }
   }
   // Without a known location (the first start) the face waits a few seconds for the lookup, so it does not start in the wrong zone
-  bool geoHold = !Settings::getInstance()->hasLocation && !geoSettled && now - geoStartedAt < 6000 && geoState.load() != 2;
+  bool geoHold = !Settings::getInstance()->hasLocation && !geoSettled && (int32_t)(now - geoStartedAt) < 6000 && geoState.load() != 2;  // signed: startGeo() can set geoStartedAt after this pass read now
   static bool updateTimeStarted = false;
   if (updateOnly && !updateTimeStarted && !portalActive && WiFi.status() == WL_CONNECTED) {  // the signed manifest needs the time
     auto &s = *Settings::getInstance();

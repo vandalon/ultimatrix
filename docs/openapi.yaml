@@ -878,9 +878,10 @@ paths:
     get:
       tags: [WLED]
       summary: WLED WebSocket
-      description: WebSocket upgrade for live WLED state.
+      description: WebSocket upgrade for live WLED state. A request with an `Origin` header that is not the clock's own address is refused; a client that sends no `Origin` (the WLED app) is accepted.
       responses:
         '101': { description: Switching protocols }
+        '403': { description: Cross-site request refused }
   /gifs:
     get: { tags: [Canvas], summary: GIF loader page (HTML), responses: { '200': { description: HTML page, content: { text/html: { schema: { type: string } } } } } }
   /canvas:

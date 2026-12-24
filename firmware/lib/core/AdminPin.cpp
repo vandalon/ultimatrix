@@ -107,8 +107,9 @@ int login(const char *pin, char token[33], uint32_t &waitSeconds) {
   Preferences prefs;
   bool have = prefs.begin(kNamespace, true) && prefs.getBytes(kKey, blob, kBlob) == kBlob;
   prefs.end();
-  digest(blob, pin ? pin : "", test);
-  if (have && same(test, blob + kSalt, kHash)) { failures = 0; issue(token); return 0; }
+  const bool format = pin && validFormat(pin);  // digest() has room for 8 characters: any other text is a wrong PIN
+  if (format) digest(blob, pin, test);
+  if (have && format && same(test, blob + kSalt, kHash)) { failures = 0; issue(token); return 0; }
   if (++failures >= kFreeTries) {
     int shift = (failures - kFreeTries) / kFreeTries;
     uint32_t seconds = 30UL << (shift > 7 ? 7 : shift);  // 30 s, 60 s ... capped at an hour

@@ -378,7 +378,7 @@ void Mqtt::applyCommand(const Command &command, Settings &s) {
 #endif
     case E_FACE:
       for (const FaceChoice &face : kFaces) if (!strcmp(value, face.label)) {
-        if (strcmp(face.mode, UM_MODE_NAME) && _hooks.switchFace) _hooks.switchFace(face.mode);
+        if (strcmp(face.mode, UM_MODE_ID) && _hooks.switchFace) _hooks.switchFace(face.mode);
         return;
       }
       return;
@@ -677,7 +677,7 @@ void Mqtt::publishState(uint32_t now) {
     if (cpu.display >= 0) out.add("\"display_cpu\":%d,", cpu.display);
     else out.add("\"display_cpu\":null,");
     const char *effect = UM_MODE_NAME;
-    for (const FaceChoice &face : kFaces) if (!strcmp(face.mode, UM_MODE_NAME)) { effect = face.label; break; }
+    for (const FaceChoice &face : kFaces) if (!strcmp(face.mode, UM_MODE_ID)) { effect = face.label; break; }
     out.add("\"face\":\"%s\",\"wifi_signal\":%d,\"free_memory\":%u}", effect, (int)WiFi.RSSI(), (unsigned)(ESP.getFreeHeap() / 1024));
     snprintf(topic, sizeof(topic), "%s/state", _base);
     if (publish(topic, json.get(), true)) { _stateDue = false; _stateAt = now; _stateSignature = sig; }

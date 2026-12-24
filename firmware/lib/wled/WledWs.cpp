@@ -34,6 +34,11 @@ void sendFrame(uint8_t opcode, const uint8_t *data, size_t length) {
 void handshake() {
   const String key = srv->header("Sec-WebSocket-Key");
   if (key.isEmpty()) { srv->send(400, "text/plain", "WebSocket only"); return; }
+  const String origin = srv->header("Origin");   // a page on another site must not control the effects (an app sends no Origin)
+  if (origin.length()) {
+    const int scheme = origin.indexOf("://");
+    if (scheme < 0 || !origin.substring(scheme + 3).equalsIgnoreCase(srv->hostHeader())) { srv->send(403, "text/plain", "Cross-site request refused."); return; }
+  }
   const String text = key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
   uint8_t digest[20];
   mbedtls_sha1((const uint8_t *)text.c_str(), text.length(), digest);
