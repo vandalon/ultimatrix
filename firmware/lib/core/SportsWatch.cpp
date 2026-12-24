@@ -538,10 +538,11 @@ time_t SportsWatch::refreshFootball(const Config &cfg, time_t now) {
     if (wide) {
       struct tm from, to;
       const time_t end = now + 28 * 86400;
-      gmtime_r(&now, &from); gmtime_r(&end, &to);
-      char first[12], last[12];
-      if (!strftime(first, sizeof(first), "%Y%m%d", &from) || !strftime(last, sizeof(last), "%Y%m%d", &to)) return;
-      snprintf(dates, sizeof(dates), "?dates=%s-%s", first, last);
+      if (!gmtime_r(&now, &from) || !gmtime_r(&end, &to) || from.tm_year < -1900 || to.tm_year > 8099) return;
+      // ESPN needs only UTC digits. Keep the general-purpose date formatter out of small images.
+      const unsigned first = (from.tm_year + 1900) * 10000u + (from.tm_mon + 1) * 100u + from.tm_mday;
+      const unsigned last = (to.tm_year + 1900) * 10000u + (to.tm_mon + 1) * 100u + to.tm_mday;
+      snprintf(dates, sizeof(dates), "?dates=%08u-%08u", first, last);
     }
     uint8_t index = 0;
     for (const char *p = cfg.leagues; *p && index < kFootballLeagues && keepReading();) {
