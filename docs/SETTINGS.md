@@ -64,6 +64,8 @@ telnet ultimatrix.local
 
 It accepts one client at a time and has no password or encryption. Enable it only on a network you trust. It follows the same **Who may open the clock** setting as the settings pages.
 
+When enabled, the console checks available memory once a second while running or waiting for memory to free up. If the readings stay low for three seconds, the console closes until enough memory is free. An allocation failure can also close it immediately. The console pauses while the clock prepares a face update or loads an album cover.
+
 Use `help` for the available commands. Shared commands include `status`, `heap`, `log on`, `log off`, `reboot`, `update`, `update-status`, `birthday` and `quit`. Arrow-key history and tab completion are supported; `q` or Ctrl-D on an empty line closes the session.
 
 Mario and Luigi add `world list` and `world <name>`.

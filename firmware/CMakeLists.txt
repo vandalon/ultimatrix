@@ -36,6 +36,7 @@ idf_build_set_property(COMPILE_DEFINITIONS "WEBSERVER_MAX_HEADER_WAIT=3000" APPE
 # request for HTTP_MAX_DATA_WAIT (5 s, a hard #define in the library): a page switch is sometimes five seconds slow. Drop silent clients sooner.
 idf_build_set_property(COMPILE_DEFINITIONS "HTTP_MAX_DATA_WAIT=250" APPEND)
 project(ultimatrix)
+include(mdns-stop.cmake)
 # The library defines HTTP_MAX_DATA_WAIT without #ifndef: make it overridable (idempotent, runs after the component manager has fetched it).
 set(_ws_header "${CMAKE_CURRENT_LIST_DIR}/managed_components/espressif__arduino-esp32/libraries/WebServer/src/WebServer.h")
 if(EXISTS "${_ws_header}")

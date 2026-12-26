@@ -927,7 +927,7 @@ static uint32_t wifiRetryAt = 0;
 static bool wifiFound = false;
 static float wifiLatitude = 0, wifiLongitude = 0;
 
-static void wifiLocateTask(void *) {
+static void locateWifi() {
   wifiFound = false;
   const int found = WiFi.scanNetworks(false, false, false, 300);
   String payload;
@@ -970,6 +970,10 @@ static void wifiLocateTask(void *) {
       }
     }
   } else consoleLog("[LOCATE] only %d usable Wi-Fi networks\n", used);
+}
+
+static void wifiLocateTask(void *) {
+  locateWifi();  // release the scan payload and clients before deleting the task
   wifiState = 2;
   vTaskDelete(nullptr);
 }
@@ -2510,22 +2514,35 @@ static void background() {
     updateChecking = check.checking || preparing || cover;
     if (preparing) loopstall::pause();
     if (updateChecking && mdnsStarted) { MDNS.end(); mdnsStarted = false; mdnsRetryAt = now; }  // restarts by itself once the check is over
-    if ((preparing || cover) && telnetStarted) { telnet.stop(); telnetStarted = false; telnetLow = true; }  // and comes back by itself once memory is free
-  }
-  {  // telnet needs heap of its own: it goes while memory is short and comes back once there is room again
+    const bool telnetPaused = preparing || cover;
+    if (telnetPaused && telnetStarted) { telnet.stop(); telnetStarted = false; telnetLow = true; }
+    const bool telnetWanted = !telnetPaused && Settings::getInstance()->telnet && !btMode();
+    // Finding the largest block walks the heaps under their locks. Check only
+    // while serving Telnet or waiting for enough memory to bring it back.
+    static bool heapChecked = false, memoryLow = false;
+    static uint32_t lastHeapCheck = 0;
     static uint32_t lowSince = 0;
-    const size_t dataFree = heap_caps_get_free_size(MALLOC_CAP_8BIT), dataBlock = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
-    if (telnetLow) {
-      if (dataFree >= 30000 && dataBlock >= 14000) { telnetLow = false; lowSince = 0; }
-    } else if (telnetStarted && (dataFree < 20000 || dataBlock < 8000)) {
-      if (!lowSince) lowSince = now;
-      else if ((int32_t)(now - lowSince) >= 3000) {  // short dips do not count
-        telnet.stop(); telnetStarted = false; telnetLow = true; lowSince = 0;
-        Serial.printf("[Memory] telnet stopped while memory is short (free=%u largest=%u)\n", (unsigned)dataFree, (unsigned)dataBlock);
+    const uint32_t heapNow = millis();
+    if (!telnetWanted || !telnetStarted) memoryLow = false;
+    if (telnetWanted && (telnetStarted || telnetLow) && (!heapChecked || heapNow - lastHeapCheck >= 1000)) {
+      heapChecked = true;
+      lastHeapCheck = heapNow;
+      const size_t dataFree = heap_caps_get_free_size(MALLOC_CAP_8BIT);
+      const size_t dataBlock = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+      if (telnetLow) {
+        if (dataFree >= 30000 && dataBlock >= 14000) telnetLow = false;
+      } else if (dataFree < 20000 || dataBlock < 8000) {
+        if (!memoryLow) { memoryLow = true; lowSince = heapNow; }
+        else if (heapNow - lowSince >= 3000) {  // short dips do not count
+          telnet.stop(); telnetStarted = false; telnetLow = true; memoryLow = false;
+          Serial.printf("[Memory] telnet stopped while memory is short (free=%u largest=%u)\n", (unsigned)dataFree, (unsigned)dataBlock);
+        }
+      } else {
+        memoryLow = false;
       }
-    } else lowSince = 0;
+    }
+    if (telnetWanted && !telnetStarted && face && !telnetLow) { telnetStarted = true; telnet.begin(telnetCommand, UM_TELNET_COMMON_HELP UM_TELNET_HELP); }
   }
-  if (!telnetStarted && face && !telnetLow && !btMode() && Settings::getInstance()->telnet) { telnetStarted = true; telnet.begin(telnetCommand, UM_TELNET_COMMON_HELP UM_TELNET_HELP); }
   if (!portalActive && WiFi.status() == WL_CONNECTED && !mdnsStarted && (int32_t)(now - mdnsRetryAt) >= 0) startMdns();
   if (!portalActive && WiFi.status() == WL_CONNECTED) watchMdns(now);
 #ifdef UM_WLED_OVERLAY

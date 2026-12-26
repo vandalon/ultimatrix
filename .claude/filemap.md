@@ -17,6 +17,7 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 17 clock fa
 
 ## firmware/
 - CMakeLists.txt, main/idf_component.yml: ESP-IDF project and Arduino dependency
+- mdns-stop.cmake: builds a patched mDNS stop routine without changing the downloaded component
 - main/CMakeLists.txt: mode/source selection, generated timezone table, embedded web assets; MotoGP selects the F1 face
 - components/clock-libraries/CMakeLists.txt: vendored display/Wi-Fi libraries and shared panel colour-depth setting; picks the panel bus per chip (I2S, or LCD_CAM on ESP32-S3)
 - partitions.csv, sdkconfig.defaults, dependencies.lock: partition table, IDF config, deps
