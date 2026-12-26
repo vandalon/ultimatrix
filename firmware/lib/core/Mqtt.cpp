@@ -28,6 +28,16 @@ constexpr uint32_t kSaveDelayMs = 30000;   // commands from automations change s
 constexpr uint32_t kStateEveryMs = 60000;
 constexpr uint32_t kLightEveryMs = 10000;  // the diagnostics move all the time, so state goes out at most this often
 constexpr size_t kPayload = 1024;
+constexpr uint32_t kReconnectMs = 15000;
+constexpr uint32_t kLinkStack = 4096, kConnectWindowMs = 30000;
+#if defined(CONFIG_MQTT_USE_CORE_0)
+constexpr BaseType_t kLinkCore = 0;
+#elif defined(CONFIG_MQTT_USE_CORE_1)
+constexpr BaseType_t kLinkCore = 1;
+#else
+constexpr BaseType_t kLinkCore = tskNO_AFFINITY;
+#endif
+constexpr UBaseType_t kLinkPriority = 1, kMqttPriority = 2;
 
 struct Color { const char *name; uint16_t rgb; };
 constexpr Color kColors[] = {{"white", 0xFFFF}, {"red", 0xF800}, {"green", 0x07E0}, {"blue", 0x041F}, {"yellow", 0xFFE0},
@@ -196,53 +206,72 @@ bool Mqtt::save(const Config &next) {
   p.end();
   if (!ok) return false;
   _cfg = next;
+  _taskRetryAt = 0;
   _restart = true;
-  _error[0] = 0;
+  _error = Error::None;
   return true;
 }
 
+bool Mqtt::connected() const {
+  return _linkWanted && !_restart && _activeRequest.load() == _request.load() && _connected.load();
+}
+
 void Mqtt::status(char *out, size_t size) const {
-  if (!_cfg.enabled) snprintf(out, size, "Off.");
-  else if (!_cfg.host[0]) snprintf(out, size, "Enter the broker address.");
-  else if (_connected.load()) snprintf(out, size, "Connected to %s.", _cfg.host);
-  else if (_error[0]) snprintf(out, size, "%s", _error);
-  else snprintf(out, size, "Connecting to %s…", _cfg.host);
+  if (!_cfg.enabled) { snprintf(out, size, "Off."); return; }
+  if (!_cfg.host[0]) { snprintf(out, size, "Enter the broker address."); return; }
+  if (connected()) { snprintf(out, size, "Connected to %s.", _cfg.host); return; }
+  if (!_restart && _activeRequest.load() == _request.load()) {
+    const char *error = nullptr;
+    switch (_error.load()) {
+      case Error::Memory: error = "Not enough memory to connect."; break;
+      case Error::Start: error = "Could not start the MQTT client."; break;
+      case Error::Credentials: error = "The broker refused the username or password."; break;
+      case Error::Refused: error = "The broker refused the connection."; break;
+      case Error::Transport: error = "Cannot reach the broker. Check the address and port."; break;
+      case Error::None: break;
+    }
+    if (error) { snprintf(out, size, "%s", error); return; }
+  }
+  snprintf(out, size, "Connecting to %s…", _cfg.host);
 }
 
 void Mqtt::onEvent(void *self, esp_event_base_t, int32_t id, void *data) {
   static_cast<Mqtt *>(self)->handle(id, static_cast<esp_mqtt_event_handle_t>(data));
 }
 
-// Runs in the esp-mqtt task: keep it short, and leave the work to poll()
+// ESP-MQTT holds its API lock during callbacks. A failed write can also call this from the link task.
 void Mqtt::handle(int32_t id, esp_mqtt_event_handle_t event) {
   switch (id) {
     case MQTT_EVENT_CONNECTED: {
+      if (_activeRequest.load() != _request.load()) break;
       char filter[40];
       snprintf(filter, sizeof(filter), "%s/+/set", _base);
-      esp_mqtt_client_subscribe_single(_client, filter, 0);
-      _error[0] = 0;
-      _displayDue = true;
+      if (esp_mqtt_client_subscribe_single(event->client, filter, 0) < 0) {
+        _error = Error::Start;
+        _disconnected = true;
+        break;
+      }
+      _error = Error::None;
       _screenSent = false;
-      _canvasRefresh = true;
-      _step = 1;  // 0 is idle; the discovery messages follow from poll()
+      _session.fetch_add(1);
       _connected = true;
       break;
     }
     case MQTT_EVENT_DISCONNECTED:
-      _pixels.cancelReceive();
-      { std::lock_guard<std::mutex> guard(_lock); _bigIncoming.reset(); }
       _connected = false;
+      _disconnected = true;
       break;
     case MQTT_EVENT_ERROR:
       if (event->error_handle->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
-        int code = event->error_handle->connect_return_code;
-        strlcpy(_error, code == MQTT_CONNECTION_REFUSE_BAD_USERNAME || code == MQTT_CONNECTION_REFUSE_NOT_AUTHORIZED
-                            ? "The broker refused the username or password." : "The broker refused the connection.", sizeof(_error));
+        const int code = event->error_handle->connect_return_code;
+        _error = code == MQTT_CONNECTION_REFUSE_BAD_USERNAME || code == MQTT_CONNECTION_REFUSE_NOT_AUTHORIZED
+                     ? Error::Credentials : Error::Refused;
       } else if (event->error_handle->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT) {
-        strlcpy(_error, "Cannot reach the broker. Check the address and port.", sizeof(_error));
+        _error = Error::Transport;
       }
       break;
     case MQTT_EVENT_DATA: {
+      if (!_connected.load() || _activeRequest.load() != _request.load()) break;
       if (event->current_data_offset != 0) {
         if (_bigIncoming) receiveBigNotice(event, false); else _pixels.receive(event, false);
         break;
@@ -256,6 +285,7 @@ void Mqtt::handle(int32_t id, esp_mqtt_event_handle_t event) {
       {
         std::lock_guard<std::mutex> guard(_lock);
         _bigIncoming.reset();
+        _bigImage.reset();
       }
       char noticeTopic[48]; snprintf(noticeTopic, sizeof(noticeTopic), "%s/notify/set", _base);
       if (event->topic_len == (int)strlen(noticeTopic) && !memcmp(event->topic, noticeTopic, event->topic_len) &&
@@ -297,56 +327,183 @@ void Mqtt::handle(int32_t id, esp_mqtt_event_handle_t event) {
   }
 }
 
-void Mqtt::start() {
+bool Mqtt::requestLink(bool wanted, uint32_t now) {
+  if (_linkWanted && !wanted) _restart = true;  // remember a Wi-Fi loss even if the mailbox is busy
+  if (wanted == _linkWanted && !_restart) return true;
+  if (wanted && _taskRetryAt && (int32_t)(now - _taskRetryAt) < 0) return false;
+  std::unique_lock<std::mutex> guard(_wireLock, std::try_to_lock);
+  if (!guard.owns_lock()) return false;
+  if (wanted && !_wireTask &&
+      xTaskCreatePinnedToCore(wireTask, "mqttLink", kLinkStack, this, kLinkPriority, &_wireTask, kLinkCore) != pdPASS) {
+    _error = Error::Memory;
+    _taskRetryAt = (now + kReconnectMs) | 1;
+    _restart = false;
+    return false;
+  }
+  _wantedConfig = wanted ? _cfg : Config{};
+  _linkWanted = wanted;
+  _request.fetch_add(1);
+  _error = Error::None;
+  _restart = false;
+  _taskRetryAt = 0;
+  if (_wireTask) xTaskNotifyGive(_wireTask);
+  return true;
+}
+
+void Mqtt::wireTask(void *self) {
+  static_cast<Mqtt *>(self)->runLink();
+  vTaskDelete(nullptr);
+}
+
+void Mqtt::runLink() {
+  Config config;
+  uint32_t request = _activeRequest.load(), retryAt = 0, connectBy = 0;
+  for (;;) {
+    Publication message;
+    bool changed = false;
+    {
+      std::lock_guard<std::mutex> guard(_wireLock);
+      const uint32_t desired = _request.load();
+      if (desired != request) {
+        config = _wantedConfig;
+        request = desired;
+        changed = true;
+      }
+      if (!config.enabled && !_client) {
+        _outgoing = Publication{};
+        _txBusy = false;
+        _activeRequest = request;
+        _wireTask = nullptr;
+        return;
+      }
+      if (_outgoing.topic[0]) {
+        message = std::move(_outgoing);
+        _outgoing.topic[0] = 0;
+      }
+    }
+    if (changed) {
+      stop();
+      _activeRequest = request;
+      retryAt = connectBy = 0;
+    }
+    if (_connected.load()) connectBy = 0;
+    const bool lost = _disconnected.exchange(false);
+    if (lost || (connectBy && (int32_t)(millis() - connectBy) >= 0)) {
+      // The SDK can exit before the first event if setting up the transport runs out of memory.
+      if (!lost && _error.load() == Error::None) _error = Error::Transport;
+      stop();
+      connectBy = 0;
+      retryAt = (millis() + kReconnectMs) | 1;
+    }
+    if (message.topic[0]) {
+      if (!changed && _client && _connected.load() && request == _request.load() &&
+          message.session == _session.load()) {
+        // QoS 0, as before. A synchronous write here leaves no application messages in the SDK outbox.
+        if (esp_mqtt_client_publish(_client, message.topic, message.payload ? message.payload.get() : "",
+                                    message.size, 0, message.retain) < 0) {
+          if (_connected.load()) _error = Error::Transport;
+          _disconnected = true;
+        }
+      }
+      message.payload.reset();
+      _txBusy = false;
+    }
+    if (!config.enabled || request != _request.load()) continue;
+    if (!_client && (!retryAt || (int32_t)(millis() - retryAt) >= 0)) {
+      start(config);
+      if (_client) connectBy = (millis() + kConnectWindowMs) | 1;
+      else retryAt = (millis() + kReconnectMs) | 1;
+    }
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(100));
+  }
+}
+
+void Mqtt::start(const Config &config) {
   char status[40], clientId[24];
   snprintf(status, sizeof(status), "%s/status", _base);
   snprintf(clientId, sizeof(clientId), "ultimatrix-%s", _id);
   esp_mqtt_client_config_t cfg = {};
-  cfg.broker.address.hostname = _cfg.host;
-  cfg.broker.address.port = _cfg.port;
+  cfg.broker.address.hostname = config.host;
+  cfg.broker.address.port = config.port;
   cfg.broker.address.transport = MQTT_TRANSPORT_OVER_TCP;
-  if (_cfg.user[0]) {
-    cfg.credentials.username = _cfg.user;
-    cfg.credentials.authentication.password = _cfg.pass;
+  if (config.user[0]) {
+    cfg.credentials.username = config.user;
+    cfg.credentials.authentication.password = config.pass;
   }
   cfg.credentials.client_id = clientId;
   cfg.session.last_will.topic = status;
   cfg.session.last_will.msg = "offline";
   cfg.session.last_will.retain = true;
   cfg.session.keepalive = 60;
-  cfg.network.reconnect_timeout_ms = 15000;
+  // The link task starts a fresh client after loss. A write waiting for the old client's API lock
+  // cannot spill into a reconnected session.
+  cfg.network.disable_auto_reconnect = true;
   cfg.network.timeout_ms = 5000;
   cfg.task.stack_size = 4096;
-  cfg.task.priority = 2;
+  // In IDF 5.5.5 the MQTT task sets run before taking the API lock. Run it at a higher
+  // priority on a compatible core so it enters before the link task can destroy it.
+  cfg.task.priority = kMqttPriority;
   cfg.buffer.size = 1024;
   cfg.buffer.out_size = 1024;
   _client = esp_mqtt_client_init(&cfg);  // copies the strings it is given
-  if (!_client) { strlcpy(_error, "Not enough memory to connect.", sizeof(_error)); return; }
-  esp_mqtt_client_register_event(_client, MQTT_EVENT_ANY, onEvent, this);
-  if (esp_mqtt_client_start(_client) != ESP_OK) {
+  if (!_client) { _error = Error::Memory; return; }
+  if (esp_mqtt_client_register_event(_client, MQTT_EVENT_ANY, onEvent, this) != ESP_OK ||
+      esp_mqtt_client_start(_client) != ESP_OK) {
     esp_mqtt_client_destroy(_client);
     _client = nullptr;
-    strlcpy(_error, "Could not start the MQTT client.", sizeof(_error));
-    return;
+    _error = Error::Start;
   }
-  _stateDue = _updateDue = true;
+}
+
+void Mqtt::discardIncoming() {
+  _pixels.cancelReceive(true);
+  std::lock_guard<std::mutex> guard(_lock);
+  _queued = 0;
+  _hasNotice = false;
+  _bigIncoming.reset();
+  _bigImage.reset();
+  _bigPending.reset();
+  _bigImagePending.reset();
+  _holdNoticeUntil = 0;
 }
 
 void Mqtt::stop() {
   if (!_client) return;
-  if (_connected.load()) {  // a clean goodbye does not trigger the last will, so say it
+  if (_connected.exchange(false)) {  // a clean goodbye does not trigger the last will, so say it
     char status[40];
     snprintf(status, sizeof(status), "%s/status", _base);
     esp_mqtt_client_publish(_client, status, "offline", 0, 0, 1);
   }
   esp_mqtt_client_destroy(_client);
   _client = nullptr;
-  _connected = false;
-  _step = 0;
+  _disconnected = false;
+  discardIncoming();
+}
+
+bool Mqtt::canPublish() const {
+  return connected() && _renderSession == _session.load() && !_txBusy.load() && !_disconnected.load();
 }
 
 bool Mqtt::publish(const char *topic, const char *payload, bool retain) {
-  return esp_mqtt_client_enqueue(_client, topic, payload, 0, 0, retain, true) >= 0;
+  if (!canPublish()) return false;
+  const size_t size = strlen(payload);
+  std::unique_ptr<char[]> copy(size ? new (std::nothrow) char[size + 1] : nullptr);
+  if (size && !copy) return false;
+  if (size) memcpy(copy.get(), payload, size + 1);
+  return publish(topic, std::move(copy), size, retain);
+}
+
+bool Mqtt::publish(const char *topic, std::unique_ptr<char[]> payload, size_t size, bool retain) {
+  std::unique_lock<std::mutex> guard(_wireLock, std::try_to_lock);
+  if (!guard.owns_lock() || !_wireTask || !canPublish()) return false;
+  strlcpy(_outgoing.topic, topic, sizeof(_outgoing.topic));
+  _outgoing.payload = std::move(payload);
+  _outgoing.size = size;
+  _outgoing.session = _renderSession;
+  _outgoing.retain = retain;
+  _txBusy = true;  // stays occupied until the write returns
+  xTaskNotifyGive(_wireTask);
+  return true;
 }
 
 // The Face select: the label Home Assistant shows and the mode name the updater knows
@@ -428,7 +585,9 @@ void Mqtt::applyCommand(const Command &command, Settings &s) {
 void Mqtt::receiveBigNotice(esp_mqtt_event_handle_t event, bool first) {
   constexpr size_t kBigMax = 12288;
   if (first) {
-    if (event->retain || event->total_data_len > (int)kBigMax || _bigPending) {
+    bool pending;
+    { std::lock_guard<std::mutex> guard(_lock); pending = bool(_bigPending); }
+    if (event->retain || event->total_data_len > (int)kBigMax || pending) {
       consoleLog("[Notice] Notification with picture refused: retained, busy or too large\n"); return;
     }
     // Reserve the picture and the receive buffer together. If the heap is too full, park the feeds (poll() does it) and
@@ -439,14 +598,16 @@ void Mqtt::receiveBigNotice(esp_mqtt_event_handle_t event, bool first) {
     // Always park the feeds for a picture: they hold the memory the decoding and the notice need. Give them up to 2 s.
     _holdNoticeUntil = (millis() + 30000) | 1;
     notice::holdFeeds(notice::HOLD_MQTT_NOTICE, true);
-    for (int i = 0; i < 40 && !reapFeedTasks(); i++) vTaskDelay(pdMS_TO_TICKS(50));
+    for (int i = 0; i < 40 && !reapFeedTasks(); i++) {
+      if (_activeRequest.load() != _request.load()) return;
+      vTaskDelay(pdMS_TO_TICKS(50));
+    }
     for (int i = 0; i < 200; i++) {
+      if (_activeRequest.load() != _request.load()) return;
       image.reset(new (std::nothrow) notice::Image);
       buffer.reset(image ? new (std::nothrow) char[event->total_data_len + 1] : nullptr);
       if (buffer) break;
       image.reset();
-      // The esp-mqtt client holds its API lock while this handler runs, so the clock loop (and poll()) can be stuck on a
-      // publish: park the feeds from here, and keep reaping them as they stop.
       _holdNoticeUntil = (millis() + 30000) | 1;
       notice::holdFeeds(notice::HOLD_MQTT_NOTICE, true);
       vTaskDelay(pdMS_TO_TICKS(50));
@@ -465,7 +626,7 @@ void Mqtt::receiveBigNotice(esp_mqtt_event_handle_t event, bool first) {
   std::lock_guard<std::mutex> guard(_lock);
   if (!_bigIncoming) return;
   if (event->current_data_offset != (int)_bigGot || event->total_data_len != (int)_bigSize ||
-      event->data_len < 0 || size_t(event->data_len) > _bigSize - _bigGot) { _bigIncoming.reset(); return; }
+      event->data_len < 0 || size_t(event->data_len) > _bigSize - _bigGot) { _bigIncoming.reset(); _bigImage.reset(); return; }
   memcpy(_bigIncoming.get() + _bigGot, event->data, event->data_len);
   _bigGot += event->data_len;
   if (_bigGot == _bigSize) { _bigIncoming[_bigSize] = 0; _bigPending = std::move(_bigIncoming); _bigImagePending = std::move(_bigImage); }
@@ -479,7 +640,8 @@ void Mqtt::applyCommands(uint32_t now) {
   std::shared_ptr<notice::Image> picture;
   char text[sizeof(_noticeText)];
   {
-    std::lock_guard<std::mutex> guard(_lock);
+    std::unique_lock<std::mutex> guard(_lock, std::try_to_lock);
+    if (!guard.owns_lock() || !_connected.load()) return;
     count = _queued;
     memcpy(batch, _queue, sizeof(Command) * count);
     notice = _hasNotice;
@@ -573,47 +735,51 @@ void Mqtt::applyCommands(uint32_t now) {
     if (!invalidImage || message.title[0] || message.text[0] || picture) notice::show(message, now);
     if (json) cJSON_Delete(json);
   }
-  if (_saveAt && (int32_t)(now - _saveAt) >= 0) { _saveAt = 0; Settings::getInstance()->save(); }
 }
 
-// One message per call, so a connect never takes long on the clock task. Steps 1..E_COUNT are the discovery messages,
-// then the "online" status; after that the state and the update information.
+// Legacy retained topics, then discovery, then availability and the normal state updates.
+constexpr uint8_t kLegacyTopics = 5, kAvailabilityStep = kLegacyTopics + E_COUNT + 1;
+
 void Mqtt::publishNext(uint32_t now) {
-  const uint8_t step = _step.load();
-  if (step > E_COUNT + 1) { if (!_busy.load()) publishState(now); return; }
+  if (!canPublish()) return;
+  const uint8_t step = _step;
+  if (step > kAvailabilityStep) { if (!_busy.load()) publishState(now); return; }
   char topic[96];
-  if (step == E_COUNT + 1) {
+  if (step <= kLegacyTopics) {
+    switch (step) {
+      case 1: snprintf(topic, sizeof(topic), "%s/light/%s/power/config", kDiscovery, _id); break;
+      case 2: snprintf(topic, sizeof(topic), "%s/light", _base); break;
+      case 3: snprintf(topic, sizeof(topic), "%s/button/%s/snapshot/config", kDiscovery, _id); break;
+      case 4: snprintf(topic, sizeof(topic), "%s/display/image", _base); break;
+      case 5: snprintf(topic, sizeof(topic), "%s/text/%s/notify/config", kDiscovery, _id); break;
+    }
+    if (publish(topic, "", true)) ++_step;
+    return;
+  }
+  if (step == kAvailabilityStep) {
     snprintf(topic, sizeof(topic), "%s/status", _base);
-    if (publish(topic, "online", true)) { _step = step + 1; _stateDue = _updateDue = true; }
+    if (publish(topic, "online", true)) { ++_step; _stateDue = _updateDue = true; }
     return;
   }
   std::unique_ptr<char[]> payload(new (std::nothrow) char[kPayload]);
   if (!payload) return;
-  if (step - 1 == E_BRIGHTNESS) {
-    // Remove the MQTT light announced by earlier builds, including its retained state.
-    char old[96];
-    snprintf(old, sizeof(old), "%s/light/%s/power/config", kDiscovery, _id);
-    if (esp_mqtt_client_publish(_client, old, "", 0, 0, 1) < 0) return;
-    snprintf(old, sizeof(old), "%s/light", _base);
-    if (esp_mqtt_client_publish(_client, old, "", 0, 0, 1) < 0) return;
-    // Remove the Capture display button and the retained capture announced by earlier builds.
-    snprintf(old, sizeof(old), "%s/button/%s/snapshot/config", kDiscovery, _id);
-    if (esp_mqtt_client_publish(_client, old, "", 0, 0, 1) < 0) return;
-    snprintf(old, sizeof(old), "%s/display/image", _base);
-    if (esp_mqtt_client_publish(_client, old, "", 0, 0, 1) < 0) return;
-  }
-  const Entity &e = kEntities[step - 1];
+  const uint8_t entity = step - kLegacyTopics - 1;
+  const Entity &e = kEntities[entity];
   const IPAddress ip = WiFi.localIP();
   Out out{payload.get(), kPayload};
   out.add("{\"name\":\"%s\"", e.name);
   if ((e.flags & STATE) && !(e.flags & CUSTOM)) out.add(",\"stat_t\":\"~/state\",\"val_tpl\":\"{{value_json.%s}}\"", e.key);
   if (e.flags & COMMAND) out.add(",\"cmd_t\":\"~/%s/set\"", e.key);
 #ifdef UM_WLED_OVERLAY
-  if (step - 1 == E_CANVAS) {
+  uint32_t canvasHash = 2166136261u;
+  if (entity == E_CANVAS) {
     out.add(",\"options\":[\"Off\"");
     for (int i = 0; i < wled::kDrawingSlots; i++) {
       char name[17];
-      if (wled::canvas::slotName(i, name, sizeof(name))) out.add(",\"%d. %s\"", i + 1, name);
+      if (wled::canvas::slotName(i, name, sizeof(name))) {
+        out.add(",\"%d. %s\"", i + 1, name);
+        canvasHash = mixText(mix(canvasHash, i), name);
+      }
     }
     out.add("]");
   }
@@ -631,18 +797,11 @@ void Mqtt::publishNext(uint32_t now) {
   out.add("\",\"mf\":\"Ultimatrix\",\"mdl\":\"%s\",\"sw\":\"%s\",", UM_MODE_NAME, _version);
   out.add("\"cu\":\"http://%u.%u.%u.%u/\"}}", ip[0], ip[1], ip[2], ip[3]);
   snprintf(topic, sizeof(topic), "%s/%s/%s/%s/config", kDiscovery, e.component, _id, e.key);
-  if (step - 1 == E_NOTIFY) {  // earlier builds announced the notification as a text entity: clear that
-    char old[96];
-    snprintf(old, sizeof(old), "%s/text/%s/%s/config", kDiscovery, _id, e.key);
-    publish(old, "", true);
-  }
-  // Written to the socket at once, one message per call: queued messages go out about one a second and are dropped after 30 s,
-  // which lost the last entities of a long discovery run
-  if (esp_mqtt_client_publish(_client, topic, payload.get(), 0, 0, 1) >= 0) {
-    _step = step + 1;
-  } else {
-    static uint32_t loggedAt = 0;
-    if (millis() - loggedAt > 5000) { loggedAt = millis(); consoleLog("[MQTT] Discovery of %s could not be sent (payload %u bytes)\n", e.key, (unsigned)out.len); }
+  if (publish(topic, std::move(payload), out.len, true)) {
+    ++_step;
+#ifdef UM_WLED_OVERLAY
+    if (entity == E_CANVAS) _canvasHash = canvasHash;
+#endif
   }
 }
 
@@ -693,7 +852,7 @@ void Mqtt::publishState(uint32_t now) {
     for (const FaceChoice &face : kFaces) if (!strcmp(face.mode, UM_MODE_ID)) { effect = face.label; break; }
     out.add("\"face\":\"%s\",\"wifi_signal\":%d,\"free_memory\":%u}", effect, (int)WiFi.RSSI(), (unsigned)(ESP.getFreeHeap() / 1024));
     snprintf(topic, sizeof(topic), "%s/state", _base);
-    if (publish(topic, json.get(), true)) { _stateDue = false; _stateAt = now; _stateSignature = sig; }
+    if (publish(topic, std::move(json), out.len, true)) { _stateDue = false; _stateAt = now; _stateSignature = sig; }
     return;
   }
   UpdateInfo info = {};
@@ -735,15 +894,14 @@ void Mqtt::publishScreen(uint32_t now) {
   constexpr size_t rowSize = 64;  // already aligned to four bytes
   constexpr size_t size = headerSize + layout::height * rowSize;
   const auto drop = [&]() { _snap.reset(); _snapPhase = 0; };
-  if (esp_mqtt_client_get_outbox_size(_client) != 0) { drop(); _screenAt = now; return; }
+  if (!canPublish()) return;
   // The work is cut into loop passes (read the screen in 16-row slices and hash it, count the PNG, encode and send) so that none of
   // them holds up the frame loop for long: together they take about 40 ms, and the animations stuttered once a second.
   if (_snapPhase == 0) {
     _screenAt = now;
     const size_t free = heap_caps_get_free_size(MALLOC_CAP_8BIT);
     const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
-    // Allow the image and MQTT queue copy, keeping 16 KiB for other work.
-    // Each image needs its own block; neither needs the old RGB888-sized block.
+    // Keep the existing memory headroom for camera work and the rest of the clock.
     static uint32_t memoryLogAt = 0;
     if (free < 2 * size + 16384 || largest < size + 1024) {
       if (!memoryLogAt || now - memoryLogAt >= 30000) {
@@ -792,72 +950,69 @@ void Mqtt::publishScreen(uint32_t now) {
   const size_t pngSize = _snapPng;
   const bool png = pngSize && pngSize <= 8192 && free >= 2 * pngSize + 16384 && largest >= pngSize + 1024;
   size_t imageSize = png ? pngSize : size;
-  std::unique_ptr<uint8_t[]> image(new (std::nothrow) uint8_t[imageSize]);
+  std::unique_ptr<char[]> image(new (std::nothrow) char[imageSize]);
   if (!image) { release(); drop(); return; }
+  auto *bytes = reinterpret_cast<uint8_t *>(image.get());
   if (png) {
-    imageSize = screenpng::encode(snapRow, image.get(), imageSize);
+    imageSize = screenpng::encode(snapRow, bytes, imageSize);
     if (!imageSize) { release(); drop(); return; }
   } else {
-    memset(image.get(), 0, headerSize);
-    image[0] = 'B'; image[1] = 'M';
+    memset(bytes, 0, headerSize);
+    bytes[0] = 'B'; bytes[1] = 'M';
     auto put32 = [&](int at, uint32_t value) {
-      for (int i = 0; i < 4; ++i) image[at + i] = value >> (i * 8);
+      for (int i = 0; i < 4; ++i) bytes[at + i] = value >> (i * 8);
     };
     put32(2, size); put32(10, headerSize); put32(14, 40);
-    put32(18, layout::width); put32(22, layout::height); image[26] = 1; image[28] = 8;
+    put32(18, layout::width); put32(22, layout::height); bytes[26] = 1; bytes[28] = 8;
     put32(34, layout::height * rowSize);
     put32(46, 256);
     for (unsigned i = 0; i < 256; ++i) {
-      image[54 + i * 4] = (i & 3) * 255 / 3;
-      image[54 + i * 4 + 1] = ((i >> 2) & 7) * 255 / 7;
-      image[54 + i * 4 + 2] = (i >> 5) * 255 / 7;
+      bytes[54 + i * 4] = (i & 3) * 255 / 3;
+      bytes[54 + i * 4 + 1] = ((i >> 2) & 7) * 255 / 7;
+      bytes[54 + i * 4 + 2] = (i >> 5) * 255 / 7;
     }
-    for (int y = layout::height - 1; y >= 0; --y) memcpy(image.get() + headerSize + (layout::height - 1 - y) * rowSize, _snap.get() + y * layout::width, layout::width);
+    for (int y = layout::height - 1; y >= 0; --y) memcpy(bytes + headerSize + (layout::height - 1 - y) * rowSize, _snap.get() + y * layout::width, layout::width);
   }
   release();
-  if (esp_mqtt_client_get_outbox_size(_client) == 0) {
-    char topic[40];
-    snprintf(topic, sizeof(topic), "%s/screen", _base);
-    if (esp_mqtt_client_enqueue(_client, topic, reinterpret_cast<const char *>(image.get()), imageSize, 0, false, true) >= 0) {
-      _screenSignature = _snapHash;
-      _screenSent = true;
-    }
+  char topic[40];
+  snprintf(topic, sizeof(topic), "%s/screen", _base);
+  if (publish(topic, std::move(image), imageSize, false)) {
+    _screenSignature = _snapHash;
+    _screenSent = true;
   }
   drop();
 }
 
-// Called after drawing: every row belongs to the same front buffer, including overlays.
-void Mqtt::afterFrame(const char *mode, uint32_t now) {
+void Mqtt::afterFrame(const char *mode, uint32_t) {
   if (strcmp(_displayMode, mode)) { strlcpy(_displayMode, mode, sizeof(_displayMode)); _displayDue = true; }
-  if (!_client || !_connected.load() || _step.load() <= E_COUNT + 1) return;
-  if (_displayDue.exchange(false)) {
-    char topic[48]; snprintf(topic, sizeof(topic), "%s/display", _base);
-    if (!publish(topic, _displayMode, true)) _displayDue = true;
-  }
 }
 
 void Mqtt::poll(uint32_t now, bool online) {
-  _pixels.poll(now, _cfg.enabled);
-  const uint32_t holdUntil = _holdNoticeUntil.load();
-  if (holdUntil && (int32_t)(holdUntil - now) <= 0) _holdNoticeUntil = 0;
-  notice::holdFeeds(notice::HOLD_MQTT_NOTICE, _cfg.enabled && _holdNoticeUntil.load());
-  if (!_cfg.enabled || !online || !_cfg.host[0]) {
-    if (_client) stop();
-    _restart = false;
-    return;
-  }
-  if (_restart) { stop(); _restart = false; }
-  if (!_client) { start(); return; }
-  applyCommands(now);
-  char pixelStatus[96];
-  if (_connected.load() && _pixels.takeStatus(pixelStatus, sizeof(pixelStatus))) {
-    char topic[48]; snprintf(topic, sizeof(topic), "%s/pixels/status", _base);
-    publish(topic, pixelStatus, false);
-  }
-  const char *name = Settings::getInstance()->clockName.c_str();
-  if (_connected.load() && strcmp(_discoveryName, name)) {
-    strlcpy(_discoveryName, name, sizeof(_discoveryName));
-    _step = 1;  // replace retained discovery with the new name; keep IDs and topics stable
+  const bool wanted = _cfg.enabled && online && _cfg.host[0];
+  const bool linkRequested = requestLink(wanted, now);
+  const bool linked = wanted && linkRequested && connected();
+  _pixels.poll(now, _cfg.enabled, linked);
+  uint32_t holdUntil = _holdNoticeUntil.load();
+  if (holdUntil && (int32_t)(holdUntil - now) <= 0) _holdNoticeUntil.compare_exchange_strong(holdUntil, 0);
+  notice::holdFeeds(notice::HOLD_MQTT_NOTICE, wanted && _holdNoticeUntil.load());
+  if (_saveAt && (int32_t)(now - _saveAt) >= 0) { _saveAt = 0; Settings::getInstance()->save(); }
+  if (!linked) {
+    _pixelReport[0] = 0;
+    _snap.reset();
+    _snapPhase = 0;
+  } else {
+    const uint32_t session = _session.load();
+    if (session != _renderSession) {
+      _renderSession = session;
+      _pixelReport[0] = 0;
+      _step = 1;
+      _displayDue = true;
+      _screenSent = false;
+      _snap.reset();
+      _snapPhase = 0;
+      _canvasAt = _canvasHash = 0;
+    }
+    applyCommands(now);
   }
 #ifdef UM_WLED_OVERLAY
   if (_canvasWanted >= 0) {
@@ -865,9 +1020,26 @@ void Mqtt::poll(uint32_t now, bool online) {
     else if (wled::feedsQuiet() && wled::canvas::loadSlot(_canvasWanted)) { _canvasWanted = -1; wled::lookChanged(); }
     else if ((int32_t)(now - _canvasUntil) >= 0) { _canvasWanted = -1; wled::state().on = false; wled::lookChanged(); consoleLog("[MQTT] Could not load saved picture\n"); }
   }
-  if (_canvasRefresh.exchange(false)) { _canvasHash = 0; _canvasAt = 0; }
-  if (_connected && (!_canvasAt || now - _canvasAt >= 5000)) {
-    _canvasAt = now | 1;
+#endif
+  if (!linked || !canPublish()) return;
+  const char *name = Settings::getInstance()->clockName.c_str();
+  if (strcmp(_discoveryName, name)) {
+    strlcpy(_discoveryName, name, sizeof(_discoveryName));
+    _step = 1;  // replace retained discovery with the new name; keep IDs and topics stable
+  }
+  if (_step <= kAvailabilityStep) { publishNext(now); return; }
+  if (_displayDue) {
+    char topic[48]; snprintf(topic, sizeof(topic), "%s/display", _base);
+    if (publish(topic, _displayMode, true)) _displayDue = false;
+    return;
+  }
+  if (_pixelReport[0] || _pixels.takeStatus(_pixelReport, sizeof(_pixelReport))) {
+    char topic[48]; snprintf(topic, sizeof(topic), "%s/pixels/status", _base);
+    if (publish(topic, _pixelReport, false)) _pixelReport[0] = 0;
+    return;
+  }
+#ifdef UM_WLED_OVERLAY
+  if (!_canvasAt || now - _canvasAt >= 5000) {
     uint32_t hash = 2166136261u;
     char selected[24] = "Off";
     for (int i = 0; i < wled::kDrawingSlots; i++) {
@@ -877,13 +1049,16 @@ void Mqtt::poll(uint32_t now, bool online) {
       if (wled::state().on && wled::state().fx == wled::kPaintEffect && wled::canvas::currentSlot() == i)
         snprintf(selected, sizeof(selected), "%d. %s", i + 1, name);
     }
-    if (hash != _canvasHash && _step > E_COUNT) { _step = E_CANVAS + 1; _canvasHash = hash; }
     char topic[40]; snprintf(topic, sizeof(topic), "%s/canvas", _base);
-    publish(topic, selected, true);
+    if (publish(topic, selected, true)) {
+      _canvasAt = now | 1;
+      if (hash != _canvasHash) { _step = kLegacyTopics + E_CANVAS + 1; _canvasHash = hash; }
+    }
+    return;
   }
 #endif
-  if (_connected.load() && _step.load() > 0) {
-    publishNext(now);
-    if (_step.load() > E_COUNT + 1 && !_busy.load()) publishScreen(now);
+  if (!_busy.load()) {
+    publishState(now);
+    publishScreen(now);
   }
 }

@@ -148,6 +148,8 @@ const NFL_TEAMS = [['ARI', 'Arizona Cardinals'], ['ATL', 'Atlanta Falcons'], ['B
 const MLB_TEAMS = [['ARI', 'Arizona Diamondbacks'], ['ATH', 'Athletics'], ['ATL', 'Atlanta Braves'], ['BAL', 'Baltimore Orioles'], ['BOS', 'Boston Red Sox'], ['CHC', 'Chicago Cubs'], ['CHW', 'Chicago White Sox'], ['CIN', 'Cincinnati Reds'], ['CLE', 'Cleveland Guardians'], ['COL', 'Colorado Rockies'], ['DET', 'Detroit Tigers'], ['HOU', 'Houston Astros'], ['KC', 'Kansas City Royals'], ['LAA', 'Los Angeles Angels'], ['LAD', 'Los Angeles Dodgers'], ['MIA', 'Miami Marlins'], ['MIL', 'Milwaukee Brewers'], ['MIN', 'Minnesota Twins'], ['NYM', 'New York Mets'], ['NYY', 'New York Yankees'], ['PHI', 'Philadelphia Phillies'], ['PIT', 'Pittsburgh Pirates'], ['SD', 'San Diego Padres'], ['SF', 'San Francisco Giants'], ['SEA', 'Seattle Mariners'], ['STL', 'St. Louis Cardinals'], ['TB', 'Tampa Bay Rays'], ['TEX', 'Texas Rangers'], ['TOR', 'Toronto Blue Jays'], ['WSH', 'Washington Nationals']].map(([value, label]) => ({ value, label }));
 // The plan under Sports: what the clock found in the schedules and what it will do about it (computed here from /api/sports)
 let sportsPlanTimer = 0;
+const prepPicker = document.querySelector('#sportsPrep');
+let prepChoiceChanged = false;
 async function sportsPlan() {
   const box = document.querySelector('#sports-plan');
   clearTimeout(sportsPlanTimer);
@@ -155,6 +157,19 @@ async function sportsPlan() {
   if (document.hidden) return;
   let d;
   try { d = await (await fetch('/api/sports', { cache: 'no-store' })).json(); } catch (_) { box.textContent = 'The clock did not answer.'; return; }
+  sportsPrepWatch();  // a face the clock prepares by itself shows its progress too
+  let readyOption;
+  for (const option of prepPicker.options) {
+    option.dataset.label ??= option.textContent;
+    const ready = option.value === d.spare;
+    option.textContent = option.dataset.label + (ready ? ' (ready)' : '');
+    option.style.fontWeight = ready ? 'bold' : '';
+    if (ready) readyOption = option;
+  }
+  if (readyOption && (!prepChoiceChanged || prepPicker.value === readyOption.value)) {
+    prepPicker.value = readyOption.value;
+    prepChoiceChanged = false;
+  }
   if (!d.order.length) { box.textContent = 'Tick a sport above to see what the clock will switch to.'; return; }
   const names = Object.fromEntries(SPORTS), rows = [];
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');  // event names come from the feeds and go into innerHTML below
@@ -185,19 +200,13 @@ async function sportsPlan() {
     return '<tr><td>' + names[r.id] + '</td><td>' + (r.n || '') + '</td><td>' + time(r.s, true) + '</td><td>' + status + '</td></tr>';
   });
   const upcoming = id => (d.sports[id]?.events || []).some(e => e.e + d.hold > d.now);
-  sportsPrepWatch();  // a face the clock prepares by itself shows its progress too
-  document.querySelectorAll('#sportsPrep option').forEach(o => {  // the face waiting in the spare slot is marked (bold where the browser allows it, and with text)
-    o.dataset.label ??= o.textContent;
-    const ready = !!d.spare && o.value === d.spare;
-    o.textContent = o.dataset.label + (ready ? ' (ready)' : '');
-    o.style.fontWeight = ready ? 'bold' : '';
-  });
   const seasons = d.order.filter(id => !upcoming(id) && d.sports[id]?.next > d.now).map(id => names[id] + ' ' + (d.sports[id].nextName ? esc(d.sports[id].nextName) + ', ' : '') + time(d.sports[id].next));
   const checked = Math.max(0, ...Object.values(d.sports).map(x => x.checked || 0));
   box.innerHTML = (lines.length ? '<table class="plan"><thead><tr><th>Sport</th><th>What</th><th>Starts</th><th>Plan</th></tr></thead><tbody>' + lines.join('') + '</tbody></table>' : 'Nothing found yet. The clock reads the schedules every few minutes.')
     + (seasons.length ? '<small>Next season: ' + seasons.join('; ') + '.</small> ' : '') + '<small>' + (checked ? 'Schedules read ' + time(checked) + '. ' : '') + d.today + ' of ' + d.max + ' automatic switches used today. ' + (d.spare ? 'Ready in the spare slot: ' + (SPORTS.find(s => s[0] === d.spare)?.[1] || esc(d.spare)) + ' (a switch to it takes seconds).' : 'Nothing is prepared in the spare slot yet.') + (d.home ? '' : ' No home face: the clock stays on the sport face after the event.') + '</small>';
 }
 // Progress of a face being prepared (also one the clock started by itself): message and bar under the button, the list locked meanwhile
+prepPicker.addEventListener('change', () => { prepChoiceChanged = true; });
 let prepTimer = 0, prepSeenBusy = false, prepWatchUntil = 0;
 async function sportsPrepWatch() {
   clearTimeout(prepTimer);
@@ -291,7 +300,6 @@ function sportsInit(settings) {
   freedom.onchange = () => { try { localStorage.setItem('freedom', freedom.checked ? '1' : '0'); } catch (_) {} applyFreedom(); render(); sportsPlan(); };
   applyFreedom();
   box.value = chosen.join(',');
-  sportsPlan();
   const home = field('sportsHome');
   home.replaceChildren(new Option('Stay on the sports face', ''), new Option('The face it switched from', 'previous'), ...[...document.querySelectorAll('#faces [data-face]')].map(b => new Option(b.querySelector('b').textContent, b.dataset.face)));
   home.value = settings.sportsHome || '';

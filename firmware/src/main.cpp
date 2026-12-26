@@ -18,6 +18,8 @@
 #include <WiFiManager.h>
 #include <WifiNetworks.h>
 #include <WebServer.h>
+#include <LoopWebServer.h>
+#include <LoopStall.h>
 #include <ESPmDNS.h>
 #include <Clockface.h>
 #include <PanelLayout.h>
@@ -112,7 +114,7 @@ static bool ringLateEvent(uint32_t &, uint32_t &, uint32_t &, char *, uint32_t *
 #endif
 static Clockface *face = nullptr;
 static ClockTime clockTime;
-static WebServer server(80);
+static LoopWebServer server(80);
 static WiFiManager wifi(SerialConsole);  // its debug output also goes to the telnet log
 
 static void bootTick();
@@ -791,22 +793,18 @@ static void settingsState() {
 #endif
   json += ",\"f1Flags\":" + String(s.f1Flags ? "true" : "false") + ",\"f1Chequers\":" + String(s.f1Chequers ? "true" : "false") + "}}";
   server.sendHeader("Cache-Control", "no-store");
-  server.send(200, "application/json", json);
+  server.sendJson(std::move(json));
 }
 
 static void selectionCatalog() {
+#ifdef UM_FOOTBALL_ONLY
+  server.send_P(200, "application/json", FOOTBALL_LEAGUES_JSON, sizeof(FOOTBALL_LEAGUES_JSON) - 1);  // [code, label, name, group]
+#else
   server.setContentLength(CONTENT_LENGTH_UNKNOWN);
   server.send(200, "application/json", "");
-#ifdef UM_FOOTBALL_ONLY
-  server.sendContent_P(FOOTBALL_LEAGUES_JSON);  // [code, label, name, group]
-  server.sendContent("");
-  return;
-#endif
   server.sendContent("[");
   bool first = true;
-#ifdef UM_FOOTBALL_ONLY
-  (void)first;
-#elif defined(UM_MOTOGP)
+#if defined(UM_MOTOGP)
   for (const auto &rider : MOTOGP_RIDERS) {
     if (!first) server.sendContent(",");
     first = false;
@@ -829,14 +827,12 @@ static void selectionCatalog() {
 #endif
   server.sendContent("]");
   server.sendContent("");
+#endif
 }
 
 #ifdef UM_FOOTBALL_ONLY
 static void footballTeams() {
-  server.setContentLength(CONTENT_LENGTH_UNKNOWN);
-  server.send(200, "application/json", "");
-  for (const char *part : FOOTBALL_TEAMS_JSON) server.sendContent_P(part);  // [id, abbreviation, name, 'c'|'n']; the parts split one array
-  server.sendContent("");
+  server.sendJsonParts(FOOTBALL_TEAMS_JSON);  // [id, abbreviation, name, 'c'|'n']; the parts split one array
 }
 #endif
 
@@ -968,6 +964,7 @@ static void openWifiSetup() {
   bool saved = p.putBool("setupWifi", true) > 0;
   p.end();
   if (!saved) { settingsResponse(500, "Could not open Wi-Fi setup."); return; }
+  loopstall::pause();
   settingsResponse(200, "Restarting into Wi-Fi setup.");
   restartAt = millis() + 1000;
 }
@@ -1390,8 +1387,10 @@ static void firmwareStatus() {
   json += ",\"freeHeap\":" + String(heap_caps_get_free_size(MALLOC_CAP_8BIT));
   json += ",\"minimumHeap\":" + String(heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT));
   json += ",\"freeInternalHeap\":" + String(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-  json += ",\"freePsram\":" + String(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) + "}";
-  server.sendHeader("Cache-Control", "no-store"); server.send(200, "application/json", json);
+  json += ",\"freePsram\":" + String(heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+  loopstall::appendStatus(json);
+  json += '}';
+  server.sendHeader("Cache-Control", "no-store"); server.sendJson(std::move(json));
 }
 
 static void checkFirmware() {
@@ -2446,8 +2445,10 @@ static void background() {
     settingsServerStarted = true;
   }
   if (settingsServerStarted) {
+    loopstall::enter(loopstall::Stage::Http);
     server.handleClient();
   }
+  loopstall::enter(loopstall::Stage::Network);
   uint32_t now = millis();
   if (WiFi.status() == WL_CONNECTED) { reconnectAt = 0; reconnectDelay = 5000; }
   else if (!portalActive && !firmwareUpdating && (int32_t)(now - reconnectAt) >= 0) {
@@ -2475,6 +2476,7 @@ static void background() {
     const bool cover = false;
 #endif
     updateChecking = check.checking || preparing || cover;
+    if (preparing) loopstall::pause();
     if (updateChecking && mdnsStarted) { MDNS.end(); mdnsStarted = false; mdnsRetryAt = now; }  // restarts by itself once the check is over
     if ((preparing || cover) && telnetStarted) { telnet.stop(); telnetStarted = false; telnetLow = true; }  // and comes back by itself once memory is free
   }
@@ -2527,8 +2529,10 @@ static void background() {
   firmwareUpdate.poll(now, bootDone && !portalActive && WiFi.status() == WL_CONNECTED && !wledBusy(now) && !playing(now));  // a check that came due waits until WLED lets go
   if (!btMode() && !playing(now)) notice::poll(now);
   if (!btMode() && !playing(now)) dlna::poll(now, bootDone && !portalActive && !welcomeMode && !updateOnly && WiFi.status() == WL_CONNECTED);
+  loopstall::enter(loopstall::Stage::Mqtt);
   Mqtt::instance().setBusy(playing(now));
   Mqtt::instance().poll(now, bootDone && !portalActive && !welcomeMode && !updateOnly && WiFi.status() == WL_CONNECTED);
+  loopstall::enter(loopstall::Stage::Background);
   if (!playing(now)) autoUpdate(now);
   if (!playing(now)) usagePing(now);
 #ifdef UM_SPORTS_SWITCH
@@ -2562,8 +2566,9 @@ static void background() {
     }
     return telnetCommand(c, out);
   }, UM_TELNET_COMMON_HELP UM_TELNET_HELP);
-  if (mdnsDue) { mdnsDue = false; startMdns(); }
+  if (mdnsDue) { loopstall::enter(loopstall::Stage::Network); mdnsDue = false; startMdns(); }
   if (restartAt && (int32_t)(millis() - restartAt) >= 0) {
+    loopstall::pause();
     if (provisioningRestart) FirmwareUpdate::confirmForProvisioning(startupHealthy());
     // A restart does not certify a new image: wait for its startup check (rolled back after the deadline)
     if (!FirmwareUpdate::pendingVerification() || millis() > 90000) ESP.restart();
@@ -2623,7 +2628,7 @@ static const char *const kKnownKeys[] = {
   "mqOn", "mqCam", "mqHost", "mqPort", "mqUser", "mqPass",                                                                 // Mqtt.cpp
   "wledS", "wledP", "wledT", "searchId", "searchTok",                                                                                    // WledState.cpp
   "haCfg", "haTile4", "haTile5", "haTile6", "haWasher", "haMedia", "haTok", "haEn", "haBarV", "haIcnV", "haWeather", "haOrder", "haPhono", "haNoInfo", "haCover", "haWeeks", "haExport", "haThin",  // HaConfig.cpp
-  "dimColour",                                                                                                             // main.cpp (low-light settings)
+  "dimColour", "loopStall",                                                                                                // main.cpp (low-light settings and stall report)
   "btPad",                                                                                                                 // Gamepad.cpp
   "haIcn0", "haIcn1", "haIcn2", "haIcn3", "haIcn4", "haIcn5",
 };
@@ -2686,6 +2691,7 @@ void setup() {
   telnet.setFilter([](IPAddress ip) { return accessAllowed(ip, Settings::getInstance()->accessScope); });
   if (FirmwareUpdate::takeScheduled(scheduledMode, sizeof(scheduledMode))) { firmwareUpdating = true; scheduledSince = millis(); bootWasScheduled = true; updateOnly = true; }  // keeps the feeds off until the update has run
   tidyNvs();
+  loopstall::load();
   auto &s = *Settings::getInstance();
   s.load();
 #ifdef UM_WLED_OVERLAY
@@ -2795,6 +2801,7 @@ void setup() {
   WiFi.setSleep(false);  // as Clockwise does, before any mode change; the STA event handler below re-applies it
   // Modem power saving (the default) delays packets by up to a beacon interval; disable it on every (re)connect.
   WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t) {
+    loopstall::wifiEvent(loopstall::Station::GotIp);
     WiFi.setSleep(false);
     wifi_ps_type_t ps; esp_wifi_get_ps(&ps);
     consoleLog("Wi-Fi power save: %d (0 = off)\n", (int)ps);
@@ -2807,7 +2814,10 @@ void setup() {
       case ARDUINO_EVENT_WIFI_AP_STACONNECTED: consoleLog("[AP] phone joined, %u station(s)\n", (unsigned)WiFi.softAPgetStationNum()); break;
       case ARDUINO_EVENT_WIFI_AP_STADISCONNECTED: consoleLog("[AP] phone left, %u station(s)\n", (unsigned)WiFi.softAPgetStationNum()); break;
       case ARDUINO_EVENT_WIFI_AP_STAIPASSIGNED: consoleLog("[AP] DHCP gave %s\n", IPAddress(info.wifi_ap_staipassigned.ip.addr).toString().c_str()); break;
-      case ARDUINO_EVENT_WIFI_STA_DISCONNECTED: consoleLog("[STA] disconnected, reason %u\n", (unsigned)info.wifi_sta_disconnected.reason); break;
+      case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
+        loopstall::wifiEvent(loopstall::Station::Disconnected, info.wifi_sta_disconnected.reason);
+        consoleLog("[STA] disconnected, reason %u\n", (unsigned)info.wifi_sta_disconnected.reason); break;
+      case ARDUINO_EVENT_WIFI_STA_LOST_IP: loopstall::wifiEvent(loopstall::Station::LostIp); break;
       case ARDUINO_EVENT_WIFI_STA_CONNECTED: consoleLog("[STA] connected on channel %u\n", (unsigned)info.wifi_sta_connected.channel); break;
       default: break;
     }
@@ -3092,7 +3102,9 @@ var attempts=0,timer=setInterval(function(){if(++attempts>30){clearInterval(time
 
 void loop() {
   uint32_t loopStart = millis();
+  loopstall::beginPass(bootDone && !portalActive && !welcomeMode && !updateOnly && !updateChecking && !restartAt && !firmwareUpdating);
   background();
+  loopstall::enter(loopstall::Stage::Loop);
   uint32_t backgroundMs = millis() - loopStart;
   if (portalActive && backgroundMs > 40) consoleLog("[Portal] background() took %u ms\n", (unsigned)backgroundMs);
   if (!displayReady) { delay(50); return; }
@@ -3170,6 +3182,7 @@ void loop() {
   playsocket::service();   // the game controller socket is read on every pass, not only on frames
 #endif
   if ((int32_t)(now - nextFrame) >= 0) {
+    loopstall::enter(loopstall::Stage::Render);
     uint8_t brightness = displayControl.update(*Settings::getInstance(), now, ultime::timeStatus() == timeSet,
         clockTime.getHour24() * 60 + clockTime.getMinute(), !bootDone || portalActive);
     const bool nightTesting = nightTest.until && (int32_t)(nightTest.until - now) > 0;
@@ -3219,7 +3232,9 @@ void loop() {
       // A face that paints its own night (Mario, Luigi) follows the sun for its sky and only gives way to the red clock in a dark room
       face->poll();  // the face follows its data while the night clock is up too
 #ifdef UM_WLED_OVERLAY
+      loopstall::enter(loopstall::Stage::Network);
       wled::poll(clockTime.getHour24(), clockTime.getMinute(), clockTime.getSecond(), clockTime.is24hFormat(), clockTime.getWeekday(), now);
+      loopstall::enter(loopstall::Stage::Render);
       bool wledDrawn = false;
 #endif
       const bool dlnaWanted = !playing(now) && dlna::active();
@@ -3327,7 +3342,9 @@ void loop() {
       }
 #endif
     }
+    loopstall::enter(loopstall::Stage::Mqtt);
     Mqtt::instance().afterFrame(mqttDisplayMode, now);
+    loopstall::enter(loopstall::Stage::Render);
 #ifdef UM_WLED_OVERLAY
     static bool wledPace = false;  // effects and streams run at up to 50 frames per second while WLED has the panel
     wledPace = bootDone && wledShown && wled::shown();

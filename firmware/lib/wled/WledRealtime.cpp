@@ -5,7 +5,6 @@
 #include <NetworkBudget.h>
 #include <lwip/pbuf.h>
 #include <lwip/tcpip.h>
-#include <lwip/priv/tcpip_priv.h>
 #include <lwip/udp.h>
 #include <atomic>
 #include <esp_heap_caps.h>
@@ -36,7 +35,8 @@ std::atomic<uint32_t> activeUntil{0}, packets{0}, dropped{0};
 std::atomic<uint16_t> scale{256};
 std::atomic<uint8_t> source{None};
 std::atomic<bool> owns{false}, dirty{false}, pushed{false}, pushSeen{false};
-bool listening = false, live = false;
+std::atomic<bool> listening{false}, wantListeners{false}, listenerWorkQueued{false};
+bool live = false;
 uint16_t lastScale = 0;
 uint32_t idleSince = 0;
 
@@ -138,6 +138,7 @@ bool startsRight(int kind, const uint8_t *head, size_t have, size_t total) {
 
 // Runs in the network task; never waits
 void onPacket(void *arg, udp_pcb *, pbuf *p, const ip_addr_t *, u16_t) {
+  if (!wantListeners.load()) { pbuf_free(p); return; }
   const int kind = (int)(uintptr_t)arg;
   received[kind]++;
   uint8_t head[16];
@@ -157,52 +158,48 @@ void onPacket(void *arg, udp_pcb *, pbuf *p, const ip_addr_t *, u16_t) {
   pbuf_free(p);
 }
 
-// Socket set-up and tear-down must run in the network task
-struct SocketCall { struct tcpip_api_call_data call; int kind; udp_pcb *pcb; };
-
-err_t openApi(struct tcpip_api_call_data *data) {
-  SocketCall *c = (SocketCall *)data;
-  c->pcb = udp_new_ip_type(IPADDR_TYPE_V4);
-  if (!c->pcb) return ERR_MEM;
-  udp_recv(c->pcb, onPacket, (void *)(uintptr_t)c->kind);
-  const err_t error = udp_bind(c->pcb, IP4_ADDR_ANY, kPorts[c->kind]);
-  if (error != ERR_OK) { udp_remove(c->pcb); c->pcb = nullptr; }
-  return error;
-}
-
-err_t closeApi(struct tcpip_api_call_data *data) {
-  SocketCall *c = (SocketCall *)data;
-  if (c->pcb) udp_remove(c->pcb);
-  return ERR_OK;
+// Only the network task owns the PCBs. The clock task publishes the latest intent and never waits for it.
+void applyListeners(void *) {
+  const bool open = wantListeners.load();
+  for (int kind = 0; kind < 4; ++kind) {
+    udp_pcb *&pcb = sockets[kind];
+    if (!open) {
+      if (pcb) udp_remove(pcb);
+      pcb = nullptr;
+    } else if (!pcb) {
+      pcb = udp_new_ip_type(IPADDR_TYPE_V4);
+      if (!pcb) continue;
+      if (udp_bind(pcb, IP4_ADDR_ANY, kPorts[kind]) == ERR_OK) udp_recv(pcb, onPacket, (void *)(uintptr_t)kind);
+      else { udp_remove(pcb); pcb = nullptr; }
+    }
+  }
+  if (!open) realtimeStop();
+  listening.store(sockets[0] || sockets[1] || sockets[2] || sockets[3]);
+  listenerWorkQueued.store(false);
 }
 
 bool heapAllows() {
   return heap_caps_get_free_size(MALLOC_CAP_8BIT) >= kMinFreeHeap && heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) >= kMinBlock;
 }
 
+void queueListeners() {
+  if (listenerWorkQueued.exchange(true)) return;
+  if (tcpip_try_callback(applyListeners, nullptr) != ERR_OK) listenerWorkQueued.store(false);
+}
+
 void closeListeners() {
-  if (!listening) return;
-  for (int kind = 0; kind < 4; ++kind) {
-    SocketCall call{};
-    call.pcb = sockets[kind];
-    if (call.pcb) tcpip_api_call(closeApi, &call.call);
-    sockets[kind] = nullptr;
-  }
-  listening = false;
+  wantListeners.store(false);
   realtimeStop();
+  if (listening.load()) queueListeners();
 }
 
 bool openListeners() {
-  if (listening) return true;
   if (!heapAllows()) return false;
   if (!panelLock) panelLock = xSemaphoreCreateMutex();
-  for (int kind = 0; kind < 4; ++kind) {
-    SocketCall call{};
-    call.kind = kind;
-    if (tcpip_api_call(openApi, &call.call) == ERR_OK) sockets[kind] = call.pcb;
-  }
-  listening = sockets[0] || sockets[1] || sockets[2] || sockets[3];
-  return listening;
+  if (!panelLock) return false;
+  wantListeners.store(true);
+  if (!listening.load()) queueListeners();
+  return true;
 }
 
 // The main loop's grip on the panel; short waits, never forever
@@ -222,7 +219,7 @@ static bool suspended = false;   // held off for this start (the Bluetooth contr
 void suspend(bool on) { suspended = on; }
 bool suspendedNow() { return suspended; }
 bool enabled() { return !suspended && options().enabled != 0; }
-bool realtimeListening() { return listening; }
+bool realtimeListening() { return wantListeners.load() && listening.load(); }
 
 // Opens or closes everything that costs memory: listeners, and (main.cpp) the mDNS record. False: not enough heap.
 static uint32_t makeRoomUntil = 0;  // after turning on without enough heap: the feeds stay parked (stacks reaped) until then, so service() can open the listeners
@@ -245,15 +242,17 @@ bool setEnabled(bool on) {
 
 void service(bool allow, uint32_t now, bool releaseMemory) {
   static uint32_t retryAt = 0;
-  if (!enabled()) return;
-  if (allow && !listening) {
+  if (!allow || !enabled()) {
+    if (wantListeners.exchange(false)) {
+      if (panelLock) { Grip grip(100); owns = false; }
+      realtimeStop();
+      if (releaseMemory) canvas::release();
+    }
+    if (listening.load()) queueListeners();  // retry if the lwIP mailbox was full
+  } else if (!realtimeListening()) {
     if ((int32_t)(now - retryAt) < 0) return;
     retryAt = now + 5000;
     openListeners();
-  } else if (!allow && listening) {
-    if (panelLock) { Grip grip(100); owns = false; }
-    closeListeners();
-    if (releaseMemory) canvas::release();
   }
 }
 
@@ -292,7 +291,7 @@ void poll(int hour, int minute, int second, bool h24, int weekday, uint32_t now)
   const bool nowWanted = wanted(now);
   if (wasWanted && !nowWanted) canvas::clearImports();  // WLED let go of the panel: the imported animations go with it
   wasWanted = nowWanted;
-  feedsPaused = nowWanted || (!listening && (int32_t)(makeRoomUntil - now) > 0);  // the football/F1/MotoGP feeds park while WLED has the panel (or needs room to start) and resume after
+  feedsPaused = nowWanted || (!realtimeListening() && (int32_t)(makeRoomUntil - now) > 0);  // the football/F1/MotoGP feeds park while WLED has the panel (or needs room to start) and resume after
   static bool trimmed = false;
   if (!feedsPaused) trimmed = false;
   else if (reapFeedTasks() && !trimmed && feedTrimFn) {  // a parked task keeps its stack until it is deleted

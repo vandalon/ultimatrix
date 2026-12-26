@@ -12,14 +12,14 @@ class MatrixPanel_I2S_DMA;
 class MqttPixels {
 public:
   static constexpr size_t kMaxPayload = 12288;
-  void cancelReceive();
+  void cancelReceive(bool discardPending = false);
   void receive(esp_mqtt_event_handle_t event, bool first);
-  void poll(uint32_t now, bool enabled);
+  void poll(uint32_t now, bool enabled, bool linked);
   bool draw(MatrixPanel_I2S_DMA &display);
   bool active() const { return bool(_frame); }
   bool takeStatus(char *out, size_t size);
 private:
-  void setStatus(const char *message);
+  void setStatus(const char *message) { _appliedStatus = message; }  // clock task, string literals
   void apply(const char *json, uint32_t now);
   std::mutex _mutex;
   std::unique_ptr<char[]> _incoming, _pending;
@@ -28,4 +28,5 @@ private:
   bool _timed = false;
   std::unique_ptr<uint16_t[]> _frame;
   char _status[96] = "";
+  const char *_appliedStatus = nullptr;
 };

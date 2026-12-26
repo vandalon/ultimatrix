@@ -77,6 +77,8 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 17 clock fa
 - CacheBlob.h: versioned NVS POD blobs with size/CRC validation
 - NetworkBudget.h, MemoryLimits.h: shared download/update gates, feed-task coordination (feedsHeld parks feeds while a notice/DLNA picture loads or shows) and collection limits
 - GzipAsset.h: UM_GZIP_ASSET symbol macro and sendGzip() for the embedded compressed web pages
+- LoopWebServer.h, SocketWrite.h: fixed HTTP responses and WLED WebSocket writes advanced across loop passes
+- LoopStall.h: ESP32-S3 loop-stage monitor, persists the last prolonged stall for GET /api/firmware
 - BackgroundWait.h: waits while servicing the background callback registered by main.cpp
 - EspnFeed.h: yielding HTTP/JSON stream reader and ESPN timestamp parsing
 - FootballCatalog.h, F1Drivers.h, PacmanColors.h: competition/team catalog, driver metadata and Pac-Man palettes

@@ -1157,6 +1157,23 @@ components:
         minimumHeap: { type: integer, description: 'Lowest free memory in bytes since the last restart' }
         freeInternalHeap: { type: integer, description: 'Free internal memory in bytes now (without PSRAM)' }
         freePsram: { type: integer, description: 'Free PSRAM in bytes now, 0 on a clock without PSRAM' }
+        loopStall:
+          type: object
+          description: 'ESP32-S3 only. The render-loop monitor saves its latest report to flash. It checks once a second and attempts at most one write per stalled loop pass and per minute.'
+          required: [monitoring, last]
+          properties:
+            monitoring: { type: boolean, description: 'True if the background monitor started on this boot. Monitoring pauses during setup and firmware updates.' }
+            last:
+              type: object
+              nullable: true
+              description: 'Last saved report, or null if none is available. The stage shows where the loop was waiting.'
+              required: [stage, elapsedMs, uptimeMs, stationEvent]
+              properties:
+                stage: { type: string, enum: [background, http, network, mqtt, render, loop] }
+                elapsedMs: { type: integer, minimum: 8000, description: 'How long the monitor saw the same stage in the same loop pass, in milliseconds' }
+                uptimeMs: { type: integer, minimum: 0, description: 'Milliseconds since the recorded boot when the monitor saw the stall, modulo 2^32' }
+                stationEvent: { type: string, enum: [unknown, got_ip, lost_ip, disconnected], description: 'Most recent station event received before the report' }
+                disconnectReason: { type: integer, minimum: 0, maximum: 255, description: 'ESP Wi-Fi reason code if the last station event was a disconnect' }
     SettingsState:
       type: object
       description: Status fields, and the settings under `settings`.

@@ -2,6 +2,7 @@
 // Required Notice: Copyright 2026 Joris Vandalon (https://github.com/vandalon/clockwizer)
 // See LICENSE_SCOPE.md; upstream and third-party portions retain their licences.
 #include "Wled.h"
+#include <LoopWebServer.h>
 #include "GzipAsset.h"
 #include "Console.h"
 #include <DiskCache.h>
@@ -56,7 +57,7 @@ constexpr size_t kHeadroom = 28000;  // data heap (8-bit capable) that stays fre
 
 struct Header { uint32_t magic; uint8_t frames, reserved; uint16_t delay; char name[16]; };
 
-WebServer *srv = nullptr;
+LoopWebServer *srv = nullptr;
 uint16_t *buf = nullptr;
 // Indexed playback reuses the first 4096 bytes of the editor buffer; no RGB888 framebuffer.
 const uint8_t *rgbPalette = nullptr;
@@ -1207,7 +1208,7 @@ void tick(uint32_t now) {
   }
 }
 
-void attach(WebServer &server, void (*postRoute)(const char *, WebServer::THandlerFunction)) {
+void attach(LoopWebServer &server, void (*postRoute)(const char *, WebServer::THandlerFunction)) {
   srv = &server;
   clearImports();  // an import lasts until WLED lets go of the panel or the clock restarts
   if (kAnimations) server.on("/gifs", HTTP_GET, []() { sendGzip(*srv, "text/html; charset=utf-8", canvasHtmlGz, canvasHtmlGzEnd); });

@@ -10,6 +10,8 @@
 #include "PanelLayout.h"
 #include <freertos/semphr.h>
 
+class LoopWebServer;
+
 // WLED overlay: a WLED-compatible 64x64 matrix light that takes the panel from any face while something asks for it
 // (an effect, a drawn pixel, a pixel stream) and gives it back when the light goes off or the stream ends. State,
 // effects, realtime pixel input and the JSON API live here; main.cpp draws the overlay next to the Notice.
@@ -133,7 +135,7 @@ void tick(uint32_t now);                       // animation and cycling, called 
 int currentSlot();                             // saved drawing on show (unedited), -1 none
 bool loadSlot(int id);
 bool slotName(int id, char *out, size_t size);  // saved flash items only, background task
-void attach(WebServer &server, void (*postRoute)(const char *, WebServer::THandlerFunction));
+void attach(LoopWebServer &server, void (*postRoute)(const char *, WebServer::THandlerFunction));
 }
 
 // ---- Overlay: called from main.cpp every frame once the boot is over ----
@@ -161,7 +163,7 @@ void realtimeCounts(uint32_t out[9]);   // received per listener (DDP, UDP, Art-
 uint32_t realtimeDropped();            // packets that arrived while the overlay was not on the panel (or the panel was busy)
 
 // ---- JSON API ----
-void apiAttach(WebServer &server, void (*postRoute)(const char *, WebServer::THandlerFunction));
+void apiAttach(LoopWebServer &server, void (*postRoute)(const char *, WebServer::THandlerFunction));
 void apiStateInfo(String &out);        // {"state":...,"info":...}
 void apiApplyText(const char *text);   // a JSON command document (WebSocket)
 void wsAttach(WebServer &server);      // GET /ws: one WebSocket client, as the WLED app expects

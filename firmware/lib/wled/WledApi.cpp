@@ -2,6 +2,7 @@
 // Required Notice: Copyright 2026 Joris Vandalon (https://github.com/vandalon/clockwizer)
 // See LICENSE_SCOPE.md; upstream and third-party portions retain their licences.
 #include "Wled.h"
+#include <LoopWebServer.h>
 #include "GzipAsset.h"
 #include "Settings.h"
 #include <esp_heap_caps.h>
@@ -27,7 +28,7 @@ namespace {
 constexpr const char *kReportedVersion = "0.15.0";  // what apps and Home Assistant compare (they need 0.14.0 or newer); the real firmware version is "um" in /json/info
 constexpr uint32_t kBuild = 2410160;
 
-WebServer *srv = nullptr;
+LoopWebServer *srv = nullptr;
 bool engage = false;       // the request started WLED content (an effect, a colour, a pixel): the light comes on unless the request says "on":false
 uint32_t presetStamp = 1;  // "fs.pmt": changes whenever the presets do, so Home Assistant fetches them again
 
@@ -597,7 +598,7 @@ void apiApplyText(const char *text) {
   applyJson(cJSON_IsObject(inner) ? inner : root.get());
 }
 
-void apiAttach(WebServer &server, void (*postRoute)(const char *, WebServer::THandlerFunction)) {
+void apiAttach(LoopWebServer &server, void (*postRoute)(const char *, WebServer::THandlerFunction)) {
   // (the prototype's per-request header logging is gone: at 115200 baud a full serial buffer stalls the loop that also draws)
   canvas::attach(server, postRoute);
   wsAttach(server);

@@ -44,6 +44,12 @@ The settings page uses the HTTP API for display, updates, sports switching, Canv
 
 The panel runs at 8 bit per channel with a 20 MHz clock and at least 100 Hz refresh. There is one level; the clock does not lower it when memory runs short (it still stops telnet and mDNS first).
 
+## Clock stalls on ESP32-S3
+
+After the clock responds again, open `/api/firmware` on the clock and look at `loopStall.last`. A report gives the loop stage, how long the monitor saw it wait, and the last Wi-Fi station event. The stage shows where the loop was waiting and the trigger may be elsewhere.
+
+The monitor attempts to save a report after at least eight seconds in one stage. A saved report survives a power cycle. A full system hang, an early power cut, or unavailable settings storage can prevent a report from being saved. `monitoring` shows whether the monitor could start on this boot.
+
 ## Remote console
 
 The telnet console is off by default. Enable **Remote console** in settings, then connect on port 23:

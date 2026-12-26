@@ -7,6 +7,7 @@
 #include <memory>
 #include <mutex>
 #include <mqtt_client.h>
+#include <freertos/task.h>
 #include "Notice.h"
 #include "Settings.h"
 #include "MqttPixels.h"
@@ -14,8 +15,7 @@
 // Optional link to Home Assistant over MQTT, off until it is switched on. Home Assistant finds the clock by its
 // discovery messages: the standard settings (brightness, night mode, display, time, light sensor, updates), a
 // notification, restart and update buttons, an update entity for installing new firmware, diagnostic sensors, and a screen camera.
-// The client runs in the esp-mqtt task and only queues what arrives; poll() applies it on the clock task, so the
-// settings are touched from one task only.
+// The MQTT tasks handle the broker link. poll() applies incoming commands and reads settings on the clock task.
 class Mqtt {
 public:
   struct Config {
@@ -47,20 +47,33 @@ public:
   void begin(const char *version, const Hooks &hooks);  // loads the saved setup
   const Config &config() const { return _cfg; }
   bool save(const Config &next);  // stores it and reconnects; the clock task only
-  // Call every frame: starts and stops the client, applies commands, publishes changes. Cheap while off.
+  // Call every frame to request changes to the link, apply commands and stage publications.
   void poll(uint32_t now, bool online);
   void setBusy(bool busy) { _busy = busy; }   // a game is being played: the link and the commands stay up, the state and camera messages wait
   void status(char *out, size_t size) const;  // for the settings page
   bool drawPixels(MatrixPanel_I2S_DMA &display) { return _pixels.draw(display); }
   bool pixelsActive() const { return _pixels.active(); }
-  void afterFrame(const char *mode, uint32_t now);  // capture the visible front buffer between frames
-  bool connected() const { return _connected.load(); }
+  void afterFrame(const char *mode, uint32_t now);  // record the latest visible display mode
+  bool connected() const;
 private:
   struct Command { uint8_t entity; char value[48]; };
   static constexpr uint8_t kQueue = 8;
   Mqtt() = default;
-  void start();
+  enum class Error : uint8_t { None, Memory, Start, Credentials, Refused, Transport };
+  struct Publication {
+    char topic[96] = "";
+    std::unique_ptr<char[]> payload;
+    size_t size = 0;
+    uint32_t session = 0;
+    bool retain = false;
+  };
+  bool requestLink(bool wanted, uint32_t now);
+  static void wireTask(void *self);
+  void runLink();
+  void start(const Config &config);
   void stop();
+  void discardIncoming();
+  bool canPublish() const;
   void handle(int32_t id, esp_mqtt_event_handle_t event);
   static void onEvent(void *self, esp_event_base_t, int32_t id, void *data);
   void applyCommands(uint32_t now);
@@ -69,16 +82,26 @@ private:
   void publishState(uint32_t now);
   void publishScreen(uint32_t now);
   bool publish(const char *topic, const char *payload, bool retain);
+  bool publish(const char *topic, std::unique_ptr<char[]> payload, size_t size, bool retain);
   MqttPixels _pixels;
   char _displayMode[16] = "boot";
-  std::atomic<bool> _displayDue{true};
+  bool _displayDue = true;
   Config _cfg;
   Hooks _hooks = {};
-  char _discoveryName[49] = "";
-  char _id[8] = "", _base[24] = "", _version[32] = "", _error[48] = "";
+  char _discoveryName[49] = "", _pixelReport[96] = "";
+  char _id[8] = "", _base[24] = "", _version[32] = "";
+  // Only the link task owns the client. The clock task tries the mailbox lock once and never waits on MQTT.
+  std::mutex _wireLock;
+  TaskHandle_t _wireTask = nullptr;
+  Config _wantedConfig;
+  Publication _outgoing;
+  bool _linkWanted = false;
+  std::atomic<uint32_t> _request{0}, _activeRequest{0}, _session{0};
+  uint32_t _renderSession = 0, _taskRetryAt = 0;
   esp_mqtt_client_handle_t _client = nullptr;
-  std::atomic<bool> _connected{false};
-  std::atomic<uint8_t> _step{0};  // discovery messages still to send after a connect
+  std::atomic<Error> _error{Error::None};
+  std::atomic<bool> _connected{false}, _disconnected{false}, _txBusy{false};
+  uint8_t _step = 0;  // next discovery publication, owned by the clock task
   std::mutex _lock;
   Command _queue[kQueue];  // commands waiting for poll()
   uint8_t _queued = 0;
@@ -98,7 +121,6 @@ private:
   uint8_t _snapPhase = 0;
   int8_t _snapRow = 0;
   std::atomic<bool> _screenSent{false};
-  std::atomic<bool> _canvasRefresh{true};
   int _canvasWanted = -1;
   uint32_t _canvasUntil = 0, _canvasAt = 0, _canvasHash = 0;
   uint32_t _saveAt = 0, _stateAt = 0, _updateAt = 0, _stateSignature = 0, _updateSignature = 0;

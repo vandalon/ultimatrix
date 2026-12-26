@@ -135,6 +135,8 @@ callback (a small vendored hook). The access-point QR code is made by the unmodi
 (`lib/core/qrcodegen.*`, MIT). mDNS is set up again after every `GOT_IP`. `TelnetConsole` is polled from
 `background()` with a fixed line buffer. It is off by default and prompts for the admin PIN when one is set.
 
+`LoopWebServer` sends fixed web assets, Settings and firmware status, and Football catalogs in small writes across loop passes. The HTTP parser and other API handlers still run on the clock task. WLED streams its WebSocket replies the same way, and listener changes are queued to the network task. On the ESP32-S3, `LoopStall` can save the loop stage and last Wi-Fi station event if a normal clock stage stays stalled for at least eight seconds.
+
 ## Notification images
 
 The existing MQTT Notification entity accepts either plain text or JSON. JSON can include an `image` URL alongside the title, text, duration and priority. `NoticeImage` fetches a baseline JPEG or non-interlaced PNG in a separate task, using the shared network budget and memory gates. Downloads have byte, dimension and time limits. The JPEG and PNG decoders sample into the active rows of a 64×64 RGB565 buffer. The default `scale: fit` preserves the whole picture with black bars. With `scale: fill`, the centre is cropped to the panel aspect ratio.

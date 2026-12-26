@@ -120,7 +120,7 @@ Canvas has a **Download picture** button for the current editor image. It export
 
 - **Wi-Fi signal** and **Free memory**, as diagnostics.
 
-The link is plain MQTT on your local network, without encryption, and costs the clock roughly 10 KB of memory while it is on.
+The link is plain MQTT on your local network, without encryption. Broker writes and disconnects run outside the display loop. If the broker drops out, the clock keeps drawing while MQTT reconnects. Discovery and current state are sent again when it connects. The link uses about 4 KB of extra task stack while active and holds one outgoing message at a time.
 
 The retained MQTT state at `ultimatrix/<id>/state` includes `light_level`, `light_level_2s`, `light_level_5s` and `light_level_10s`. A reading without enough samples is `null`.
 

@@ -110,18 +110,26 @@ bool parse(const char *json, Command &cmd, uint16_t *frame = nullptr) {
 }
 }
 
-void MqttPixels::setStatus(const char *message) {
-  std::lock_guard<std::mutex> guard(_mutex);
-  strlcpy(_status, message, sizeof(_status));
-}
 bool MqttPixels::takeStatus(char *out, size_t size) {
-  std::lock_guard<std::mutex> guard(_mutex);
-  if (!_status[0]) return false;
-  strlcpy(out, _status, size); _status[0] = 0; return true;
+  std::unique_lock<std::mutex> guard(_mutex, std::try_to_lock);
+  if (!guard.owns_lock()) return false;
+  if (_status[0]) {
+    strlcpy(out, _status, size);
+    _status[0] = 0;
+    return true;
+  }
+  if (!_appliedStatus) return false;
+  strlcpy(out, _appliedStatus, size);
+  _appliedStatus = nullptr;
+  return true;
 }
-void MqttPixels::cancelReceive() {
+void MqttPixels::cancelReceive(bool discardPending) {
   std::lock_guard<std::mutex> guard(_mutex);
   _incoming.reset();
+  if (discardPending) {
+    _pending.reset();
+    _status[0] = 0;
+  }
 }
 void MqttPixels::receive(esp_mqtt_event_handle_t event, bool first) {
   if (first && !event->retain && event->total_data_len > 256 && event->total_data_len <= (int)kMaxPayload && !room(event->total_data_len + 1)) {
@@ -181,22 +189,27 @@ void MqttPixels::apply(const char *json, uint32_t now) {
   _until = now + cmd.duration * 1000;
   setStatus("ok");
 }
-void MqttPixels::poll(uint32_t now, bool enabled) {
+void MqttPixels::poll(uint32_t now, bool enabled, bool linked) {
   std::unique_ptr<char[]> pending;
-  bool receiving;
+  bool receiving = false;
+  if (!linked) _appliedStatus = nullptr;
   {
-    std::lock_guard<std::mutex> guard(_mutex);
-    receiving = _incoming || _pending;
-    if (_incoming && uint32_t(now - _receiveAt) < 0x80000000u && now - _receiveAt > 10000) {
-      _incoming.reset(); strlcpy(_status, "Pixel upload timed out", sizeof(_status));
+    std::unique_lock<std::mutex> guard(_mutex, std::try_to_lock);
+    if (!guard.owns_lock()) {
+      if (enabled) return;
+    } else {
+      receiving = _incoming || _pending;
+      if (_incoming && uint32_t(now - _receiveAt) < 0x80000000u && now - _receiveAt > 10000) {
+        _incoming.reset(); strlcpy(_status, "Pixel upload timed out", sizeof(_status));
+      }
+      if (linked) pending = std::move(_pending);
+      if (!enabled) { _incoming.reset(); _pending.reset(); }
     }
-    pending = std::move(_pending);
-    if (!enabled) _incoming.reset();
   }
   if (!enabled) { _frame.reset(); _timed = false; }
   else if (pending) apply(pending.get(), now);
   if (_timed && (int32_t)(now - _until) >= 0) { _frame.reset(); _timed = false; }
-  notice::holdFeeds(notice::HOLD_MQTT_PIXELS, active() || (receiving && enabled));  // also while a command waits to be applied
+  notice::holdFeeds(notice::HOLD_MQTT_PIXELS, active() || (receiving && linked));  // also while a command waits to be applied
 }
 bool MqttPixels::draw(MatrixPanel_I2S_DMA &display) {
   if (!_frame) return false;
