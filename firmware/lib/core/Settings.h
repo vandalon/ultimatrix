@@ -9,7 +9,6 @@
 #define UM_DEFAULT_FOOTBALL_LEAGUES "ned.1,ned.cup"
 #define UM_DEFAULT_FOOTBALL_TEAMS "449:NED:n"
 
-constexpr int16_t kLdrGapAuto = -1;
 constexpr int16_t kLdrAdcMax = 4095;
 constexpr uint8_t kLdrAverageDefault = 10, kLdrAverageMax = 30;
 
@@ -37,7 +36,6 @@ struct Settings {
   bool autoBrightness = false;
   uint8_t ldrPin = kLdrPin;
   uint16_t ldrDark = 50, ldrLight = 2500;
-  int16_t ldrGap = kLdrGapAuto;  // fixed gap in ADC counts, or automatic
   uint8_t ldrAverageSeconds = kLdrAverageDefault;
   uint8_t minimumBrightness = 1;  // the lowest the slider allows; 0 would switch the panel off
   bool nightEnabled = false;

@@ -729,7 +729,8 @@ static void settingsState() {
   appendSettingNumber(json, ",\"nvsFree\":", nvsFreeEntries);
   appendSettingBool(json, ",\"pinSet\":", adminpin::isSet());
   json += ",\"nightWhy\":\"";
-  json += !s.nightClock ? "" : displayControl.roomDark() ? "dark" : displayControl.nightScheduled() ? "schedule" : "";
+  if (face && displayControl.nightClockShown(face->handlesNight()))
+    json += displayControl.roomDark() ? "dark" : "schedule";
   json += '"';
   {
     int rise = 0, set = 0;
@@ -749,7 +750,6 @@ static void settingsState() {
   appendSettingNumber(json, ",\"minimumBrightness\":", s.minimumBrightness);
   appendSettingNumber(json, ",\"ldrDark\":", s.ldrDark);
   appendSettingNumber(json, ",\"ldrLight\":", s.ldrLight);
-  appendSettingNumber(json, ",\"ldrGap\":", s.ldrGap);
   appendSettingNumber(json, ",\"ldrAverageSeconds\":", s.ldrAverageSeconds);
   appendSettingBool(json, ",\"nightEnabled\":", s.nightEnabled);
   json += ",\"nightStart\":\"";
@@ -1108,13 +1108,6 @@ static void saveSettings() {
     long seconds;
     if (!number("ldrAverageSeconds", 0, kLdrAverageMax, seconds)) { settingsResponse(400, "Choose 0 to 30 seconds."); return; }
     s.ldrAverageSeconds = seconds;
-  }
-  if (server.hasArg("ldrGap")) {
-    long gap = kLdrGapAuto;
-    if (server.arg("ldrGap") != "-1" && !number("ldrGap", 0, kLdrAdcMax, gap)) {
-      settingsResponse(400, "Choose Automatic or enter a dark mode exit margin from 0 to 4095."); return;
-    }
-    s.ldrGap = gap;
   }
   if (server.hasArg("ldrPin")) {
     long pin, dark, light, minimum;
@@ -2663,7 +2656,7 @@ static void nvsEraseKeys(const char *name, const char *const *keys, size_t count
 // Anything else there is left over from older firmware. Add a key here when the code starts storing a new one.
 static const char *const kKnownKeys[] = {
   "usagePing", "pingDay", "rotCal", "rotSet", "welcomeHidden", "welcomePending", "onboarded", "setupWifi", "setupRefresh", "adminPin",                                 // main.cpp
-  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "ldrGap", "ldrAvg", "dither", "birthdays", "sports", "sportsLog", "pongBg", "beatSt", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radUnits", "radAirp", "locMan", "wifiLoc", "locWifi", "locNet", "radMin", "radMax", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv", "tetRnd",                        // Settings.cpp
+  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "ldrAvg", "dither", "birthdays", "sports", "sportsLog", "pongBg", "beatSt", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radUnits", "radAirp", "locMan", "wifiLoc", "locWifi", "locNet", "radMin", "radMax", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv", "tetRnd",                        // Settings.cpp
   "mqOn", "mqCam", "mqHost", "mqPort", "mqUser", "mqPass",                                                                 // Mqtt.cpp
   "wledS", "wledP", "wledT", "searchId", "searchTok",                                                                                    // WledState.cpp
   "haCfg", "haTile4", "haTile5", "haTile6", "haWasher", "haMedia", "haTok", "haEn", "haBarV", "haIcnV", "haWeather", "haOrder", "haPhono", "haNoInfo", "haCover", "haWeeks", "haExport", "haThin",  // HaConfig.cpp
@@ -3226,7 +3219,7 @@ void loop() {
         clockTime.getHour24() * 60 + clockTime.getMinute(), !bootDone || portalActive);
     const bool nightTesting = nightTest.until && (int32_t)(nightTest.until - now) > 0;
     if (nightTest.until && !nightTesting) nightTest.until = 0;
-    const bool nightMode = nightTesting || displayControl.nightActive();  // the night schedule or a dark room: the red night clock, or the face when the night clock is off
+    const bool nightMode = nightTesting || displayControl.nightActive();
     if (nightTesting) brightness = nightTest.brightness;
     else if (nightMode && dimColour.nightB) brightness = dimColour.nightB == 255 ? 0 : dimColour.nightB;  // the tuned night mode level; without it night mode follows the Minimum slider
     if ((face && face->alertFullBrightness()) || notice::fullBrightness(now)) brightness = 255;  // a popup that asked for full brightness

@@ -22,19 +22,19 @@ The page and its assets are stored in firmware flash. A new setting only appears
 
 Under **Light sensor settings**, **Light sensor averaging** sets the window for automatic brightness and dark mode. Choose 0 to 30 seconds in 1-second steps. The default is 10 seconds. At 0, the clock uses the latest sample from the same roughly 100 ms sampling cycle. The slider shows the live value in sensor counts to three decimal places. The calibration marker and buttons use its rounded value.
 
-While the window fills, brightness uses the available samples and the live readout shows the sample count. The sensor starts checking for a dark room once half the window is filled, or after the first sample at 0. A reading below the dark threshold triggers night mode. At a threshold of 0, a rounded reading of 0 triggers it.
+While the window fills, brightness uses the available samples and the live readout shows the sample count. The sensor starts checking for a dark room once half the window is filled, or after the first sample at 0. For a threshold above 0, the sensor enters night mode when the unrounded average falls below the threshold. At a threshold of 0, it enters only at exactly zero. It clears sensor-triggered night mode when the average reaches the threshold plus one sensor count. Between the two boundaries, it keeps its current state.
 
 Switching automatic brightness off or changing the sensor pin starts the sample history over. The fixed 2-, 5-, and 10-second comparisons use the same samples. The 5- and 10-second readings wait for their full windows. If the longer history cannot fit in memory, the clock uses up to 2 seconds and labels the fallback in the readout.
 
-Under **Light sensor settings**, **Dark mode exit margin** controls when the sensor clears night mode. The default, **Automatic**, uses 10% of the dark reading rounded down, with a minimum of 5 ADC counts. Choose **Fixed** to enter 0 to 4095 counts. The sensor clears night mode when the rounded reading rises above the dark reading plus the gap. For example, with a dark reading of 50 and a gap of 0, it clears at 51. A reading of 4095 clears it even when the sum reaches or exceeds 4095.
+**Night schedule** uses your chosen hours or sunset to sunrise. With **Automatic brightness** on, the sensor can trigger night mode during scheduled hours. With the schedule off, it can trigger night mode at any time. The panel still follows ordinary automatic brightness outside scheduled hours. With Automatic brightness off, the enabled schedule itself turns night mode on.
 
-Most faces can switch to a dim numeric clock during chosen hours, from sunset to sunrise, or when the sensor detects a dark room. The schedule and sensor can be used together. It is dark red by default. Pac-Man uses the border colour for its night clock. The **Binary night clock** switch shows it as binary dots instead (hours and minutes, no seconds; filled discs for 1, empty rings for 0), on every face; it is on by default on the Binary face.
+When **Night clock** is on, most faces switch to a dim numeric clock while night mode is active. It is dark red by default. Pac-Man uses the border colour for its night clock. The **Binary night clock** switch shows it as binary dots instead (hours and minutes, no seconds; filled discs for 1, empty rings for 0), on every face; it is on by default on the Binary face.
 
 WLED effects and streams, Canvas drawings, photos, GIFs and pictures played from Home Assistant stay on screen. When playback ends, the night clock comes back if it is still due.
 
-Mario and Luigi scenes follow sunrise and sunset. On these two faces the night schedule only dims the panel; only a dark room switches them to the dim numeric clock.
+Mario and Luigi scenes follow sunrise and sunset. The schedule can dim these faces with Automatic brightness off. Their night clock needs a dark room and respects any enabled schedule.
 
-Changes tied to sunrise and sunset need a detected location. Automatic brightness and the night schedule are off by default.
+Sunset-to-sunrise scheduling uses fixed hours until the clock has a location. An enabled schedule stays inactive until the time syncs. The schedule is off by default.
 
 ### Birthdays
 

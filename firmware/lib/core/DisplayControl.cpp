@@ -59,13 +59,12 @@ uint8_t DisplayControl::update(const Settings &s, uint32_t now, bool synced, uns
     value = _level;
   } else _level = -1;
   if (s.autoBrightness && controlCount >= std::max(1, _controlWindow / 2)) {
-    const int gap = s.ldrGap == kLdrGapAuto ? std::max<int>(5, s.ldrDark / 10) : s.ldrGap;
-    // The first count above the gap clears dark mode. Keep that count within the ADC range.
-    const int clearAt = std::min<int>(kLdrAdcMax, s.ldrDark + gap + 1);
-    if (reading < s.ldrDark || (s.ldrDark == 0 && reading == 0)) _dark = true;
-    else if (reading >= clearAt) _dark = false;
-  } else _dark = false;
-  _night = s.nightEnabled && synced && s.nightStart != s.nightEnd &&
+    // Compare the unrounded average without division. Clear one ADC count above the dark threshold.
+    const uint32_t threshold = (uint32_t)s.ldrDark * controlCount;
+    if (_controlSum >= threshold + controlCount) _sensorDark = false;
+    else if (_controlSum < threshold || _controlSum == 0) _sensorDark = true;
+  } else _sensorDark = false;
+  bool inSchedule = s.nightEnabled && synced && s.nightStart != s.nightEnd &&
       (s.nightStart < s.nightEnd ? minute >= s.nightStart && minute < s.nightEnd : minute >= s.nightStart || minute < s.nightEnd);
   // Sunset to sunrise at the clock's location, once it is known; until then the fixed hours above still apply.
   // The sun moves slowly: worked out once a minute (and again when the location changes), not at the frame rate.
@@ -79,7 +78,10 @@ uint8_t DisplayControl::update(const Settings &s, uint32_t now, bool synced, uns
       sunMinute = thisMinute; sunLat = s.latitude; sunLon = s.longitude;
     }
   } else sunMinute = -1;
-  if (s.nightEnabled && s.nightSun && s.hasLocation && synced) _night = sunDown;
+  if (s.nightEnabled && s.nightSun && s.hasLocation && synced) inSchedule = sunDown;
+  // Keep the sensor state outside scheduled hours so it can take effect as soon as the schedule opens.
+  _dark = _sensorDark && (!s.nightEnabled || inSchedule);
+  _night = !s.autoBrightness && inSchedule;
   _clock = s.nightClock;  // switched off: the face stays up at night, still dimmed to the minimum brightness
   _sunDown = s.hasLocation && synced && sunDown;
   // Night mode dims every face, also one that paints its own night (its sky follows the sun, apart from this)

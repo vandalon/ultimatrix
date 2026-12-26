@@ -17,13 +17,11 @@ public:
   float lightReadingAverage5s() const { return comparisonAverage(kMediumWindow); }
   float lightReadingAverage10s() const { return comparisonAverage(kLongWindow); }
   bool lightReadingCurrent(const Settings &s) const { return s.autoBrightness && _count && s.ldrPin == _pin; }
-  // The night schedule or a dark sensor reading dims the panel on every face.
-  bool nightActive() const { return _night || _dark; }
-  // Only the dark room (the light sensor): for a face that paints its own night, this is what brings the red night clock
-  bool roomDark() const { return _dark; }
-  // The red night clock replaces the face: only when it is switched on. Night itself (the dimming) does not depend on that.
-  bool nightClockShown(bool faceHandlesNight) const { return _clock && (faceHandlesNight ? _dark : nightActive()); }
-  bool nightScheduled() const { return _night; }  // the night hours or sunset to sunrise, whatever the light sensor says
+  bool nightActive() const { return nightScheduled() || roomDark(); }
+  bool roomDark() const { return _dark; }  // sensor-triggered night mode within allowed hours
+  // A face that paints its own night only shows the red clock for a dark room.
+  bool nightClockShown(bool faceHandlesNight) const { return _clock && (faceHandlesNight ? roomDark() : nightActive()); }
+  bool nightScheduled() const { return _night; }  // schedule-triggered night mode with automatic brightness off
   // The sun is down at the clock's location, whatever the night settings say: a face that paints its own night follows this
   bool sunDown() const { return _sunDown; }
 private:
@@ -44,5 +42,5 @@ private:
   uint16_t controlWindow(const Settings &s) const { return std::min<uint16_t>(capacity(), std::max(1, s.ldrAverageSeconds * 10)); }
   void resetLightSamples() { _count = _next = _controlWindow = 0; }
   int _level = -1;  // the auto brightness actually applied: it ignores small sensor noise and eases towards bigger changes
-  bool _night = false, _dark = false, _sunDown = false, _clock = true;
+  bool _night = false, _dark = false, _sensorDark = false, _sunDown = false, _clock = true;
 };

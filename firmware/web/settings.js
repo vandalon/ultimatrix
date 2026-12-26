@@ -13,7 +13,6 @@ const encoded = () => new URLSearchParams(new FormData(form));
 // automatic saves keep sending the last saved value for it.
 function payload(withRestart) {
   const params = encoded();
-  params.set('ldrGap', field('ldrGapMode').value === 'fixed' ? field('ldrGapCounts').valueAsNumber : -1);
   if (!withRestart) { if (savedSwap) params.set('swapBlueGreen', 'on'); else params.delete('swapBlueGreen'); }
   return params;
 }
@@ -97,9 +96,6 @@ function activeLightReading() {
 }
 function sensor(event) {
   const dark = field('ldrDark'), light = field('ldrLight');
-  const fixedGap = field('ldrGapMode').value === 'fixed';
-  field('ldrGapCounts').disabled = !fixedGap;
-  document.querySelector('#ldr-gap-fixed').hidden = !fixedGap;
   if (event && event.target === light) dark.value = Math.min(Number(dark.value), Math.max(Number(light.value) - 1, 0));
   else light.value = Math.max(Number(light.value), Number(dark.value) + 1);
   if (Number(dark.value) >= Number(light.value)) dark.value = Math.max(Number(light.value) - 1, 0);
@@ -128,8 +124,10 @@ function sensor(event) {
   const { lightReadingAverage: two, lightReadingAverage5s: five, lightReadingAverage10s: ten, nightWhy } = sensorState;
   const averageText = value => value == null ? '—' : value.toFixed(2);
   document.querySelector('#sensor-reading').textContent = auto && sensorState.settings?.ldrPin === +field('ldrPin').value ?
-    '2 s: ' + averageText(two) + ' · 5 s: ' + averageText(five) + ' · 10 s: ' + averageText(ten) +
-    (nightWhy ? ' · Night clock trigger: ' + (nightWhy === 'dark' ? 'the light sensor detected a dark room' : 'the night schedule says so') : '') : '';
+    '2 s: ' + averageText(two) + ' · 5 s: ' + averageText(five) + ' · 10 s: ' + averageText(ten) : '';
+  const trigger = document.querySelector('#night-trigger');
+  trigger.hidden = !nightWhy || !field('nightClock').checked;
+  trigger.textContent = nightWhy === 'dark' ? 'Night clock trigger: dark room' : 'Night clock trigger: night schedule';
 }
 function locationMode(data) {   // the place the clock uses, and the fields for a place typed by hand
   const own = field('locationManual').checked;
@@ -552,9 +550,6 @@ async function load() {
     window.calWelcome?.();
     { const start = document.querySelector('#welcome-start'); if (start) start.hidden = !data.welcomeMode; const dismiss = document.querySelector('#welcome-dismiss'); if (dismiss) dismiss.parentElement.hidden = !!data.welcomeMode; }
     { const link = document.querySelector('#welcome-ip'); const url = data.network.ip ? 'http://' + data.network.ip + '/' : ''; if (link) { link.textContent = url || '—'; link.href = url || '#'; } }
-    const gap = data.settings.ldrGap;
-    field('ldrGapMode').value = gap >= 0 ? 'fixed' : 'auto';
-    if (gap >= 0) field('ldrGapCounts').value = gap;
     sensorState = data;
     document.querySelector('#time-status').textContent = data.timeSynced ? 'Time is synced automatically' : 'Waiting for the first time sync';
     if (sporty || data.mode === 'Words') {
