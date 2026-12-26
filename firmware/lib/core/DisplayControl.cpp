@@ -3,14 +3,20 @@
 
 uint8_t DisplayControl::update(const Settings &s, uint32_t now, bool synced, unsigned minute, bool setupScreen) {
   unsigned value = s.brightness;
-  if (!s.autoBrightness) _count = _next = 0, _sum = 0;  // restart the average when auto brightness is switched back on
+  if (!s.autoBrightness) resetLightSamples();
   else if (now - _sampleAt >= 100) {
     _sampleAt = now;
-    if (s.ldrPin != _pin) { _pin = s.ldrPin; _count = _next = 0; _sum = 0; }
-    if (_count == kWindow) _sum -= _samples[_next]; else ++_count;
-    _samples[_next] = analogRead(s.ldrPin);
-    _sum += _samples[_next];
-    _next = (_next + 1) % kWindow;
+    if (s.ldrPin != _pin) { _pin = s.ldrPin; resetLightSamples(); }
+    // The sample leaving each window is that many positions behind the next write.
+    if (_count >= kWindow) _sum -= _samples[(_next + kLongWindow - kWindow) % kLongWindow];
+    if (_count >= kMediumWindow) _sum5 -= _samples[(_next + kLongWindow - kMediumWindow) % kLongWindow];
+    if (_count == kLongWindow) _sum10 -= _samples[_next]; else ++_count;
+    const uint16_t sample = analogRead(s.ldrPin);
+    _samples[_next] = sample;
+    _sum += sample;
+    _sum5 += sample;
+    _sum10 += sample;
+    _next = (_next + 1) % kLongWindow;
   }
   if (s.autoBrightness && _count && s.ldrLight > s.ldrDark) {
     long sample = constrain((long)lightReading(), (long)s.ldrDark, (long)s.ldrLight);
@@ -22,10 +28,12 @@ uint8_t DisplayControl::update(const Settings &s, uint32_t now, bool synced, uns
     value = _level;
   } else _level = -1;
   if (s.autoBrightness && _count >= kWindow / 2) {
-    // Hysteresis: dark below the dark reading, light again a little above it (a tenth of it, so it stays close to the slider's dark value)
-    long margin = std::max<long>(5, s.ldrDark / 10), reading = lightReading();
-    if (reading < s.ldrDark) _dark = true;
-    else if (reading > s.ldrDark + margin) _dark = false;
+    const int gap = s.ldrGap == kLdrGapAuto ? std::max<int>(5, s.ldrDark / 10) : s.ldrGap;
+    // The first count above the gap clears dark mode. Keep that count within the ADC range.
+    const int clearAt = std::min<int>(kLdrAdcMax, s.ldrDark + gap + 1);
+    const int reading = lightReading();
+    if (reading < s.ldrDark || (s.ldrDark == 0 && reading == 0)) _dark = true;
+    else if (reading >= clearAt) _dark = false;
   } else _dark = false;
   _night = s.nightEnabled && synced && s.nightStart != s.nightEnd &&
       (s.nightStart < s.nightEnd ? minute >= s.nightStart && minute < s.nightEnd : minute >= s.nightStart || minute < s.nightEnd);

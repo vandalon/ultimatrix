@@ -5,8 +5,12 @@
 class DisplayControl {
 public:
   uint8_t update(const Settings &settings, uint32_t now, bool timeSynced, unsigned localMinute, bool setupScreen);
-  int lightReading() const { return _count ? (int)((_sum + _count / 2) / _count) : -1; }
-  // Scheduled night hours, or a room darker than the dark reading: night mode, which dims the panel on every face
+  int lightReading() const { const auto count = shortCount(); return count ? (int)((_sum + count / 2) / count) : -1; }
+  float lightReadingAverage() const { const auto count = shortCount(); return count ? (float)_sum / count : -1.0f; }
+  float lightReadingAverage5s() const { return _count >= kMediumWindow ? (float)_sum5 / kMediumWindow : -1.0f; }
+  float lightReadingAverage10s() const { return _count == kLongWindow ? (float)_sum10 / kLongWindow : -1.0f; }
+  bool lightReadingCurrent(const Settings &s) const { return s.autoBrightness && _count && s.ldrPin == _pin; }
+  // The night schedule or a dark sensor reading dims the panel on every face.
   bool nightActive() const { return _night || _dark; }
   // Only the dark room (the light sensor): for a face that paints its own night, this is what brings the red night clock
   bool roomDark() const { return _dark; }
@@ -18,9 +22,12 @@ public:
 private:
   uint32_t _sampleAt = 0;
   static constexpr uint8_t kWindow = 20;  // 20 samples at 100 ms: a 2 s moving average
-  uint16_t _samples[kWindow] = {};
-  uint32_t _sum = 0;
+  static constexpr uint8_t kMediumWindow = 50, kLongWindow = 100;
+  uint8_t shortCount() const { return std::min(_count, kWindow); }
+  uint16_t _samples[kLongWindow] = {};
+  uint32_t _sum = 0, _sum5 = 0, _sum10 = 0;
   uint8_t _count = 0, _next = 0, _pin = 0;
+  void resetLightSamples() { _count = _next = 0; _sum = _sum5 = _sum10 = 0; }
   int _level = -1;  // the auto brightness actually applied: it ignores small sensor noise and eases towards bigger changes
   bool _night = false, _dark = false, _sunDown = false, _clock = true;
 };

@@ -1,18 +1,18 @@
 # Settings
 
-## Settings
-
 Set **Network → Clock name** to identify each clock in MQTT and WLED, for example “Living room clock”. The name is saved across restarts and face changes and defaults to “Ultimatrix”. Renaming updates MQTT discovery and the WLED API immediately; device IDs and MQTT topics stay the same. **Use clock name for network address** is off by default. When enabled, “Living room clock” becomes `living-room-clock.local` (lowercase letters/numbers with separators replaced by hyphens; a name with no usable letters/numbers falls back to `ultimatrix`). With it off, a lone clock uses `ultimatrix.local`. When clocks detect another Ultimatrix on the network, each adds the last three MAC bytes, for example `ultimatrix-abff01.local` or `living-room-clock-abff01.local`. The suffix stays until restart. Peer detection needs this firmware on the clocks and working multicast on the LAN. The current address is shown under Network; a page opened by its old `.local` name moves to the IP address after a rename.
 
-Open the clock's address from a phone or computer on the same network. Most changes save automatically and apply while the clock runs. Swapping blue and green needs **Save & restart**. Changing Wi-Fi or installing a face also restarts the clock.
+Open the clock's address from a phone or computer on the same network. Most changes save automatically and apply while the clock runs. Swapping blue and green needs **Save & restart**. Changing Wi-Fi or installing a face also restarts the clock. The previews under **Faces** match the clock’s panel size (64×64 or 64×32).
 
 The page has controls for brightness, rotation (on an ESP32-S3 clock with the accelerometer, also **Automatic**, which is the default there; a 64x32 panel offers only 0° and 180°; see [Automatic rotation](HARDWARE.md#automatic-rotation-esp32-s3)), time format, timezone, time server, the location (it shows the location in use and where it comes from, and you can set your own latitude and longitude) and the current face. Sports faces add page timing and favourites. Words adds language and transition choices. Radar adds the range limits, speed unit and airports. Mario and Luigi add the world picker and the Play yourself card. Pac-Man, Space Invaders and Pong add their colour and game controls and the Play yourself card (see [Playable games](FACES.md#playable-games)).
 
-**Sports** shows how many automatic switches into a sport succeeded today. Returning to the home face does not use a switch. If an automatic face install fails, the clock waits 30 minutes before trying again. A face running older firmware can still return home, but it cannot count the switch that brought it there. See [Sports switching](FACES.md#sports-switching).
+**Tetris** defaults to **Falling digits** with **Digit pieces** set to **Random**. Choose **Always the same** to reuse the original piece layouts. Changing the option restarts the digit animation. In **Game** style, computer difficulty is 1 to 9 (default 6).
+
+**Sports** shows how many automatic switches into a sport succeeded today. Returning to a non-sports home face leaves the count unchanged. If an automatic install starts and then fails, the clock waits 30 minutes before retrying. A face running older firmware can still return home, but it cannot count the switch that brought it there. See [Sports switching](FACES.md#sports-switching).
 
 The page and its assets are stored in firmware flash. A new setting only appears after installing firmware that contains it. If an updated page still looks old, reload it without using the browser cache.
 
-**Admin PIN** (Advanced) is optional and also asked once during the first Wi-Fi setup. With a PIN set, the settings page asks for it before it changes anything; everything WLED (the apps, Home Assistant's WLED link, presets, timers, backup and the drawing editor with saving) keeps working without it. If you forget it, flash the clock again.
+**Admin PIN** (Advanced) is optional and can be set during first Wi-Fi setup. Use 4 to 8 digits. With a PIN set, changing clock settings or installing firmware requires it. Reads, WLED controls, Canvas saving and DLNA still work without it. The clock rejects cross-site POSTs and WLED WebSocket connections regardless of the PIN. If you forget the PIN, use the browser installer’s erase option to clear the saved settings.
 
 **Who may open the clock** (Advanced) limits the settings pages, the APIs (including Home Assistant and the WLED app) and the telnet console to **private networks** (10.x, 172.16-31.x, 192.168.x; the default), **only the clock's own network**, or **everything that can reach it**. If the clock sits on a network with public addresses (some universities), private-only allows everything. Saving a choice that would lock out the computer you save from is refused. **Allow public host names** is off by default: the clock then refuses requests that arrive under a public domain name (a name under a real top-level domain), which stops a web page on the internet from steering your browser at the clock (DNS rebinding). Addresses, `.local`, `fritz.box` and internal names such as `joris.panel` keep working. Turn it on only if you reach the clock through a public name, for example a reverse proxy.
 
@@ -20,9 +20,13 @@ The page and its assets are stored in firmware flash. A new setting only appears
 
 ### Brightness and night display
 
-Brightness can be fixed or follow a light sensor. With automatic brightness enabled, the panel dims to the minimum brightness, and the night clock comes on, when the sensor reads dark and also during the night hours or from sunset to sunrise, if you set those (switch the night clock off to keep the face up while it dims); use the live sensor reading to set the dark and bright limits. Readings are averaged, and small changes are ignored to reduce flicker.
+Brightness can be fixed or follow a light sensor. Use the live sensor reading to set the dark and bright limits. The live reading shows the rounded 2-second average first and the same average to two decimal places in parentheses, for example 0 (0.40). **Light sensor settings** also shows 5- and 10-second averages to two decimal places. They use the same samples and show a value once their full windows fill. Turning automatic brightness off or changing the sensor pin starts the comparison over. Brightness and dark mode use the 2-second reading. Small changes are ignored to reduce flicker. With automatic brightness on, a reading below the dark threshold triggers night mode and dims the panel. If you set the threshold to 0, night mode starts when the live reading reaches 0.
 
-Most faces can switch to a dim numeric clock during chosen hours, from sunset to sunrise, or when the sensor detects a dark room. These work together, also with automatic brightness on. It is dark red by default. Pac-Man uses the border colour for its night clock. The **Binary night clock** switch shows it as binary dots instead (hours and minutes, no seconds; filled discs for 1, empty rings for 0), on every face; it is on by default on the Binary face.
+Under **Light sensor settings**, **Dark mode exit margin** controls when the sensor clears night mode. The default, **Automatic**, uses 10% of the dark reading rounded down, with a minimum of 5 ADC counts. Choose **Fixed** to enter 0 to 4095 counts. The sensor clears night mode when the rounded reading rises above the dark reading plus the gap. For example, with a dark reading of 50 and a gap of 0, it clears at 51. A reading of 4095 clears it even when the sum reaches or exceeds 4095.
+
+Most faces can switch to a dim numeric clock during chosen hours, from sunset to sunrise, or when the sensor detects a dark room. The schedule and sensor can be used together. It is dark red by default. Pac-Man uses the border colour for its night clock. The **Binary night clock** switch shows it as binary dots instead (hours and minutes, no seconds; filled discs for 1, empty rings for 0), on every face; it is on by default on the Binary face.
+
+WLED effects and streams, Canvas drawings, photos, GIFs and pictures played from Home Assistant stay on screen. When playback ends, the night clock comes back if it is still due.
 
 Mario and Luigi scenes follow sunrise and sunset. On these two faces the night schedule only dims the panel; only a dark room switches them to the dim numeric clock.
 
@@ -34,7 +38,7 @@ Add birthdays under **Birthdays** in settings: a name (capitals, digits and spac
 
 ### HTTP API
 
-Everything the settings page does goes through the clock's HTTP API: settings, display brightness and the colour tests, firmware updates, sports switching, saved pictures and GIFs, MQTT and Home Assistant setup. It is fully documented with OpenAPI: browse the [API documentation](https://vandalon.github.io/ultimatrix/api/) (the test versions are in the [beta documentation](https://vandalon.github.io/ultimatrix/beta/api/)) or read the spec in [docs/openapi.yaml](openapi.yaml). The same access rules apply as for the settings page: the admin PIN, and **Who may open the clock**.
+The settings page uses the HTTP API for display, updates, sports switching, Canvas, and MQTT and Home Assistant setup. Browse the [stable API reference](https://vandalon.github.io/ultimatrix/api/), the [beta API reference](https://vandalon.github.io/ultimatrix/beta/api/), or the [OpenAPI source](openapi.yaml).
 
 ## Display quality
 
@@ -66,7 +70,7 @@ Open the serial port at 115200 baud and send one command per line. The clock doe
 | --- | --- |
 | `help` | Shows the commands. |
 | `api GET <path>` | Calls a route of the clock's web server, for example `api GET /api/settings`. |
-| `api POST <path> [body]` | The same with a form body, for example `api POST /api/night-test level=20`. The body can have 500 characters at most. |
+| `api POST <path> [body]` | The same with a form body, for example `api POST /api/night-test level=20`. Keep the form body to 500 characters. The complete command can contain up to 559 characters before the newline. |
 | `pin <pin>` | Logs in on a clock that has an admin PIN. |
 | `reboot` | Restarts the clock. |
 | `wifi <name> <password>` | Saves a Wi-Fi network and restarts the clock to connect to it. Put a name with spaces in double quotes. |

@@ -205,13 +205,18 @@ set(web_assets settings.html theme.css settings.js auth.js)
 if(ULTIMATRIX_WLED AND NOT ULTIMATRIX_MODE STREQUAL "bridge" AND NOT ULTIMATRIX_MODE STREQUAL "scanner")
     list(APPEND web_assets wled.html canvas.html)  # the light page the WLED app opens, and the pixel editor
 endif()
-file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated/web")
+set(web_generated "${CMAKE_CURRENT_BINARY_DIR}/generated/web")
+configure_file("${root}/web/settings.html" "${web_generated}/settings.html" @ONLY)
 set(web_gz_files "")
 foreach(asset ${web_assets})
-    set(gz "${CMAKE_CURRENT_BINARY_DIR}/generated/web/${asset}.gz")
+    set(source "${root}/web/${asset}")
+    if(asset STREQUAL "settings.html")
+        set(source "${web_generated}/${asset}")
+    endif()
+    set(gz "${web_generated}/${asset}.gz")
     add_custom_command(OUTPUT "${gz}"
-        COMMAND ${Python3_EXECUTABLE} "${root}/tools/gzip_asset.py" "${root}/web/${asset}" "${gz}"
-        DEPENDS "${root}/web/${asset}" "${root}/tools/gzip_asset.py"
+        COMMAND ${Python3_EXECUTABLE} "${root}/tools/gzip_asset.py" "${source}" "${gz}"
+        DEPENDS "${source}" "${root}/tools/gzip_asset.py"
         COMMENT "Compressing ${asset}")
     list(APPEND web_gz_files "${gz}")
     target_add_binary_data(${COMPONENT_LIB} "${gz}" BINARY)
@@ -220,9 +225,13 @@ add_custom_target(web_gz DEPENDS ${web_gz_files})
 add_dependencies(${COMPONENT_LIB} web_gz)
 # Installable-app manifest and its LED-matrix U icons.
 target_add_binary_data(${COMPONENT_LIB} "${root}/web/manifest.webmanifest" TEXT)
-# Clock face thumbnails for the face picker (64x64, one frame of each face).
+# Embed only the thumbnails drawn for this panel height. Keep the basenames used by the HTTP routes.
+set(thumb_dir "${root}/web/faces")
+if(ULTIMATRIX_PANEL_ROWS STREQUAL "32")
+    set(thumb_dir "${thumb_dir}/r32")
+endif()
 foreach(thumb football f1 motogp tetris word mario luigi pacman invaders pong binary beat nba mlb nfl radar home)
-    target_add_binary_data(${COMPONENT_LIB} "${root}/web/faces/${thumb}.png" BINARY)
+    target_add_binary_data(${COMPONENT_LIB} "${thumb_dir}/${thumb}.png" BINARY)
 endforeach()
 foreach(icon icon-192 icon-512 icon-maskable-192 apple-touch-icon favicon-32)
     target_add_binary_data(${COMPONENT_LIB} "${root}/web/icons/${icon}.png" BINARY)

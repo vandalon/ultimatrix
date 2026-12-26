@@ -101,7 +101,7 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 17 clock fa
 - faces/: FaceKit.h, MiniFont.h, PlumberSprites.h (drawing helpers, small font and walking poses); PlumberWorld.h defines courses, mushroom drops, items and Piranha pipes; PlumberPlay.h: Mario/Luigi play yourself (player physics, obstacle floors, up to 3 creatures with combos/shells, ? blocks, coin trails, power-ups, flagpole levels)
 
 ### web/ (settings UI served by device)
-- auth.js (fetch wrapper: adds X-Token to POSTs and asks for the PIN on a 401; loaded by settings.html and canvas.html), settings.html, settings.js, theme.css, manifest.webmanifest, icons/, faces/ (face thumbnails .png). The text pages (settings, js, css, wled, canvas) are gzip-compressed at build time by tools/gzip_asset.py (main/CMakeLists.txt) and served with Content-Encoding: gzip via lib/core/GzipAsset.h
+- auth.js (fetch wrapper: adds X-Token to POSTs and asks for the PIN on a 401; loaded by settings.html and canvas.html), settings.html, settings.js, theme.css, manifest.webmanifest, icons/, faces/ (64×64 face-picker PNGs, with 64×32 variants in faces/r32/). The text pages (settings, js, css, wled, canvas) are gzip-compressed at build time by tools/gzip_asset.py (main/CMakeLists.txt) and served with Content-Encoding: gzip via lib/core/GzipAsset.h
 - wled.html: effects/presets controls and navigation; canvas.html: canvas and GIF views, visible-only live screen in the drawing editor, LED dot styling and pause-on-edit; static panel-ready UMIMG download from the editor; opening a page does not take over the panel
 
 ### tools/
@@ -131,7 +131,7 @@ ESP32 HUB75 LED-matrix clock firmware (ESP-IDF + Arduino component), 17 clock fa
 - preview/nfl.cpp, preview/nfl.py: NFL pages with the real NflRenderer and made-up games (64 rows or, with UM_PANEL_ROWS=32, the 32-row pages), contact sheet via ffmpeg
 - preview/mlb.cpp, preview/mlb.py: MLB pages with the real MlbRenderer and made-up games, contact sheet via ffmpeg; `mlb-preview <dir> ball <ms...>` renders only the clock page
 - preview/home.cpp, preview/home.py: native Home Assistant face scenes (home, energy, alerts, status) with made-up values, contact sheet via ffmpeg
-- preview/refresh.py: exports README GIFs, stills/contact sheets and web face thumbnails from native renders
+- preview/refresh.py: exports README GIFs, stills/contact sheets and web face thumbnails from native renders (all 17 64×32 thumbnails with --setup-32)
 - preview/motogp-snapshot.py: fetches real MotoGP API data for preview snapshots; preview/motogp-scan-test.cpp checks scanners against saved downloads
 - preview/shim/: Arduino/ESP/display/service stubs for native previews
 

@@ -1,24 +1,21 @@
-# Ultimatrix rebuild
+# Ultimatrix architecture
 
-This is a gradual rebuild with the existing Football and F1 displays as the
-visual baseline. Ported rendering and sport rules remain until their replacements
-are ready. A successful build does not establish hardware or live-feed reliability.
+Each firmware image runs one face on a shared ESP32 runtime. It can install another face over Wi-Fi. The classic ESP32 and Matrix Portal S3 builds each support 64×64 and 64×32 HUB75 panels.
 
-## Implemented foundation
+## Runtime and faces
 
 - A new runtime owns display setup, Wi-Fi provisioning, time synchronisation,
   local settings, and frame scheduling.
 - Football and F1 have separate build environments and data modules. Only the
   selected sport is linked into each image.
 - Feed requests and parsing run in the existing background sport tasks. A shared
-  network gate serialises short-lived downloads and F1 TLS handshakes. F1 retains
-  its existing policy of parking secure downloads during a live connection.
+  network gate serialises short-lived downloads and F1 TLS handshakes. Foreground operations such as firmware downloads pause background fetches when they need memory or network access. The sports watcher rotates through enabled sports and keeps usable Football results when one schedule request fails.
 - MotoGP is the F1 face with another data service: `lib/motogp-feed/MotoGpTicker.cpp` implements `F1Ticker` (the same
   snapshot) from the MotoGP results API and live timing, instead of ESPN, Jolpica and OpenF1. `main/CMakeLists.txt` builds
   the F1 face, renderer and screens unchanged with it (`UM_MOTOGP`); riders, codes and bike colours are in
   `MotoGpRiders.h`, the standings carry the rider's name (`F1Ticker::Standing::name`).
 - Radar (`clockfaces/radar`, `lib/radar-feed`, `UM_RADAR`) has one feed task (`RadarTicker`): every 10 s an HTTPS request to
-  opendata.adsb.fi with the clock's position rounded to 0.1 degree, parsed with `JsonScan` into at most 64 planes (the nearest
+  opendata.adsb.fi with the clock's position rounded to 0.1 degree, parsed with `JsonScan` into at most 128 planes (the nearest
   ones) in km from the exact position. The face copies the snapshot, moves every plane on from its speed and track between answers
   (and drops them after 60 s without one), and `RadarRenderer` draws everything from a 4 KB angle table. The airport list is
   generated from OurAirports (`tools/gen_airports.py`).
@@ -40,7 +37,7 @@ are ready. A successful build does not establish hardware or live-feed reliabili
 - Tetris is a build with no feeds: the falling-piece clock (time and date), or in the Game style a playable board (`TetrisGame.h` is pure logic with a computer player, `TetrisGameView.cpp` paints it, moves arrive over the `/play` WebSocket), with the same runtime, settings page
   and previews. It is built the way Football and F1 were reshaped: `lib/tetris` holds const data and layout functions,
   `TetrisScreens` decides what falls when and fills a fixed-size `Frame`, `TetrisRenderer` paints a `Frame`, and the
-  face redraws only when the frame changes. No heap use after boot.
+  face redraws only when the frame changes. The default random digit layouts live in const data. Changing that option resets the screen controller. No heap use after boot.
 - Home is the clock with Home Assistant on the side (`lib/ha-feed`): `HaClient` keeps one WebSocket open to
   `/api/websocket`, authenticates with a long-lived token and subscribes to a single server-rendered template, so
   it only receives a short line of values whenever they change. `HaTemplate` builds that Jinja template from the
@@ -97,26 +94,19 @@ also still creates some short-lived `String` values.
 4. Extend recorded previews around screen boundaries and cache recovery.
 5. Finish device checks: panel/QR appearance, AP setup, live match cap, F1/Tetris,
    reconnects, and longer peak-heap/stack measurement under active feeds.
-6. Restore automatic brightness, night scheduling, notifications, and update
-   delivery as deliberate new modules. Tetris 12-hour/date options and the
-   a 64×32 sports ticker remain unimplemented (the 64×32 build has its own
-   page layouts, see HARDWARE.md).
 
 ## Hardware baseline
 
 The Adafruit Matrix Portal S3 is a second target with its own images (8 MiB flash,
 quad PSRAM, fixed HUB75 pins, `sdkconfig.defaults.esp32s3`, `partitions-esp32s3.csv`, a separate
-`dependencies.lock.esp32s3`). The text here is for the classic target.
+`dependencies.lock.esp32s3`).
 
 On the S3, PSRAM is part of the heap (`CONFIG_SPIRAM_USE_MALLOC`): `malloc` calls over 4 KB, Wi-Fi and
 lwIP buffers go to PSRAM, and `heap_caps_get_free_size(MALLOC_CAP_8BIT)` counts it, so the memory gates
 see it. The panel buffers and DMA descriptors stay in internal RAM (explicit `MALLOC_CAP_INTERNAL` or
-`MALLOC_CAP_DMA`) so the display does not flicker. Imported GIF animations can hold 128 frames
-instead of 64. Status and the `[Memory]` log line show internal and PSRAM free memory separately.
+`MALLOC_CAP_DMA`) so the display does not flicker. On 64-row builds, imported GIF animations can hold up to 128 frames on S3 and 64 on classic ESP32, subject to free memory. Status and the `[Memory]` log line show internal and PSRAM free memory separately.
 
-ESP32 Dev Module, 4 MiB flash, one 64×64 HUB75 panel, E address pin 18,
-7-bit colour depth, double buffering, and a 50 ms target frame interval.
-Other HUB75 pins use the pinned driver's ESP32 defaults. The settings page
+The classic ESP32 build uses 4 MiB flash and the [classic wiring map](HARDWARE.md#default-wiring). Both chips build separately for each panel height. The display targets 8-bit colour, a 20 MHz panel clock and at least 100 Hz refresh. The settings page
 supports blue/green swapping and rotation. Static build RAM is not peak runtime
 RAM: panel buffers, TLS, HTTP, task stacks, and snapshots allocate from the heap.
 
@@ -143,28 +133,28 @@ redraws only when it changes. Pulses use a 64-step raised-cosine table; no `Stri
 picks the state (`bootTick`) and keeps it going during the blocking Wi-Fi connect through the WiFiManager wait
 callback (a small vendored hook). The access-point QR code is made by the unmodified Nayuki generator
 (`lib/core/qrcodegen.*`, MIT). mDNS is set up again after every `GOT_IP`. `TelnetConsole` is polled from
-`background()` with a fixed 48-byte line buffer; it is unauthenticated and off unless enabled in the settings.
+`background()` with a fixed line buffer. It is off by default and prompts for the admin PIN when one is set.
 
 ## Notification images
 
-The existing MQTT Notification entity accepts either plain text or JSON. JSON can include an `image` URL alongside the title, text, duration and priority. `NoticeImage` fetches a baseline JPEG or non-interlaced PNG in a separate task, using the shared network budget and memory gates. Downloads have byte, dimension and time limits. The decoder samples into a 64×64 RGB565 buffer while preserving the image's proportions. The default `scale: fit` retains the whole picture with black bars; `scale: fill` crops a centred square to fill the panel.
+The existing MQTT Notification entity accepts either plain text or JSON. JSON can include an `image` URL alongside the title, text, duration and priority. `NoticeImage` fetches a baseline JPEG or non-interlaced PNG in a separate task, using the shared network budget and memory gates. Downloads have byte, dimension and time limits. The JPEG and PNG decoders sample into the active rows of a 64×64 RGB565 buffer. The default `scale: fit` preserves the whole picture with black bars. With `scale: fill`, the centre is cropped to the panel aspect ratio.
 
-The display loop draws only completed images. At normal priority, optional text alternates with the image. High-priority images stay on the full panel at full brightness, including at night, with no border, blinking or text. Loading does not consume the display duration. Normal notifications keep the existing night and priority rules. Failed image loads fall back to text, or leave the face visible for image-only messages. Images stay in RAM and are released when dismissed, replaced or finished. PNG decompression uses uzlib with its dimension-checked filtered output as LZ history, rather than a fixed dictionary. Grayscale/palette at 1/2/4/8 bits and 8-bit RGB/alpha are supported; transparent pixels are composited onto black. CRC and zlib checksums are checked. Interlaced/16-bit/animated PNG, GIF and video notification URLs are not supported. See the README for HA action examples.
+The display loop draws only completed images. At normal priority, optional text alternates with the image. High-priority images stay on the full panel at full brightness, including at night, with no border, blinking or text. Loading does not consume the display duration. Normal notifications keep the existing night and priority rules. Failed image loads fall back to text, or leave the face visible for image-only messages. Images stay in RAM and are released when dismissed, replaced or finished. PNG decompression uses uzlib with its dimension-checked filtered output as LZ history, rather than a fixed dictionary. Grayscale/palette at 1/2/4/8 bits and 8-bit RGB/alpha are supported; transparent pixels are composited onto black. CRC and zlib checksums are checked. Interlaced/16-bit/animated PNG, GIF and video notification URLs are not supported. See the [Home Assistant guide](HOME_ASSISTANT.md#control-from-home-assistant-mqtt-optional) for action examples.
 
 ## Saved Canvas playback from Home Assistant
 
-The MQTT Saved picture select lists saved flash slots by number and name, with Off to release the WLED overlay. Discovery options refresh after catalog changes, and playback waits for the feed tasks to park before loading a slot. The bridge omits this entity.
+The MQTT Saved picture select lists saved flash slots by number and name, with Off to release the WLED overlay. Discovery options refresh after catalog changes, and playback waits for the feed tasks to park before loading a slot. The bridge omits this entity. A 64×32 build lists only still drawings in MQTT discovery and skips multi-frame slots during playback and cycling. Canvas keeps those slots visible for deletion.
 
-The browser converts KLIPY imports as before. An explicit Save played GIF operation converts the loaded frames to the existing RGB565 saved-animation format (using frame differences when memory permits), limits new saves to 24 frames / 5 seconds, checks storage and writes a temporary file before renaming it into a vacant slot. Saved items share eight slots and the 128 KiB filesystem; temporary imports remain RAM-only. GIF search does not pass through the clock: the page calls the Cloudflare Worker (the ultimatrix-gifs-worker repo, which holds the KLIPY key) with a signed request, and the clock only registers itself on first use and returns a sign-in token through POST /api/canvas/auth (Home feeds are parked meanwhile). Search responses include URL/slug pairs, and the browser displays selectable slugs. No GIF conversion runs in HA and no direct slug notification playback is implemented.
+On 64×64 builds, the browser converts KLIPY imports. An explicit Save played GIF operation converts the loaded frames to the existing RGB565 saved-animation format (using frame differences when memory permits), limits new saves to 24 frames / 5 seconds, checks storage and writes a temporary file before renaming it into a vacant slot. Saved items share eight slots and the 128 KiB filesystem; temporary imports remain RAM-only. GIF search does not pass through the clock: the page calls the Cloudflare Worker (the ultimatrix-gifs-worker repo, which holds the KLIPY key) with a signed request, and the clock only registers itself on first use and returns a sign-in token through POST /api/canvas/auth (Home feeds are parked meanwhile). Search responses include URL/slug pairs, and the browser displays selectable slugs. No GIF conversion runs in HA and no direct slug notification playback is implemented.
 
-Static picture export: Canvas downloads the current editor pixels as an uncompressed 24-bit 64×64 `.bmp` (12,342 bytes; Home Assistant's media uploader accepts it). NoticeImage streams it row by row (also still reads the older `UMIMG001` RGB565 format). DLNA (`DlnaRenderer`): the clock announces itself over SSDP as a media renderer; HA's DLNA Digital Media Renderer integration lists it as a media player, where Browse media/Play shows a BMP/PNG/JPEG until Stop. Notices and the night clock take priority; it sits above WLED and the face. Event subscriptions answer 412 (HA polls). No audio, video or animation. Untested on a device.
+Static picture export: Canvas downloads the current editor pixels as an uncompressed 24-bit 64×64 `.bmp` (12,342 bytes; Home Assistant's media uploader accepts it). NoticeImage streams it row by row (also still reads the older `UMIMG001` RGB565 format). DLNA (`DlnaRenderer`): the clock announces itself over SSDP as a media renderer; HA's DLNA Digital Media Renderer integration lists it as a media player, where Browse media/Play shows a BMP/PNG/JPEG until Stop. Eligible notices, the explicit night clock preview and MQTT pixels take priority. DLNA playback sits above WLED and the clock face. Both DLNA and WLED playback take priority over the automatic night clock. Event subscriptions answer 412 (HA polls). DLNA supports still images. BMP playback from Home Assistant has been checked on a device.
 
 ## Security notes
-The clock is built for a trusted home network. It has no login, and anyone on the same network can open the settings page.
+The clock is built for a trusted home network. The network and host name rules apply to the settings page and APIs even when the optional admin PIN is off. See [Settings](SETTINGS.md) for the network scope options.
 
 - **Stored secrets.** The Wi-Fi password, the Home Assistant token and the MQTT password are kept in settings flash (NVS) without flash encryption. Anyone with physical access can read them. The settings page never sends a stored token or password back. Changing the Home Assistant address or port, or the MQTT broker, clears the saved secret unless a new one is entered in the same save.
-- **Cleartext.** The settings page and the WLED API use plain HTTP. MQTT uses plain TCP. The remote console (telnet) has no password and is off by default. Home Assistant can use `wss`, but the certificate is not verified, as for the sports feeds, so treat `wss` as protection against listening only.
-- **Cross-site requests.** Every POST route refuses a request whose `Origin` header names another site, and `GET /win` refuses requests the browser marks cross-site. Other devices on the network can still send requests directly.
-- **Admin PIN.** Optional, asked during the first Wi-Fi setup and changeable under Advanced → Admin PIN. It is stored as a salted SHA-256 hash (`adminPin`), 4 to 8 digits. `POST /api/auth` trades it for a random token (RAM only, 12 hours, four at a time) that the page sends as `X-Token` with every POST. Five wrong PINs lock logins for 30 s, doubling up to an hour. With a PIN set, every POST except `/api/auth`, `/json`, `/json/state`, `/dlna/*`, `/api/wled*` and `/api/canvas/*` needs the token, so the WLED apps, Home Assistant's WLED integration and the drawing editor (including saving) need no login. The telnet console asks for the PIN too (three tries). Reads (GET), `GET /win` and the realtime inputs are not covered. The PIN travels over plain HTTP, so it keeps out casual and cross-site changes, not someone who can watch your network. A forgotten PIN is cleared by flashing the clock again.
-- **Updates.** Firmware is only installed when its manifest carries a valid ECDSA signature. A release older than the running build is refused, also after a factory reset. The download itself is not certificate-checked.
+- **Cleartext.** The settings page and the WLED API use plain HTTP. MQTT uses plain TCP. The remote console (telnet) is cleartext and off by default. Home Assistant can use `wss`, but the certificate is not verified, as for the sports feeds, so treat `wss` as protection against listening only.
+- **Cross-site requests.** POST routes and the WLED and game WebSockets reject an `Origin` header for another host. `GET /win` also rejects requests the browser marks cross-site. Direct clients with no `Origin` still have to pass the network and host rules.
+- **Admin PIN.** Optional, asked during the first Wi-Fi setup and changeable under Advanced → Admin PIN. It is stored as a salted SHA-256 hash (`adminPin`), 4 to 8 digits. `POST /api/auth` trades it for a random token (RAM only, 12 hours, four at a time) that the page sends as `X-Token` with every POST. Five wrong PINs lock logins for 30 s, doubling up to an hour. With a PIN set, every POST except `/api/auth`, `/api/ha/detect`, `/json`, `/json/state`, `/dlna/*`, `/api/wled*` and `/api/canvas/*` needs the token, so the WLED apps, Home Assistant's WLED integration and the drawing editor (including saving) need no login. The telnet console asks for the PIN too (three tries). Ordinary GET requests, WLED WebSocket and realtime inputs are outside the PIN guard. The game WebSocket requires the token in its first frame. The PIN travels over plain HTTP. Clearing saved settings during a USB reinstall also clears the PIN.
+- **Updates.** Firmware is only installed when its manifest carries a valid ECDSA signature. The updater normally rejects releases below the running firmware’s compiled release floor, including after factory reset. See [Updates](UPDATES.md#forcing-a-used-or-superseded-release) for the force option and boot checks. The download does not verify TLS certificates.
 - **Advice.** Give the clock a dedicated Home Assistant user and a long-lived token with only the access it needs, and a dedicated MQTT user. Keep the clock off networks you do not trust and do not expose it to the internet.

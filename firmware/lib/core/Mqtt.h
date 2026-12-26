@@ -28,6 +28,7 @@ public:
   };
   struct UpdateInfo { char installed[32], latest[32]; bool busy; int percent; };  // percent < 0: not known
   struct CpuInfo { int load = -1, display = -1; };  // percentages; -1 until a sampling interval is available
+  struct LightAverages { float two = -1, five = -1, ten = -1; };  // ADC counts
   // What the clock does for Home Assistant, supplied by main.cpp (it owns the display, the time and the updater)
   struct Hooks {
     void (*changed)(const Settings &previous);  // settings were changed from outside the settings page: apply the follow-ups
@@ -37,7 +38,8 @@ public:
     void (*updateInfo)(UpdateInfo &out);
     bool (*screenRow)(int16_t y, uint8_t *rgb);  // optional RGB888 readback, called between frames
     void (*cpuUsage)(CpuInfo &out);  // average task load across both cores, display refill separately
-    int (*lightLevel)();  // the averaged light sensor reading, or -1 while the sensor is not read
+    int (*lightLevel)();  // the rounded light sensor reading, or -1 while the sensor is not read
+    LightAverages (*lightAverages)();
     void (*switchFace)(const char *mode);  // installs another face's signed image (a mode name such as "football")
   };
   static Mqtt &instance();

@@ -685,6 +685,11 @@ static bool welcomeHidden() {
   return hidden;
 }
 
+static Mqtt::LightAverages lightAverages() {
+  if (!displayControl.lightReadingCurrent(*Settings::getInstance())) return {};
+  return {displayControl.lightReadingAverage(), displayControl.lightReadingAverage5s(), displayControl.lightReadingAverage10s()};
+}
+
 static void settingsState() {
   const auto &s = *Settings::getInstance();
   String json;
@@ -693,6 +698,11 @@ static void settingsState() {
   json += ultime::timeStatus() == timeSet ? "true" : "false";
   json += ",\"panelRows\":" + String(layout::height);
   json += ",\"lightReading\":" + String(displayControl.lightReading());
+  const float lightAverage = displayControl.lightReadingAverage();
+  if (lightAverage >= 0) json += ",\"lightReadingAverage\":" + String(lightAverage, 4);
+  const auto averages = lightAverages();
+  json += ",\"lightReadingAverage5s\":" + (averages.five >= 0 ? String(averages.five, 2) : String("null"));
+  json += ",\"lightReadingAverage10s\":" + (averages.ten >= 0 ? String(averages.ten, 2) : String("null"));
   json += ",\"nightActive\":" + String(displayControl.nightActive() ? "true" : "false");
   json += ",\"nvsFree\":" + String(nvsFreeEntries);
   json += ",\"pinSet\":" + String(adminpin::isSet() ? "true" : "false");
@@ -711,7 +721,7 @@ static void settingsState() {
     ;
   json += ",\"use24h\":" + String(s.use24h ? "true" : "false") + ",\"ntpServer\":" + jsonText(s.ntpServer);
   json += ",\"autoBrightness\":" + String(s.autoBrightness ? "true" : "false") + ",\"ldrPin\":" + String(s.ldrPin);
-  json += ",\"minimumBrightness\":" + String(s.minimumBrightness) + ",\"ldrDark\":" + String(s.ldrDark) + ",\"ldrLight\":" + String(s.ldrLight);
+  json += ",\"minimumBrightness\":" + String(s.minimumBrightness) + ",\"ldrDark\":" + String(s.ldrDark) + ",\"ldrLight\":" + String(s.ldrLight) + ",\"ldrGap\":" + String(s.ldrGap);
   json += ",\"nightEnabled\":" + String(s.nightEnabled ? "true" : "false") + ",\"nightStart\":" + jsonText(minuteText(s.nightStart));
   json += ",\"nightEnd\":" + jsonText(minuteText(s.nightEnd)) + ",\"nightBrightness\":" + String(s.nightBrightness);
   json += ",\"nightSun\":" + String(s.nightSun ? "true" : "false") + ",\"nightClock\":" + String(s.nightClock ? "true" : "false") + ",\"nightBinary\":" + String(s.nightBinary ? "true" : "false");
@@ -1063,10 +1073,17 @@ static void saveSettings() {
     if (!valid) { settingsResponse(400, "Enter a valid time-server hostname or IP address."); return; }
     s.ntpServer = host;
   }
+  if (server.hasArg("ldrGap")) {
+    long gap = kLdrGapAuto;
+    if (server.arg("ldrGap") != "-1" && !number("ldrGap", 0, kLdrAdcMax, gap)) {
+      settingsResponse(400, "Choose Automatic or enter a dark mode exit margin from 0 to 4095."); return;
+    }
+    s.ldrGap = gap;
+  }
   if (server.hasArg("ldrPin")) {
     long pin, dark, light, minimum;
     if (!number("ldrPin", 0, 39, pin) || !ldrPinAllowed(pin) ||
-        !number("ldrDark", 0, 4094, dark) || !number("ldrLight", 1, 4095, light) || light <= dark ||
+        !number("ldrDark", 0, kLdrAdcMax - 1, dark) || !number("ldrLight", 1, kLdrAdcMax, light) || light <= dark ||
         !number("minimumBrightness", 1, 255, minimum) ||
         !clockMinute("nightStart", s.nightStart) || !clockMinute("nightEnd", s.nightEnd)) {
       settingsResponse(400, "Check the light sensor values, brightness limits, and night times."); return;
@@ -1444,7 +1461,9 @@ static void mqttSettingsChanged(const Settings &previous) {
 static bool mqttScreenRow(int16_t y, uint8_t *rgb) {
   return display && display->width() == layout::width && display->height() == layout::height && display->readDisplayRow(y, rgb);
 }
-static int mqttLightLevel() { return displayControl.lightReading(); }
+static int mqttLightLevel() {
+  return displayControl.lightReadingCurrent(*Settings::getInstance()) ? displayControl.lightReading() : -1;
+}
 static void mqttRestart() { restartAt = millis() + 500; }
 static void mqttCheckUpdate() { firmwareUpdate.checkNow(false); }
 static void mqttInstallUpdate() { firmwareUpdate.request(); }
@@ -2600,7 +2619,7 @@ static void nvsEraseKeys(const char *name, const char *const *keys, size_t count
 // Anything else there is left over from older firmware. Add a key here when the code starts storing a new one.
 static const char *const kKnownKeys[] = {
   "usagePing", "pingDay", "rotCal", "rotSet", "welcomeHidden", "welcomePending", "onboarded", "setupWifi", "setupRefresh", "adminPin",                                 // main.cpp
-  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "dither", "birthdays", "sports", "sportsLog", "pongBg", "beatSt", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radUnits", "radAirp", "locMan", "wifiLoc", "locWifi", "locNet", "radMin", "radMax", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv", "tetRnd",                        // Settings.cpp
+  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "ldrGap", "dither", "birthdays", "sports", "sportsLog", "pongBg", "beatSt", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radUnits", "radAirp", "locMan", "wifiLoc", "locWifi", "locNet", "radMin", "radMax", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv", "tetRnd",                        // Settings.cpp
   "mqOn", "mqCam", "mqHost", "mqPort", "mqUser", "mqPass",                                                                 // Mqtt.cpp
   "wledS", "wledP", "wledT", "searchId", "searchTok",                                                                                    // WledState.cpp
   "haCfg", "haTile4", "haTile5", "haTile6", "haWasher", "haMedia", "haTok", "haEn", "haBarV", "haIcnV", "haWeather", "haOrder", "haPhono", "haNoInfo", "haCover", "haWeeks", "haExport", "haThin",  // HaConfig.cpp
@@ -2679,7 +2698,7 @@ void setup() {
   ha::load();
 #endif
   firmwareUpdate.begin();  // the cached "update available" result, so the boot screen can mention it
-  Mqtt::instance().begin(firmwareUpdate.version(), {mqttSettingsChanged, mqttRestart, mqttCheckUpdate, mqttInstallUpdate, mqttUpdateInfo, mqttScreenRow, mqttCpuUsage, mqttLightLevel, mqttSwitchFace});
+  Mqtt::instance().begin(firmwareUpdate.version(), {mqttSettingsChanged, mqttRestart, mqttCheckUpdate, mqttInstallUpdate, mqttUpdateInfo, mqttScreenRow, mqttCpuUsage, mqttLightLevel, lightAverages, mqttSwitchFace});
   {  // The fast display is only for the Wi-Fi setup QR: when setup was asked for. A start that needs the setup late restarts into it (setupRefresh flag)
     Preferences refreshPrefs;
     bool asked = false;
@@ -3203,12 +3222,26 @@ void loop() {
       wled::poll(clockTime.getHour24(), clockTime.getMinute(), clockTime.getSecond(), clockTime.is24hFormat(), clockTime.getWeekday(), now);
       bool wledDrawn = false;
 #endif
+      const bool dlnaWanted = !playing(now) && dlna::active();
       bool dlnaDrawn = false;
+      bool nightDrawn = false;
       static bool mqttPixelsShown = false;
       if (mqttPixelsShown && !Mqtt::instance().pixelsActive()) { nightClock.reset(); face->invalidate(); }
       mqttPixelsShown = Mqtt::instance().pixelsActive();
       const bool popup = face->alertOverridesNight();  // an alert that must show through the night clock and the birthday screen
-      const bool night = ((nightTesting && Settings::getInstance()->nightClock) || displayControl.nightClockShown(face->handlesNight())) && !popup;  // the tuning only shows the red clock when the night clock is on, else the face at that brightness
+      const bool nightPreview = nightTesting && Settings::getInstance()->nightClock;
+      bool clockWanted = !dlnaWanted;
+#ifdef UM_WLED_OVERLAY
+      const bool wledWanted = wled::wanted(now);  // after poll(): timers, fades and realtime all count
+      clockWanted = clockWanted && !wledWanted;
+#endif
+      const bool night = !popup && (nightPreview || (clockWanted && displayControl.nightClockShown(face->handlesNight())));
+#ifdef UM_WLED_OVERLAY
+      if (night || dlnaWanted) {
+        wled::hidden();  // release realtime drawing before handing off the panel
+        usePanel(panel);
+      }
+#endif
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
       // The board's two buttons choose another face; only with a network (the face is a download) and not during a game played from a phone
       if (!portalActive && !welcomeMode && !playing(now) && (faceswap::active() || WiFi.status() == WL_CONNECTED))
@@ -3244,14 +3277,15 @@ void loop() {
         mqttDisplayMode = "pixels";
       } else if (night) {
         mqttDisplayMode = "clock";
+        if (!nightShown) nightClock.reset();  // redraw even when foreground content ends in the same minute
         nightClock.draw(*display, clockTime.getHour(), clockTime.getMinute(), clockTime.is24hFormat());
-        nightShown = true;
-      } else if (!playing(now) && dlna::active()) {  // a picture played from Home Assistant stays until Stop, below notices and the night clock
+        nightDrawn = true;
+      } else if (dlnaWanted) {  // a picture played from Home Assistant stays until Stop
         mqttDisplayMode = "image";
         dlna::draw(*display);
         dlnaDrawn = dlnaShown = true;
 #ifdef UM_WLED_OVERLAY
-      } else if (wled::wanted(now)) {  // WLED content takes the panel below the Notice and the night clock; the face is not updated meanwhile
+      } else if (wledWanted) {
         mqttDisplayMode = "wled";
         usePanel(255);
         wled::draw(*display, now);
@@ -3271,7 +3305,7 @@ void loop() {
             || wledShown
 #endif
         ) {
-          nightShown = birthdayShown = noticeShown = dlnaShown = hueTest.shown = false;
+          birthdayShown = noticeShown = dlnaShown = hueTest.shown = false;
 #ifdef UM_WLED_OVERLAY
           wledShown = false;
 #endif
@@ -3284,6 +3318,7 @@ void loop() {
 #endif
         face->update();
       }
+      nightShown = nightDrawn;
       if (!dlnaDrawn) dlna::hidden();
 #ifdef UM_WLED_OVERLAY
       if (!wledDrawn) {

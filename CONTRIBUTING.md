@@ -16,10 +16,10 @@ Check [LICENSE_SCOPE.md](LICENSE_SCOPE.md) for how the code is licensed before y
 From the `firmware/` folder:
 
 1. Run `./tools/setup-idf.sh` once to install the ESP-IDF SDK locally.
-2. Build one face with `./tools/idf.sh <face> build`, where `<face>` is one of `home`, `football`, `f1`, `motogp`, `tetris`, `word`, `mario`, `luigi`, `pacman`, `invaders`, `pong`, `binary`, `nba`, `mlb`, `nfl`, `radar`.
-3. Flash it over USB with `./tools/idf.sh <face> app-flash -p <port>`.
+2. Build one face with `./tools/idf.sh <face> build`, where `<face>` is one of `home`, `football`, `f1`, `motogp`, `tetris`, `word`, `mario`, `luigi`, `pacman`, `invaders`, `pong`, `binary`, `beat`, `nba`, `mlb`, `nfl`, `radar`.
+3. Flash it over USB with `./tools/idf.sh <face> -p <port> flash`. Use `app-flash` in place of `flash` if the board already has the matching Ultimatrix bootloader and partition table.
 
-Hardware, wiring and the browser installer are covered in [docs/HARDWARE.md](docs/HARDWARE.md) and the [README](README.md). Runtime design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+See [Hardware](docs/HARDWARE.md) for wiring and [Install and first setup](docs/INSTALL.md) for build flags and the browser installer. Runtime design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Where things are
 
@@ -38,5 +38,5 @@ Native previews (`firmware/tools/preview/`) render a face on your computer witho
 
 - Keep the change small and focused, and match the style of the code around it.
 - Say which face or faces you built and what you checked on a real panel. Untested is fine, as long as the pull request says so.
-- Update the README or docs if you change something a user can see.
+- Update the README or guides for user-visible changes, and [OpenAPI](docs/openapi.yaml) for API changes.
 - Never put Wi-Fi passwords, tokens or API keys in code, logs or screenshots.

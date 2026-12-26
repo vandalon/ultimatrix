@@ -68,6 +68,8 @@ void Settings::load() {
   usagePing = p.getBool("usagePing", true);
   nightClock = p.getBool("nightClock", false);
   nightBinary = p.getBool("nightBin", kNightBinaryDefault);
+  ldrGap = p.getShort("ldrGap", kLdrGapAuto);
+  if (ldrGap < kLdrGapAuto || ldrGap > kLdrAdcMax) ldrGap = kLdrGapAuto;
   dither = p.getBool("dither", false);
   birthdays = p.getString("birthdays", "");
   if (birthdays.length() > 260) birthdays = "";
@@ -302,6 +304,7 @@ bool Settings::save() {
   if (saved) p.putBytes("binCfg", &binary, sizeof(binary));
   if (saved) p.putUChar("beatSt", beatStyle);
   if (saved) p.putUChar("pongBg", pongBackdrop);  // and this one: the record's size must not change
+  if (saved && p.getShort("ldrGap", kLdrGapAuto) != ldrGap) saved = p.putShort("ldrGap", ldrGap) == sizeof(ldrGap);
   p.end();
   if (saved) { memcpy(faceOptions, options, sizeof(options)); counter()++; }
   return saved;

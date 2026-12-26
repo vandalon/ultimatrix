@@ -2,6 +2,7 @@
 """Render the clock GIFs, face-picker PNGs and README overview from current code."""
 import argparse
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -10,6 +11,10 @@ import tempfile
 from PIL import Image, ImageDraw
 import faces
 import showcase
+import mlb
+import nba
+import nfl
+import radar
 
 REPO = showcase.REPO
 # Capture a settled frame that identifies each face, rather than a boot or transition frame.
@@ -90,13 +95,16 @@ def clip(folder, work, name, start, end):
     return destination
 
 
-def refresh(out, web_out, work, reuse):
+def refresh(out, web_out, work, reuse, setup_32):
     data = json.loads((showcase.HERE / 'showcase-data.json').read_text())
     showcase.write_data(data, work / 'showcase-data.h')
     (work / 'motogp').mkdir(exist_ok=True)
     showcase.write_data(data, work / 'motogp' / 'showcase-data.h', 'motogp')
+    clocks = CLOCKS
+    if setup_32:
+        clocks += (('binary', 'Binary', 4000), ('beat', 'Beat Time', 2500))
     captures = []
-    for name, label, at in CLOCKS:
+    for name, label, at in clocks:
         print(f'Rendering {label} from firmware sources...', flush=True)
         if reuse:
             frames = work / name
@@ -105,9 +113,26 @@ def refresh(out, web_out, work, reuse):
         else:
             frames = showcase.render(name, work)
         picture = still(frames, at)
-        picture.save(web_out / f'{name}.png')
+        if setup_32 and picture.size != (64, 32):
+            raise ValueError(f'{name} rendered at {picture.size}, expected 64 × 32')
+        picture.save(web_out / f'{name}.png', optimize=setup_32)
+        if setup_32:
+            continue
         captures.append((label, picture))
         small_gif(frames, out / f'{name}.gif', 400)
+    if setup_32:
+        for module in (nba, mlb, nfl, radar):
+            name = module.__name__
+            scenes = work / name
+            if not reuse:
+                scenes.mkdir(exist_ok=True)
+                subprocess.run([str(module.build(work)), str(scenes)], check=True)
+            filename = (scenes / 'scenes.tsv').read_text().splitlines()[0].split('\t')[0]
+            with Image.open(scenes / filename) as picture:
+                if picture.size != (64, 32):
+                    raise ValueError(f'{name} rendered at {picture.size}, expected 64 × 32')
+                picture.save(web_out / f'{name}.png', optimize=True)
+        return
     sheet(captures, out / 'overview.png')
 
     print('Rendering boot, update and welcome screens...', flush=True)
@@ -144,18 +169,27 @@ def refresh(out, web_out, work, reuse):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, default=REPO / 'docs/previews')
-    parser.add_argument('--web-out', type=Path, default=REPO / 'firmware/web/faces')
+    parser.add_argument('--web-out', type=Path, help='override the thumbnail output directory')
+    parser.add_argument('--setup-32', action='store_true', help='render only the 17 native 64 × 32 setup thumbnails')
     parser.add_argument('--work', type=Path, help='keep native frames for inspection')
     parser.add_argument('--reuse-frames', action='store_true', help='export previously rendered --work frames')
     args = parser.parse_args()
     if args.reuse_frames and not args.work:
         parser.error('--reuse-frames needs --work')
-    args.out.mkdir(parents=True, exist_ok=True)
-    args.web_out.mkdir(parents=True, exist_ok=True)
+    web_out = args.web_out or REPO / 'firmware/web/faces'
+    if args.setup_32:
+        os.environ['UM_PANEL_ROWS'] = '32'
+        if not args.web_out:
+            web_out /= 'r32'
+    else:
+        if os.environ.get('UM_PANEL_ROWS', '64') != '64':
+            parser.error('use --setup-32 for 32-row setup thumbnails')
+        args.out.mkdir(parents=True, exist_ok=True)
+    web_out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='ultimatrix-refresh-') as temporary:
         work = args.work or Path(temporary)
         work.mkdir(parents=True, exist_ok=True)
-        refresh(args.out, args.web_out, work, args.reuse_frames)
+        refresh(args.out, web_out, work, args.reuse_frames, args.setup_32)
 
 
 if __name__ == '__main__':

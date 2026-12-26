@@ -1,13 +1,13 @@
 # Hardware setup
 
-How to connect an ESP32 to a 64×64 HUB75 LED panel and power it. For flashing the firmware afterwards, see [Install](INSTALL.md).
+How to connect and power a 64×64 or 64×32 HUB75 panel with an ESP32. For flashing the firmware afterwards, see [Install](INSTALL.md).
 
 ## What you need
 
 | Part | Notes |
 | --- | --- |
 | Classic ESP32 board | ESP32-WROOM-32 with 4 MiB flash or more. See [Supported boards](#supported-boards). |
-| 64×64 HUB75 panel | P2.5, P3 and P4 all work; only the pitch (and so the size) differs. It must have an **E** address line (1/32 scan). |
+| HUB75 panel | One 64×64 panel with an E address line or one 64×32, 1/16-scan panel. P2.5, P3 and P4 refer to pixel pitch. |
 | 5 V power supply | 4 A for one panel at normal brightness; 5 A or more leaves room for full white. |
 | 16-pin HUB75 ribbon cable | Usually comes with the panel. |
 | 14 jumper wires | Female-to-female for pin headers, or a breakout/shield (see [Wiring options](#wiring-options)). |
@@ -250,9 +250,9 @@ If the board refuses to boot only with the panel plugged in, disconnect the HUB7
 
 ## Chaining and other sizes
 
-The firmware supports a single 64×64 panel. Chains of several panels are not supported.
+The firmware drives one panel at a time.
 
-A single 64×32 panel (64 columns, 32 rows, 1/16 scan, no E line) is supported in a separate build: `UM_PANEL_ROWS=32 firmware/tools/idf.sh <face> build` (output in `build/<face>-r32`, or `build/<face>-s3-r32` with `UM_TARGET=esp32s3`; CMake option `ULTIMATRIX_PANEL_ROWS`). The default stays 64 rows. The browser flasher has a panel-size choice (64×64 or 64×32) and every release ships both images of every face; updates over Wi-Fi only offer the image for the clock's own panel height (see [UPDATES.md](UPDATES.md)).
+A single 64×32 panel (64 columns, 32 rows, 1/16 scan, no E line) is supported in a separate build: `UM_PANEL_ROWS=32 firmware/tools/idf.sh <face> build` (output in `firmware/build/<face>-r32`, or `firmware/build/<face>-s3-r32` with `UM_TARGET=esp32s3`; CMake option `ULTIMATRIX_PANEL_ROWS`). The default stays 64 rows. The browser flasher has a panel-size choice (64×64 or 64×32) and every release ships both images of every face; updates over Wi-Fi only offer the image for the clock's own panel height (see [UPDATES.md](UPDATES.md)).
 
 What a 32-row build shows:
 
@@ -264,7 +264,7 @@ What a 32-row build shows:
   - **F1, MotoGP:** the session pages are a header (session name and flag), then a list of five rows of three-letter codes: the first place stays in the top row while the others scroll on (four at a time), and the idle page shows the next race under the clock. With no race to come (out of season) the clock digits take the full height of the panel. Standings pages use the same rows.
   - **NBA:** live games (title row, two team rows with colour bars and a quarter bar) and the big clock: hours in white and minutes in orange (no colon) over the 64-row crowd, boards, wood floor and a ball that dribbles, rolls and hops across it. With favourite or table settings on, the East and West top five (colour bar and name) take turns on the right.
   - **Radar:** the scope is a 31 px circle in the middle of the panel (the same rings, sweep, darts and airport marks, in a smaller radius), so the scale (top left), the time (top right) and the chosen plane's two text lines (bottom corners) sit beside it; the darts turn small when more than five planes are in the scope.
-  - **MLB, NFL:** only live games and the big clock: a title row and two team rows per live game, otherwise the clock (thin seven-stroke digits over a crowd and a floor, with the sport's ball moving along the floor: a bouncing basketball, a baseball that pauses halfway, a rolling football). No upcoming games, today lists, quarter or inning scores or tables, so the upcoming/table/idle settings have no effect. The basket, home-run and touchdown animations are left out.
+  - **MLB, NFL:** only live games and the big clock: a title row and two team rows per live game, otherwise the clock (thin seven-stroke digits over a crowd and a floor, with a baseball that pauses halfway or a rolling football). No upcoming games, today lists, quarter or inning scores or tables, so the upcoming/table/idle settings have no effect. The home-run and touchdown animations are left out.
 - No animations: the **Animations** page (GIF search, GIF and photo import) is not there, and a saved drawing of more than one frame does not play and is not in the Home Assistant **Saved picture** list. You can delete such a drawing in **Canvas**.
 - A drawing stays 64×64 and the panel shows its middle 32 rows. The **Canvas** editor makes the rows that are not on the panel darker.
 - A JPEG or PNG picture from Home Assistant (notification or DLNA) fits the 64×32 panel: the whole picture with black bars, or with `scale: fill` the middle part that covers the panel. A ready-made 64×64 picture (UMIMG, BMP, the base64 MQTT image) shows its middle 32 rows.

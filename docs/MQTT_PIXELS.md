@@ -49,7 +49,7 @@ actions:
 mode: restart
 ```
 
-Each pixel is `[x, y, "RRGGBB"]`. Coordinates range from 0 to 63, with `(0, 0)` at the top left of the oriented display. On a 64x32 panel `y` ranges from 0 to 31; a command with a larger `y` is refused. Colours are exactly six hexadecimal digits, without `#`.
+Each pixel is `[x, y, "RRGGBB"]`. The examples above use 64 rows. For a 64×32 panel, subtract 16 from their Y values to keep the drawing centred. Coordinates range from 0 to 63, with `(0, 0)` at the top left of the oriented display. On a 64x32 panel `y` ranges from 0 to 31; a command with a larger `y` is refused. Colours are exactly six hexadecimal digits, without `#`.
 
 - `clear: true` starts with a black image. Otherwise, updates keep the previous MQTT pixel image. If there is no MQTT image yet, the starting image is black; it does not copy the clock face.
 - `pixels` updates just the listed positions. The last entry wins if a position appears more than once.

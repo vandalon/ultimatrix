@@ -4,7 +4,7 @@
 
 Wiring, board pin maps (including the Wemos D1 R32), power and troubleshooting: see the [hardware setup guide](HARDWARE.md).
 
-The current target is a classic ESP32 Dev Module with 4 MiB of flash and one 64×64 HUB75 panel. The default wiring is:
+Choose a classic ESP32 Dev Module with 4 MiB of flash or an Adafruit Matrix Portal S3, and one 64×64 or 64×32 HUB75 panel. The classic ESP32 uses this wiring. Leave E disconnected for a 64×32 panel.
 
 | HUB75 signals | ESP32 GPIOs, in the same order |
 | --- | --- |
@@ -15,7 +15,7 @@ The current target is a classic ESP32 Dev Module with 4 MiB of flash and one 64�
 
 You can change the display orientation and swap blue and green in settings. Automatic brightness needs a light sensor; its default pin is GPIO 35.
 
-The Adafruit Matrix Portal S3 is also a [build target](HARDWARE.md#esp32-s3). A single 64×32 panel is supported too: pick 64x32 in the browser installer, or see [64×32 panel](HARDWARE.md#chaining-and-other-sizes). Other ESP32 variants are not build targets.
+The [Adafruit Matrix Portal S3](HARDWARE.md#esp32-s3) plugs directly into the HUB75 connector. See [panel sizes and 64×32 features](HARDWARE.md#chaining-and-other-sizes) before choosing a build.
 
 
 ## Install
@@ -24,11 +24,11 @@ The Adafruit Matrix Portal S3 is also a [build target](HARDWARE.md#esp32-s3). A 
 
 ### Install from your browser
 
-The easiest way to flash a clock is the browser installer at **[vandalon.github.io/ultimatrix](https://vandalon.github.io/ultimatrix/)**. No tools are needed.
+The easiest way to flash a clock is the browser installer at **[vandalon.github.io/ultimatrix](https://vandalon.github.io/ultimatrix/)**. The stable installer serves the latest stable release. The [beta installer](https://vandalon.github.io/ultimatrix/beta/) serves the latest published test build.
 
 1. Wire the panel first: see the [hardware setup guide](HARDWARE.md).
-2. Connect the ESP32 to your computer with a USB cable that carries data. Choose your panel size (64x64 or 64x32) on the page first: each size has its own images.
-3. Open the installer in Chrome or Edge on a desktop (they support Web Serial), choose a face and click Install.
+2. Connect the ESP32 to your computer with a USB data cable. Open the installer in desktop Chrome or Edge.
+3. Select your panel size (64×64 or 64×32), choose a face and click Install.
 4. Leave the erase option off to keep Wi-Fi credentials and settings; turn it on for a fresh start.
 5. Follow [First setup](#first-setup) once it restarts.
 
@@ -44,7 +44,7 @@ cd firmware
 ./tools/idf.sh football build
 ```
 
-Replace `football` with any build name in the table above. For an ESP32-S3, put `UM_TARGET=esp32s3` before the `idf.sh` command. Each image is written to `firmware/build/<mode>/ultimatrix.bin` (`build/<mode>-s3/` for the S3), with a separate build directory and SDK configuration for each mode.
+Replace `football` with a build name from [Clock faces](FACES.md). Use `UM_TARGET=esp32s3` for Matrix Portal S3 and `UM_PANEL_ROWS=32` for a 64×32 panel. Set the same variables when building, flashing or monitoring. Each combination has its own build directory and SDK configuration. The image is `firmware/build/<mode>[-s3][-r32]/ultimatrix.bin` (add the suffixes for your board and panel).
 
 For a first USB install, stay in `firmware/` and replace `PORT` with your board's serial port:
 
@@ -65,7 +65,7 @@ The installer above is the page in [web-flasher/](../web-flasher/index.html). To
 ./tools/build-webflasher.sh football f1
 ```
 
-This writes the flash parts for each built face and chip, and a manifest for each face, into `web-flasher/firmware/`. From the repository root, you can serve the page locally:
+This writes the flash parts and manifests for the available chip and panel builds. They go under `web-flasher/firmware/<face>/` for 64×64 and `web-flasher/firmware/<face>-r32/` for 64×32. From the repository root, you can serve the page locally:
 
 ```sh
 python3 -m http.server 8000 --directory web-flasher

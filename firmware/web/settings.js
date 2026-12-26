@@ -13,6 +13,7 @@ const encoded = () => new URLSearchParams(new FormData(form));
 // automatic saves keep sending the last saved value for it.
 function payload(withRestart) {
   const params = encoded();
+  params.set('ldrGap', field('ldrGapMode').value === 'fixed' ? field('ldrGapCounts').valueAsNumber : -1);
   if (!withRestart) { if (savedSwap) params.set('swapBlueGreen', 'on'); else params.delete('swapBlueGreen'); }
   return params;
 }
@@ -88,9 +89,20 @@ function brightness(event) {
   const minNum = rangeNums.find(([range]) => range === low); if (minNum) minNum[1].parentElement.hidden = !auto;
   syncNums();
 }
-let lightNow = -1, nightWhy = '';
+let lightNow = -1, lightAverage = null, lightAverage5s, lightAverage10s, lightPin, nightWhy = '';
+function updateSensorReading(data) {
+  lightNow = data.lightReading;
+  lightAverage = data.lightReadingAverage;
+  lightAverage5s = data.lightReadingAverage5s;
+  lightAverage10s = data.lightReadingAverage10s;
+  lightPin = data.settings?.ldrPin;
+  nightWhy = data.nightWhy || '';
+}
 function sensor(event) {
   const dark = field('ldrDark'), light = field('ldrLight');
+  const fixedGap = field('ldrGapMode').value === 'fixed';
+  field('ldrGapCounts').disabled = !fixedGap;
+  document.querySelector('#ldr-gap-fixed').hidden = !fixedGap;
   if (event && event.target === light) dark.value = Math.min(Number(dark.value), Math.max(Number(light.value) - 1, 0));
   else light.value = Math.max(Number(light.value), Number(dark.value) + 1);
   if (Number(dark.value) >= Number(light.value)) dark.value = Math.max(Number(light.value) - 1, 0);
@@ -98,10 +110,15 @@ function sensor(event) {
   box.style.setProperty('--lo', Number(dark.value) / 4095);
   box.style.setProperty('--hi', Number(light.value) / 4095);
   document.querySelector('#sensor-range').textContent = dark.value + ' – ' + light.value;
-  const ldr = document.querySelector('#brightness-ldr'); ldr.hidden = lightNow < 0; ldr.textContent = 'Light sensor reading: ' + lightNow + ' (0–4095)';
+  const reading = Number.isFinite(lightAverage) ? lightNow + ' (' + lightAverage.toFixed(2) + ')' : String(lightNow);
+  const ldr = document.querySelector('#brightness-ldr'); ldr.hidden = lightNow < 0; ldr.textContent = 'Light sensor reading: ' + reading + ' · Range 0–4095';
   syncNums();
   mark.hidden = lightNow < 0; box.style.setProperty('--mark', Math.min(lightNow, 4095) / 4095);
-  document.querySelector('#sensor-reading').textContent = lightNow >= 0 ? 'Current sensor reading: ' + lightNow + (nightWhy ? ' · Night clock on: ' + (nightWhy === 'dark' ? 'the reading is below the dark value' : 'the night schedule says so') : '') : 'Sensor is off.';
+  const averageText = value => Number.isFinite(value) ? value.toFixed(2) : 'collecting samples';
+  const samePin = lightPin === Number(field('ldrPin').value);
+  const comparison = lightAverage5s === undefined || !field('autoBrightness').checked ? '' :
+    ' · 5 s: ' + averageText(samePin ? lightAverage5s : null) + ' · 10 s: ' + averageText(samePin ? lightAverage10s : null);
+  document.querySelector('#sensor-reading').textContent = lightNow >= 0 ? 'Current sensor reading (2 s): ' + reading + comparison + (nightWhy ? ' · Night clock trigger: ' + (nightWhy === 'dark' ? 'the light sensor detected a dark room' : 'the night schedule says so') : '') : 'Sensor is off.';
 }
 function locationMode(data) {   // the place the clock uses, and the fields for a place typed by hand
   const own = field('locationManual').checked;
@@ -513,7 +530,10 @@ async function load() {
     window.calWelcome?.();
     { const start = document.querySelector('#welcome-start'); if (start) start.hidden = !data.welcomeMode; const dismiss = document.querySelector('#welcome-dismiss'); if (dismiss) dismiss.parentElement.hidden = !!data.welcomeMode; }
     { const link = document.querySelector('#welcome-ip'); const url = data.network.ip ? 'http://' + data.network.ip + '/' : ''; if (link) { link.textContent = url || '—'; link.href = url || '#'; } }
-    lightNow = data.lightReading; nightWhy = data.nightWhy || '';
+    const gap = data.settings.ldrGap;
+    field('ldrGapMode').value = gap >= 0 ? 'fixed' : 'auto';
+    if (gap >= 0) field('ldrGapCounts').value = gap;
+    updateSensorReading(data);
     document.querySelector('#time-status').textContent = data.timeSynced ? 'Time is synced automatically' : 'Waiting for the first time sync';
     if (sporty || data.mode === 'Words') {
       const catalogResponse = await fetch('/api/catalog');
@@ -545,7 +565,7 @@ setInterval(async () => {
   if (document.hidden || controls.disabled) return;
   if (!field('autoBrightness').checked && Date.now() - networkPollAt < 10000) return;
   networkPollAt = Date.now();
-  try { const data = await (await fetch('/api/settings', { cache: 'no-store' })).json(); networkAddress(data.network); lightNow = data.lightReading; nightWhy = data.nightWhy || ''; sensor(); } catch (error) { /* next poll retries */ }
+  try { const data = await (await fetch('/api/settings', { cache: 'no-store' })).json(); networkAddress(data.network); updateSensorReading(data); sensor(); } catch (error) { /* next poll retries */ }
 }, 2000);
 form.addEventListener('change', event => {
   if (event.target.name === 'fbLeagues') {

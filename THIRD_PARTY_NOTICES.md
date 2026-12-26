@@ -12,7 +12,7 @@ Pinned firmware dependencies and preserved licence copies:
 - QR Code generator library (Project Nayuki, MIT), lib/core/qrcodegen.c/.h, unmodified copy of the version in the
   Espressif `qrcode` component: LICENSES/Nayuki-QR-MIT.txt, https://www.nayuki.io/page/qr-code-generator-library.
 
-- Tetris pieces, digit tables and rotation rule (lib/tetris/TetrisDigits.*, TetrisShapes.*): derived from
+- Tetris pieces, digit tables and rotation rule (lib/tetris/TetrisDigits.*, TetrisShapes.*, TetrisVariants.cpp): derived from
   TetrisAnimation, https://github.com/toblum/TetrisAnimation, copyright 2018 Tobias Blum,
   LGPL-2.1-or-later: LICENSES/LGPL-2.1.txt. The digit tables carried no notice of their own in the source project;
   they are treated as part of that library, which should be confirmed before a release. The library's letter tables

@@ -54,7 +54,8 @@ int8_t onOff(const char *text) {
 enum EntityId : uint8_t {
   E_BRIGHTNESS, E_AUTO_BRIGHTNESS, E_NIGHT_CLOCK, E_NOTIFY, E_MIN_BRIGHTNESS, E_NIGHT_MODE, E_NIGHT_SUN, E_NIGHT_START, E_NIGHT_END,
   E_ROTATION, E_TIME_24H, E_AUTO_TIMEZONE, E_TIMEZONE, E_NTP_SERVER, E_LDR_DARK, E_LDR_LIGHT, E_SWAP, E_AUTO_UPDATE, E_TELNET,
-  E_RESTART, E_CHECK_UPDATE, E_UPDATE, E_LIGHT, E_WIFI, E_MEMORY, E_SCREEN, E_CPU, E_DISPLAY_CPU, E_FACE, E_DISPLAY,
+  E_RESTART, E_CHECK_UPDATE, E_UPDATE, E_LIGHT, E_LIGHT_2S, E_LIGHT_5S, E_LIGHT_10S, E_WIFI, E_MEMORY, E_SCREEN,
+  E_CPU, E_DISPLAY_CPU, E_FACE, E_DISPLAY,
 #ifdef UM_WLED_OVERLAY
   E_CANVAS,
 #endif
@@ -70,6 +71,7 @@ constexpr const char *kRotationOptions = layout::height == 32 ? "\"options\":[\"
 #endif
 constexpr const char *kSlider = "\"min\":1,\"max\":255,\"step\":1,\"mode\":\"slider\"";
 constexpr const char *kClock = "\"min\":5,\"max\":5,\"pattern\":\"^([01][0-9]|2[0-3]):[0-5][0-9]$\"";
+constexpr const char *kLightAverage = "\"stat_cla\":\"measurement\",\"icon\":\"mdi:brightness-5\",\"unit_of_meas\":\"counts\",\"suggested_display_precision\":2";
 const Entity kEntities[E_COUNT] = {
     {"number", "brightness", "Brightness", STATE | COMMAND, kSlider},
     {"switch", "auto_brightness", "Auto brightness", STATE | COMMAND, ""},
@@ -93,7 +95,10 @@ const Entity kEntities[E_COUNT] = {
     {"button", "restart", "Restart", COMMAND | CONFIG, "\"dev_cla\":\"restart\""},
     {"button", "check_update", "Check for updates", COMMAND | CONFIG, ""},
     {"update", "update", "Firmware", COMMAND | CUSTOM, "\"stat_t\":\"~/update\",\"payload_install\":\"INSTALL\",\"dev_cla\":\"firmware\""},
-    {"sensor", "light_level", "Light level", STATE, "\"stat_cla\":\"measurement\",\"icon\":\"mdi:brightness-5\""},
+    {"sensor", "light_level", "Light level", STATE, "\"stat_cla\":\"measurement\",\"icon\":\"mdi:brightness-5\",\"unit_of_meas\":\"counts\",\"suggested_display_precision\":0"},
+    {"sensor", "light_level_2s", "Light level (2 s average)", STATE, kLightAverage},
+    {"sensor", "light_level_5s", "Light level (5 s average)", STATE, kLightAverage},
+    {"sensor", "light_level_10s", "Light level (10 s average)", STATE, kLightAverage},
     {"sensor", "wifi_signal", "Wi-Fi signal", STATE | DIAGNOSTIC, "\"dev_cla\":\"signal_strength\",\"unit_of_meas\":\"dBm\",\"stat_cla\":\"measurement\""},
     {"sensor", "free_memory", "Free memory", STATE | DIAGNOSTIC, "\"unit_of_meas\":\"kB\",\"stat_cla\":\"measurement\""},
     // The empty encoding (binary picture) also makes Home Assistant read the status as bytes, which never equal the text "online":
@@ -131,7 +136,7 @@ uint32_t mixText(uint32_t h, const char *s) {
 uint32_t signature(const Settings &s) {
   uint32_t h = 2166136261u;
   const uint32_t numbers[] = {s.brightness, s.autoBrightness, s.nightClock, s.minimumBrightness, s.nightEnabled, s.nightSun, s.nightStart,
-                              s.nightEnd, s.rotation, s.use24h, s.manualTimezone, s.ldrDark, s.ldrLight, s.swapBlueGreen, s.autoUpdate, s.telnet};
+                              s.nightEnd, s.rotation, s.use24h, s.manualTimezone, s.ldrPin, s.ldrDark, s.ldrLight, s.swapBlueGreen, s.autoUpdate, s.telnet};
   for (uint32_t n : numbers) h = mix(h, n);
   h = mixText(h, s.timezone.c_str());
   return mixText(h, s.ntpServer.c_str());
@@ -670,6 +675,14 @@ void Mqtt::publishState(uint32_t now) {
             (unsigned)s.ldrLight, onoff(s.swapBlueGreen), onoff(s.autoUpdate), onoff(s.telnet));
     if (light >= 0) out.add("\"light_level\":%d,", light);
     else out.add("\"light_level\":null,");
+    const LightAverages averages = _hooks.lightAverages ? _hooks.lightAverages() : LightAverages{};
+    auto addAverage = [&](const char *key, float value) {
+      if (value >= 0) out.add("\"%s\":%.2f,", key, value);
+      else out.add("\"%s\":null,", key);
+    };
+    addAverage("light_level_2s", averages.two);
+    addAverage("light_level_5s", averages.five);
+    addAverage("light_level_10s", averages.ten);
     CpuInfo cpu;
     if (_hooks.cpuUsage) _hooks.cpuUsage(cpu);
     if (cpu.load >= 0) out.add("\"cpu_usage\":%d,", cpu.load);

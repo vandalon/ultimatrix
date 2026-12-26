@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
   title: Ultimatrix clock API
-  version: 0.9.0
+  version: 0.12.0-beta.2
   description: |
-    The HTTP API of an Ultimatrix LED clock (ESP32, 64x64 HUB75 panel). It is what the clock's own settings page
+    The HTTP API of an Ultimatrix LED clock (ESP32 or ESP32-S3, 64x64 or 64x32 HUB75 panel). It is what the clock's own settings page
     (`/`) uses, so everything the page can do is available here. Not every route exists in every build: faces
     are compiled in or out (the Pac-Man, Pong, Invaders, NFL and game-controller routes are the main ones),
     and the WLED routes are not in the bridge image.
@@ -11,19 +11,18 @@ info:
     **Calling it**
     - The clock answers on port 80, by IP address or `.local` name. There is no TLS.
     - POST routes read their parameters as a form (`application/x-www-form-urlencoded`) or as query-string
-      parameters; both work. The WLED, canvas-frame and timer routes take a JSON body instead (marked below).
+      parameters; both work. Routes with raw bodies specify their format below, including WLED JSON, Canvas text or base64, and DLNA SOAP.
     - Booleans in forms are mostly sent as `1`/`0`, or by the field being present (checkbox style); each
       field says which.
 
-    **Access rules** (all routes)
+    **Access rules** (on the clock’s normal web server)
     - `403` for clients outside the allowed network (setting `accessScope`) and for public host names (a name
       under a real top-level domain) unless `anyHost` is set. Open the clock by IP or `.local`.
-    - POST bodies over 8192 bytes get `413`. A POST carrying an `Origin` header for another host gets `403`
-      (a web page on another site cannot drive the clock). Requests without `Origin` (curl, Home Assistant,
-      the WLED app) pass.
+    - API POST bodies over 8192 bytes get `413`. A POST carrying an `Origin` header for another host gets `403`. The WLED and game
+      WebSocket upgrades also check `Origin`. Direct clients such as curl and the WLED app can omit it.
     - If an admin PIN is set, POST routes need an `X-Token` header (from `POST /api/auth`) and answer `401`
       with `{"message":"Enter the clock PIN.","pin":true}` without it. These stay open: `/api/auth`,
-      `/api/ha/detect`, `/json`, `/json/state`, `/dlna/*`, `/api/wled*`, `/api/canvas/*`.
+      `/api/ha/detect`, `/json`, `/json/state`, `/dlna/*`, `/api/wled`, `/api/wled/*`, `/api/canvas/*`.
 
     **Verification.** The routes, parameters, ranges and status codes come from reading the firmware
     (`firmware/src/main.cpp`, `lib/wled/*`, `lib/core/*`). Nothing here was machine-checked against a running
@@ -62,7 +61,7 @@ tags:
   - name: WLED
     description: WLED-compatible control and the clock's own WLED options
   - name: Canvas
-    description: Drawing canvas and GIF slots. On a 64x32 panel, the canvas shows the middle 32 rows of the drawing and supports one frame per slot.
+    description: The editor always uses a 64x64 canvas. A 64x32 build shows the middle 32 rows and plays still drawings only. GIF search and GIF or photo import are unavailable on that build.
   - name: DLNA
     description: DLNA media renderer for pictures
 security:
@@ -274,7 +273,8 @@ paths:
       summary: Preview a night brightness
       description: |
         Shows the clock at a night brightness for a while. With the night clock on it is the red night
-        clock; with it off it is the normal face at that brightness.
+        clock and can temporarily override WLED, Canvas or DLNA playback. With the night clock off,
+        the usual clock face uses the preview brightness when visible.
       requestBody:
         content:
           application/x-www-form-urlencoded:
@@ -308,7 +308,7 @@ paths:
               type: object
               required: [pin]
               properties:
-                pin: { type: string, description: 4 to 8 digits }
+                pin: { type: string, pattern: '^[0-9]{4,8}$', description: 4 to 8 digits }
       responses:
         '200':
           description: Token for the `X-Token` header
@@ -319,7 +319,7 @@ paths:
                 properties:
                   token: { type: string, description: 'The login token. Send it in the `X-Token` header of later changes' }
         '401':
-          description: Wrong PIN
+          description: Wrong PIN, including inputs outside the required format
           content:
             application/json:
               schema: { type: object, properties: { message: { type: string, description: Short text saying what was wrong } } }
@@ -458,7 +458,11 @@ paths:
     get:
       tags: [Sports]
       summary: Auto-switch plan and schedules
-      description: Order, lead and hold times, per-sport next events and the day's count of successful automatic switches into sports faces.
+      description: |
+        Schedules and priority order. `now`, `paused`, and the per-sport timestamps use Unix time.
+        `lead`, `hold` and `bridge` are seconds. `today` counts automatic switches into a sports face
+        after it starts successfully, for the current UTC day. Failed installs and returns to a
+        non-sports face leave the count unchanged. `max` is the daily cap and `spare` identifies the prepared face if there is one.
       responses:
         '200':
           description: Plan
@@ -677,12 +681,14 @@ paths:
   /play:
     get:
       tags: [Play]
-      summary: Game controller WebSocket (Pong, Invaders and Tetris)
+      summary: Game controller WebSocket (Pong, Invaders, Tetris, Mario and Luigi)
       description: |
-        WebSocket upgrade. Text frames "230" (steer codes) and "4" or "-1"; with an admin PIN set the first
-        frame must be `t<token>`.
+        WebSocket upgrade. Send one steering integer per text frame (the codes match POST /api/play/steer).
+        With an admin PIN set the first frame must be `t<token>`.
       responses:
         '101': { description: Switching protocols }
+        '400': { description: Missing WebSocket key }
+        '403': { description: Cross-site request refused }
   /api/gamepad:
     get:
       tags: [Play]
@@ -878,10 +884,12 @@ paths:
     get:
       tags: [WLED]
       summary: WLED WebSocket
-      description: WebSocket upgrade for live WLED state. A request with an `Origin` header that is not the clock's own address is refused; a client that sends no `Origin` (the WLED app) is accepted.
+      description: WebSocket upgrade for live WLED control and state. If supplied, the `Origin` must name the clock's host. Clients such as the WLED app can omit it.
       responses:
         '101': { description: Switching protocols }
+        '400': { description: Missing WebSocket key }
         '403': { description: Cross-site request refused }
+        '503': { description: Insufficient memory to open the socket }
   /gifs:
     get: { tags: [Canvas], summary: GIF loader page (HTML), responses: { '200': { description: HTML page, content: { text/html: { schema: { type: string } } } }, '404': { description: Animations are unavailable on a 64x32 panel } } }
   /canvas:
@@ -890,19 +898,20 @@ paths:
     get:
       tags: [Canvas]
       summary: Canvas state
-      description: Whether a canvas is active, the shown slot, cycle time, frames, import bytes, flash free and total, `animations` (false on a 64x32 panel), and the list of slots with id, name, frames, delay and bytes.
+      description: Whether a canvas is active, the shown slot, cycle time, frames, import room and bytes, headroom, flash free and total, and slots with id, name, frames, delay and bytes. Check `animations` first (false on 64x32). When true, `maxFrames` caps temporary imports at 64 frames on ESP32 or 128 on S3, subject to memory. On 64x32, multi-frame slots remain listed for deletion.
       responses:
         '200': { description: State, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
   /api/canvas/pixels:
     get:
       tags: [Canvas]
       summary: Current canvas pixels
+      description: Base64 of the entire 64x64 canvas as little-endian RGB565.
       responses:
         '200': { description: Pixel data, content: { text/plain: { schema: { type: string } } } }
     post:
       tags: [Canvas]
       summary: Apply pixel changes
-      description: Body is the compact change list the canvas page sends. Answers `{"pixels":<count>}`.
+      description: Send a text list of `index:rrggbb` changes separated by semicolons. Indexes are zero-based in the 64x64 canvas, from left to right and top to bottom. Answers `{"pixels":<count>}`.
       requestBody:
         required: true
         content:
@@ -915,7 +924,8 @@ paths:
   /api/canvas/rows:
     post:
       tags: [Canvas]
-      summary: Write one row of pixels
+      summary: Write up to 16 rows of pixels
+      description: Send base64-encoded RGB565 for 1 to 16 complete 64-pixel rows. The starting row is in canvas coordinates (0 to 63), even on a 32-row build.
       parameters:
         - { name: y, in: query, required: true, schema: { type: integer, minimum: 0, maximum: 63 } }
       requestBody:
@@ -925,6 +935,9 @@ paths:
             schema: { type: string }
       responses:
         '200': { description: Applied }
+        '400': { description: Invalid row range or base64 payload }
+        '409': { description: An imported animation is playing }
+        '503': { description: Insufficient memory }
   /api/canvas/clear:
     post: { tags: [Canvas], summary: Clear the canvas, responses: { '200': { description: Cleared } } }
   /api/canvas/save:
@@ -949,7 +962,7 @@ paths:
     post:
       tags: [Canvas]
       summary: Keep the played GIF in a vacant slot
-      description: With `estimate` it only answers `{bytes, free, frames, fits}`.
+      description: Saves up to 24 frames or 5 seconds to a vacant slot. With `estimate` it only answers `{bytes, free, frames, fits}`.
       requestBody:
         content:
           application/x-www-form-urlencoded:
@@ -966,9 +979,10 @@ paths:
     post:
       tags: [Canvas]
       summary: Upload GIF frame data in chunks
+      description: Send the browser’s encoded frame as consecutive base64 chunks of up to 2048 characters each. Use the same decoded frame size for all its chunks.
       parameters:
-        - { name: offset, in: query, schema: { type: integer } }
-        - { name: size, in: query, schema: { type: integer } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 }, description: Offset in decoded frame bytes }
+        - { name: size, in: query, schema: { type: integer, minimum: 3, maximum: 8194 }, description: Total decoded bytes in this frame }
         - { name: total, in: query, schema: { type: integer } }
         - { name: delay, in: query, schema: { type: integer, minimum: 20, maximum: 60000 } }
         - { name: first, in: query, schema: { type: string }, description: 'Present on the first chunk: frees earlier import data' }
@@ -979,12 +993,15 @@ paths:
             schema: { type: string }
       responses:
         '200': { description: Chunk accepted }
+        '400': { description: Invalid frame size, data or encoding }
         '404': { description: Animations are unavailable on a 64x32 panel }
+        '409': { description: No import in progress or upload position does not match }
+        '507': { description: Frame or import exceeds available space }
   /api/canvas/slot:
     post:
       tags: [Canvas]
       summary: Load or delete a saved slot
-      description: On a 64x32 panel, a slot with more than one frame can be deleted. Loading it returns `404`.
+      description: Saved slot IDs are 0 to 7, with 8 reserved for the temporary import. On a 64x32 panel, a slot with more than one frame can be deleted. Loading it returns `404`.
       requestBody:
         content:
           application/x-www-form-urlencoded:
@@ -996,6 +1013,7 @@ paths:
                 import: { type: string, description: 'Present with delete: the import is still running' }
       responses:
         '200': { description: The canvas state }
+        '400': { description: Slot ID outside the supported range }
         '404': { description: Slot is empty or the animation is unavailable for this panel }
   /api/canvas/auth:
     post:
@@ -1040,13 +1058,14 @@ paths:
     post:
       tags: [DLNA]
       summary: AVTransport SOAP control
-      description: Play and Stop of pictures. JPEG and PNG fill or fit the panel dimensions. A 64x64 BMP shows its middle 32 rows on a 64x32 panel. Open without a PIN. Event subscriptions answer `412 Use polling`.
+      description: Play and Stop of pictures. Playback takes priority over the automatic night clock. JPEG and PNG fit the panel dimensions. A 64x64 BMP shows its middle 32 rows on a 64x32 panel. Open without a PIN. Event subscriptions answer `412 Use polling`.
       requestBody:
         content:
           text/xml:
             schema: { type: string }
       responses:
         '200': { description: SOAP response, content: { text/xml: { schema: { type: string } } } }
+        '500': { description: SOAP fault }
   /dlna/cm/control:
     post:
       tags: [DLNA]
@@ -1057,6 +1076,7 @@ paths:
             schema: { type: string }
       responses:
         '200': { description: SOAP response, content: { text/xml: { schema: { type: string } } } }
+        '500': { description: SOAP fault }
   /dlna/rc/control:
     post:
       tags: [DLNA]
@@ -1066,7 +1086,7 @@ paths:
           text/xml:
             schema: { type: string }
       responses:
-        '401': { description: SOAP fault `Invalid Action` }
+        '500': { description: SOAP fault with UPnP error code 401 (`Invalid Action`) }
 components:
   securitySchemes:
     pinToken:
@@ -1145,9 +1165,12 @@ components:
         modeId: { type: string, description: Face id }
         timeSynced: { type: boolean, description: 'True once the clock has set its time from the network' }
         panelRows: { type: integer, description: 'Rows of the panel this firmware is built for: 64, or 32 for a 64x32 panel (Pac-Man has no game on 32 rows, so the settings page hides its Play yourself controls)' }
-        lightReading: { type: integer, description: Light sensor reading }
+        lightReading: { type: integer, description: Rounded moving average of the light sensor samples or -1 when no samples are available }
+        lightReadingAverage: { type: number, minimum: 0, maximum: 4095, description: 'Moving average of the same samples before integer rounding, reported to four decimal places. Omitted when no samples are available.' }
+        lightReadingAverage5s: { type: number, nullable: true, minimum: 0, maximum: 4095, description: 'Rolling average of the latest 50 light sensor samples (about 5 seconds) in ADC counts, to two decimal places. Null while disabled or the window is filling.' }
+        lightReadingAverage10s: { type: number, nullable: true, minimum: 0, maximum: 4095, description: 'Rolling average of the latest 100 light sensor samples (about 10 seconds) in ADC counts, to two decimal places. Null while disabled or the window is filling.' }
         nightActive: { type: boolean, description: 'True while night mode is on' }
-        nightWhy: { type: string, description: 'Why night mode is on: `dark` (light sensor), `schedule`, or empty' }
+        nightWhy: { type: string, description: 'Night clock trigger when enabled: `dark` (light sensor), `schedule`, or empty. The trigger can be present during foreground playback' }
         nvsFree: { type: integer, description: Free entries in the settings storage }
         pinSet: { type: boolean, description: 'True when an admin PIN protects changes' }
         sunTimes: { type: object, additionalProperties: true, description: 'Sunrise and sunset for today, from the clocks location (object; empty when unknown)' }
@@ -1178,14 +1201,15 @@ components:
         autoBrightness: { type: boolean, description: 'Set the brightness from the light sensor on `ldrPin`' }
         ldrPin: { type: integer, minimum: 3, maximum: 39, description: 'GPIO pin the light sensor (LDR) is connected to. ESP32: 32 to 36 or 39 (default 35). ESP32-S3: 3, 9 or 10 (default 3)' }
         minimumBrightness: { type: integer, minimum: 1, maximum: 255, default: 1, description: 'Brightness the clock shows at the darkest sensor reading, 1 to 255. With calibration (`floor` in `/api/dim-colour`) the slider starts at the calibrated lowest level' }
-        ldrDark: { type: integer, minimum: 0, maximum: 4094, default: 50, description: 'Sensor reading of your darkest room. At or below it the brightness is `minimumBrightness` and the red night clock shows' }
+        ldrDark: { type: integer, minimum: 0, maximum: 4094, default: 50, description: 'Sensor reading of your darkest room. At or below it the target brightness is `minimumBrightness`. The sensor triggers night mode below this threshold, or at a reading of 0 when the threshold is 0. The night clock can replace the face if enabled.' }
         ldrLight: { type: integer, minimum: 1, maximum: 4095, default: 2500, description: 'Sensor reading of your brightest room. At or above it the brightness is `brightness`' }
+        ldrGap: { type: integer, minimum: -1, maximum: 4095, default: -1, description: 'Dark-mode clearing gap in ADC counts. -1 uses 10% of ldrDark rounded down, with a minimum of 5 counts. Fixed gaps are 0 to 4095. The sensor clears night mode above ldrDark plus the gap, or at 4095 if that sum reaches or exceeds 4095.' }
         nightEnabled: { type: boolean, description: 'Night mode on a schedule. It dims every face; on Mario and Luigi it does not show the night clock (only a dark room does)' }
         nightStart: { type: string, description: 'HH:MM, default 22:00' }
         nightEnd: { type: string, description: 'HH:MM, default 07:00' }
         nightBrightness: { type: integer, description: 'Panel brightness while night mode is on, 1 to 255 (default 3)' }
         nightSun: { type: boolean, description: Night from sunset to sunrise }
-        nightClock: { type: boolean, default: false, description: Show the red night clock in night mode }
+        nightClock: { type: boolean, default: false, description: Allow the night clock to replace the face in night mode. Foreground playback takes priority. }
         nightBinary: { type: boolean, default: false, description: 'Default true on the Binary face. The night clock shows hours and minutes as binary dots (no seconds) instead of block digits. On POST the checkbox is left out when off, sent together with ldrPin' }
         timezone: { type: string, description: 'Timezone name, for example `Europe/Amsterdam`. Ignored while `autoTimezone` is on' }
         autoTimezone: { type: boolean, description: 'Detect the timezone from the network location each time the clock starts' }
@@ -1194,20 +1218,20 @@ components:
         timeStyle: { type: integer, minimum: 0, maximum: 5, description: 'Clock animation of the running face, 0 to 5: flip, fade, roll, dissolve, drift, shimmer (word clock: see `wordAnimation` and `wordDate`)' }
         dither: { type: boolean, description: 'Smoother dark colours at low brightness (ordered dithering). Off by default' }
         swapBlueGreen: { type: boolean, description: 'Swap the blue and green channels. Turn on if the panel shows the wrong colours. Needs a restart' }
-        telnet: { type: boolean, description: 'Remote console over Telnet on the local network. No password: use only on a trusted network' }
+        telnet: { type: boolean, default: false, description: 'Cleartext remote console over Telnet on the local network. Prompts for the admin PIN if one is set' }
         hiddenWifi: { type: boolean, default: false, description: 'The saved Wi-Fi network is hidden (read-only here: set on the Wi-Fi setup page when the clock is connected), so the clock retries the connection at boot instead of scanning for it first' }
         usagePing: { type: boolean, default: true, description: 'Once a day send the face and firmware version (nothing else) to the project so active clocks can be counted. No address or ID is stored' }
         autoUpdate: { type: boolean, default: true, description: 'Check for a newer firmware once a day and install it automatically. The clock restarts when it installs' }
         birthdays: { type: string, description: 'Birthdays as one text, `MMDD:NAME:YYYY` entries separated by commas (up to 10). The year is optional (`0511:ELIOT:`), a space in a name is written as `_`. On the day the clock shows a birthday party instead of the face' }
         sportsOrder: { type: string, description: 'Sports that may take over the panel automatically, best first, as a comma list such as `f1,motogp,football`. Empty = automatic switching off' }
         sportsHome: { type: string, description: 'Face id the clock returns to when nothing is on. Empty = stay on the sports face. "previous" = the face the clock was on before the first automatic switch (stays if none is known). Default empty' }
-        sportsLead: { type: integer, description: 'Minutes before the start at which the clock switches to the sport' }
-        sportsOthers: { type: boolean, description: 'Football: also switch for your favourite teams matches in competitions you do not follow (cups for example)' }
-        sportsRacing: { type: boolean, description: 'Which F1 and MotoGP sessions switch the clock: 0 qualifying and races, 1 races only, 2 every session' }
-        sportsFav: { type: boolean, description: 'Football, NBA, MLB and NFL: switch only for your favourite teams. Off = every game in the competitions you follow' }
-        sportsMax: { type: integer, description: 'Maximum successful automatic switches into a sport per day' }
-        sportsHold: { type: integer, description: 'Minutes the clock stays on a sport after it finished (end of the session or full time) before it goes home. 0 = at once' }
-        sportsBridge: { type: integer, description: 'Minutes: when the same sport has another session starting within this time after one ends (for example FP1 and FP2) the clock stays. 0 = off' }
+        sportsLead: { type: integer, minimum: 0, maximum: 120, default: 10, description: 'Minutes before the start at which the clock switches to the sport' }
+        sportsOthers: { type: boolean, default: true, description: 'Football: also switch for your favourite teams matches in competitions you do not follow (cups for example)' }
+        sportsRacing: { type: integer, enum: [0, 1, 2], default: 0, description: 'Which F1 and MotoGP sessions switch the clock: 0 qualifying and races, 1 races only, 2 every session' }
+        sportsFav: { type: boolean, default: true, description: 'Football, NBA, MLB and NFL: switch only for your favourite teams. Off = every game in the competitions you follow' }
+        sportsMax: { type: integer, minimum: 1, maximum: 12, default: 4, description: 'Maximum successful automatic switches into a sport per UTC day' }
+        sportsHold: { type: integer, minimum: 0, maximum: 120, default: 15, description: 'Minutes to stay on a sport after the end. 0 returns home at once if a home face is configured' }
+        sportsBridge: { type: integer, minimum: 0, maximum: 240, default: 60, description: 'Minutes between sessions of the same sport within which the clock stays on that face. 0 turns this off' }
         fbLeagues: { type: string, description: 'Football competitions to follow (up to 10), as repeated fields or a comma list of competition ids' }
         fbTeams: { type: string, description: 'Favourite football teams (up to 8), as repeated fields or a comma list' }
         f1Drivers: { type: string, description: 'Favourite F1 or MotoGP drivers, as repeated fields or a comma list of driver ids' }
@@ -1220,19 +1244,19 @@ components:
         wordDate: { type: integer, minimum: 0, maximum: 2, description: 'Word clock date line: 0 numbers (WED 14/10), 1 hidden, 2 in words together with the time every minute' }
         nbaTeams: { type: string, description: 'Favourite NBA teams, as a comma list of abbreviations. They are shown first and their baskets get the animation' }
         nbaIdle: { type: integer, description: 'What to show while no game is live: 0 the next-up page, 1 the big clock, 2 both in turn' }
-        nbaTables: { type: boolean, description: 'East and West tables: 0 off, 1 between games, 2 always, also during games' }
+        nbaTables: { type: integer, enum: [0, 1, 2], description: 'East and West tables: 0 off, 1 between games, 2 always, also during games' }
         nbaLiveOnly: { type: boolean, description: 'While a game is live: 1 shows only the live games, 0 also the other pages (todays games, quarter scores, tables)' }
         nbaExtra: { type: boolean, description: 'Extra pages: todays games, quarter scores and your favourites. Off keeps the clock on the next-up page or big clock' }
         mlbTeams: { type: string, description: 'Favourite MLB teams, as a comma list of abbreviations' }
         mlbIdle: { type: integer, description: 'What to show while no game is live: 0 the next-up page, 1 the big clock, 2 both in turn' }
-        mlbTables: { type: boolean, description: 'AL and NL tables: 0 off, 1 between games, 2 always, also during games' }
+        mlbTables: { type: integer, enum: [0, 1, 2], description: 'AL and NL tables: 0 off, 1 between games, 2 always, also during games' }
         mlbLiveOnly: { type: boolean, description: 'While a game is live: 1 shows only the live games, 0 also the other pages' }
         mlbExtra: { type: boolean, description: 'Extra pages: line scores and your favourites. Off keeps the clock on the next-up page or big clock' }
         mlbHours: { type: integer, description: 'Colour of the big clock hours: 0 the face''s own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white (default 10, white)' }
         mlbMinutes: { type: integer, description: 'Colour of the big clock minutes: 0 the face''s own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white (default 5, peach)' }
         nflTeams: { type: string, description: 'Favourite NFL teams, as a comma list of abbreviations' }
         nflIdle: { type: integer, description: 'What to show while no game is live: 0 the next-up page, 1 the big clock, 2 both in turn' }
-        nflTables: { type: boolean, description: 'AFC and NFC tables: 0 off, 1 between games, 2 always, also during games' }
+        nflTables: { type: integer, enum: [0, 1, 2], description: 'AFC and NFC tables: 0 off, 1 between games, 2 always, also during games' }
         nflLiveOnly: { type: boolean, description: 'While a game is live: 1 shows only the live games, 0 also the other pages' }
         nflExtra: { type: boolean, description: 'Extra pages: line scores and your favourites. Off keeps the clock on the next-up page or big clock' }
         nflHours: { type: integer, description: 'Colour of the big clock hours: 0 the face''s own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white' }
@@ -1247,9 +1271,9 @@ components:
         radarUnits: { type: integer, minimum: 0, maximum: 2, description: 'Radar face: speed unit, 0 km/h (default), 1 knots, 2 mph' }
         radarAirports: { type: integer, description: 'Radar face: airport dots and codes on the scope, 1 show (default), 0 hide' }
         radarCustom: { type: string, maxLength: 160, description: 'Radar face: your own airports, at most 8, comma separated, each as three letters, latitude and longitude (for example RTM 51.96 4.44). Added to the built-in list of large airports' }
-        tetrisStyle: { type: integer, minimum: 0, maximum: 1, description: 'Tetris face: 0 the time and date fall in as blocks, 1 a playable game with the time, date, next piece, score and level beside the board' }
+        tetrisStyle: { type: integer, minimum: 0, maximum: 1, default: 0, description: 'Tetris face: 0 the time and date fall in as blocks, 1 a playable game with the time, date, next piece, score and level beside the board' }
         tetrisRandom: { type: integer, minimum: 0, maximum: 1, default: 1, description: 'Tetris face, falling digits: 1 each digit is built from one of 16 piece layouts picked at random, 0 always the same pieces. Changing this setting restarts the falling digit animation' }
-        tetrisLevel: { type: integer, minimum: 0, maximum: 8, description: 'Tetris game: how well the computer plays, 0 (easiest) to 8 (shown as difficulty 1 to 9)' }
+        tetrisLevel: { type: integer, minimum: 0, maximum: 8, default: 5, description: 'Tetris game: how well the computer plays, 0 (easiest) to 8 (shown as difficulty 1 to 9)' }
         pongBackdrop: { type: integer, minimum: 0, maximum: 5, description: 'Brightness of the big clock behind the court: 0 off, 1 very dim, 2 dim, 3 medium, 4 bright, 5 brightest' }
         pongSpeed: { type: integer, minimum: 0, maximum: 4, description: 'Ball speed: 0 slowest, 1 slow, 2 normal, 3 fast, 4 fastest' }
         pongLevel: { type: integer, minimum: 0, maximum: 8, description: 'How well the computer plays: 0 (easiest) to 8 (shown as difficulty 1 to 9)' }
@@ -1284,13 +1308,17 @@ components:
       type: object
       description: |
         Form fields of `POST /api/settings`: the keys of `Settings` above, plus `ghost1Color` to `ghost4Color` (Pac-Man ghost colours, 0 to 10 as in the colour list: 0 the ghost's own colour, 1 green, 2 pink, 3 blue, 4 lemon, 5 peach, 6 purple, 7 red, 8 orange, 9 cyan, 10 white).
-        Checkbox-type fields (booleans) are on when present. `nightStart` and `nightEnd` are `HH:MM`.
+        Checkbox-type fields (booleans) are on when present. `nightStart` and `nightEnd` are `HH:MM`. Send all sports fields together with `sportsOrder` when changing sports auto-switching. Without `sportsOrder` the sports auto-switch settings are left as they were.
         Selections (`fbLeagues`, `f1Drivers`, `nbaTeams`, `mlbTeams`, `nflTeams`) are repeated fields or
         comma lists and are capped at 400 characters each.
       additionalProperties: true
       properties:
         brightness: { type: integer, minimum: 1, maximum: 255, description: 'Panel brightness, 1 to 255' }
         minimumBrightness: { type: integer, minimum: 1, maximum: 255, description: 'Lowest brightness for the light sensor, 1 to 255' }
+        ldrGap: { type: integer, minimum: -1, maximum: 4095, description: 'Dark-mode clearing gap in ADC counts. Send -1 for Automatic, or 0 to 4095 for a fixed gap. Omit to keep the saved value.' }
+        tetrisStyle: { $ref: '#/components/schemas/Settings/properties/tetrisStyle' }
+        tetrisRandom: { $ref: '#/components/schemas/Settings/properties/tetrisRandom' }
+        tetrisLevel: { $ref: '#/components/schemas/Settings/properties/tetrisLevel' }
         f1Chequers: { type: string, description: 'Present: show the chequered background' }
         nightClock: { type: string, description: 'Present: the red night clock may replace the face' }
         nightBinary: { type: string, description: 'Present: the night clock is drawn in binary' }

@@ -20,6 +20,12 @@
 
 static unsigned long virtualMs = 0;
 unsigned long millis() { return virtualMs; }
+// Advance through busy waits without slowing or making the replay depend on wall time.
+unsigned long micros() {
+  static unsigned long last = 0;
+  last = max(last + 1, virtualMs * 1000UL);
+  return last;
+}
 void delay(unsigned long ms) { virtualMs += ms; }
 namespace ezt { time_t fakeNow = 0; }
 ConsoleStub Console;
