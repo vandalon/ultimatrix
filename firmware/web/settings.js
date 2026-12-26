@@ -89,14 +89,11 @@ function brightness(event) {
   const minNum = rangeNums.find(([range]) => range === low); if (minNum) minNum[1].parentElement.hidden = !auto;
   syncNums();
 }
-let lightNow = -1, lightAverage = null, lightAverage5s, lightAverage10s, lightPin, nightWhy = '';
-function updateSensorReading(data) {
-  lightNow = data.lightReading;
-  lightAverage = data.lightReadingAverage;
-  lightAverage5s = data.lightReadingAverage5s;
-  lightAverage10s = data.lightReadingAverage10s;
-  lightPin = data.settings?.ldrPin;
-  nightWhy = data.nightWhy || '';
+let sensorState = {}, sensorRevision = 0;
+function activeLightReading() {
+  const { settings, lightControl } = sensorState;
+  if (field('autoBrightness').checked && settings?.ldrPin === +field('ldrPin').value &&
+      settings.ldrAverageSeconds === +field('ldrAverageSeconds').value) return lightControl;
 }
 function sensor(event) {
   const dark = field('ldrDark'), light = field('ldrLight');
@@ -110,15 +107,29 @@ function sensor(event) {
   box.style.setProperty('--lo', Number(dark.value) / 4095);
   box.style.setProperty('--hi', Number(light.value) / 4095);
   document.querySelector('#sensor-range').textContent = dark.value + ' – ' + light.value;
-  const reading = Number.isFinite(lightAverage) ? lightNow + ' (' + lightAverage.toFixed(2) + ')' : String(lightNow);
-  const ldr = document.querySelector('#brightness-ldr'); ldr.hidden = lightNow < 0; ldr.textContent = 'Light sensor reading: ' + reading + ' · Range 0–4095';
+  const control = activeLightReading(), reading = control?.average == null ? -1 : Math.round(control.average);
+  const ldr = document.querySelector('#brightness-ldr');
+  ldr.hidden = mark.hidden = reading < 0;
+  if (reading >= 0) ldr.textContent = 'Light sensor reading: ' + reading + ' (' + control.average.toFixed(3) + ')';
+  box.style.setProperty('--mark', reading / 4095);
   syncNums();
-  mark.hidden = lightNow < 0; box.style.setProperty('--mark', Math.min(lightNow, 4095) / 4095);
-  const averageText = value => Number.isFinite(value) ? value.toFixed(2) : 'collecting samples';
-  const samePin = lightPin === Number(field('ldrPin').value);
-  const comparison = lightAverage5s === undefined || !field('autoBrightness').checked ? '' :
-    ' · 5 s: ' + averageText(samePin ? lightAverage5s : null) + ' · 10 s: ' + averageText(samePin ? lightAverage10s : null);
-  document.querySelector('#sensor-reading').textContent = lightNow >= 0 ? 'Current sensor reading (2 s): ' + reading + comparison + (nightWhy ? ' · Night clock trigger: ' + (nightWhy === 'dark' ? 'the light sensor detected a dark room' : 'the night schedule says so') : '') : 'Sensor is off.';
+
+  const seconds = +field('ldrAverageSeconds').value, auto = field('autoBrightness').checked;
+  const label = seconds ? seconds + ' s average' : '0 s (latest sample)';
+  let status = auto ? 'Waiting for selected window' : 'Sensor is off';
+  if (control) {
+    const { average, samples, windowSamples } = control;
+    status = samples ? average.toFixed(3) + ' counts' : 'Collecting samples';
+    if (samples && seconds * 10 > windowSamples) status += ' · Low memory, using ' + windowSamples / 10 + ' s';
+    if (samples < windowSamples) status += ' · ' + samples + '/' + windowSamples + ' samples';
+  }
+  document.querySelector('#sensor-averaging').textContent = label + ' · ' + status;
+
+  const { lightReadingAverage: two, lightReadingAverage5s: five, lightReadingAverage10s: ten, nightWhy } = sensorState;
+  const averageText = value => value == null ? '—' : value.toFixed(2);
+  document.querySelector('#sensor-reading').textContent = auto && sensorState.settings?.ldrPin === +field('ldrPin').value ?
+    '2 s: ' + averageText(two) + ' · 5 s: ' + averageText(five) + ' · 10 s: ' + averageText(ten) +
+    (nightWhy ? ' · Night clock trigger: ' + (nightWhy === 'dark' ? 'the light sensor detected a dark room' : 'the night schedule says so') : '') : '';
 }
 function locationMode(data) {   // the place the clock uses, and the fields for a place typed by hand
   const own = field('locationManual').checked;
@@ -322,6 +333,10 @@ async function autosave() {
   const body = payload(false), sent = body.toString();
   if (sent === initial) return;
   saving = true;
+  const previous = new URLSearchParams(initial);
+  if (['ldrAverageSeconds', 'ldrPin', 'autoBrightness'].some(key => body.get(key) !== previous.get(key))) {
+    ++sensorRevision; sensorState = {}; sensor();
+  }
   try {
     const response = await fetch('/api/settings', { method: 'POST', body });
     const result = await response.json();
@@ -497,7 +512,6 @@ async function load() {
         : 'Open the full-screen controller: swipe left and right anywhere to move the cannon, and every touch fires, so a second finger can fire while the first one steers. The arrow keys or A D move, the space bar fires, and so does a game controller. The clock plays again after 20 seconds without a move.';
     }
     for (const a of document.querySelectorAll('.sidebar nav a[href="/wled"], .sidebar nav a[href="/canvas"], .sidebar nav a[href="/gifs"]')) a.hidden = !!data.btPad;   // off while the Bluetooth controller is on
-    if (panelRows < 64) for (const a of document.querySelectorAll('.sidebar nav a[href="/gifs"]')) a.hidden = true;   // a 64x32 panel has no animations
     if (pacman) field('clockShade').closest('.field').hidden = true;   // this face has no background clock to dim
     if (arcade && !pacman && !plumber) {   // Invaders and Pong: the clock and the score
       document.querySelector('#arc-colors').hidden = tetris; document.querySelector('#pong-date').hidden = data.mode !== 'Pong'; document.querySelector('#pong-day').hidden = data.mode !== 'Pong';
@@ -541,7 +555,7 @@ async function load() {
     const gap = data.settings.ldrGap;
     field('ldrGapMode').value = gap >= 0 ? 'fixed' : 'auto';
     if (gap >= 0) field('ldrGapCounts').value = gap;
-    updateSensorReading(data);
+    sensorState = data;
     document.querySelector('#time-status').textContent = data.timeSynced ? 'Time is synced automatically' : 'Waiting for the first time sync';
     if (sporty || data.mode === 'Words') {
       const catalogResponse = await fetch('/api/catalog');
@@ -566,14 +580,15 @@ async function load() {
 }
 form.addEventListener('input', event => { brightness(event); sensor(event); timezoneMode(); locationMode(); if (!/^(text|search|url)$/.test(event.target.type)) dirty(); });  // typed text saves on change (blur)
 for (const [id, name] of [['#set-dark', 'ldrDark'], ['#set-light', 'ldrLight']]) {
-  document.querySelector(id).addEventListener('click', () => { if (lightNow < 0) return; field(name).value = lightNow; sensor({ target: field(name) }); dirty(); });
+  document.querySelector(id).addEventListener('click', () => { const average = activeLightReading()?.average; if (average == null) return; field(name).value = Math.round(average); sensor({ target: field(name) }); dirty(); });
 }
 let networkPollAt = 0;
 setInterval(async () => {
-  if (document.hidden || controls.disabled) return;
+  if (document.hidden || controls.disabled || busy || saving) return;
   if (!field('autoBrightness').checked && Date.now() - networkPollAt < 10000) return;
   networkPollAt = Date.now();
-  try { const data = await (await fetch('/api/settings', { cache: 'no-store' })).json(); networkAddress(data.network); updateSensorReading(data); sensor(); } catch (error) { /* next poll retries */ }
+  const revision = sensorRevision;
+  try { const data = await (await fetch('/api/settings', { cache: 'no-store' })).json(); networkAddress(data.network); if (revision === sensorRevision) { sensorState = data; sensor(); } } catch (error) { /* next poll retries */ }
 }, 2000);
 form.addEventListener('change', event => {
   if (event.target.name === 'fbLeagues') {

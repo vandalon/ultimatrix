@@ -86,10 +86,10 @@ html.fs-open,html.fs-open body{overflow:hidden}
 <details style="margin-top:14px"><summary><small>Help</small></summary><small><ol style="margin:6px 0;padding-left:20px">
 <li>The clock does the search for you through a small online search service, so it needs internet access.</li>
 
-<li>Search (or leave the box empty for Trending, or tap a category), then tap a GIF. A crop square opens first (GIFs are cropped on their first frame), or tick <b>Always fill the screen</b> to skip it and crop to the middle. Animated GIFs are loaded as frames (up to 64, or 128 on the ESP32-S3, as many as fit) into the clock's memory and play at once. Use Previous/Next for more results.</li>
+<li>Search (or leave the box empty for Trending, or tap a category), then tap a GIF. A crop window opens first (GIFs are cropped on their first frame), or tick <b>Always fill the screen</b> to skip it and crop to the middle. Animated GIFs are loaded as frames (up to 64, or 128 on the ESP32-S3, as many as fit) into the clock's memory and play at once. Use Previous/Next for more results.</li>
 <li>An imported GIF is temporary until you press <b>Save played GIF</b>. Saved animations keep up to 24 frames / 5 seconds and can be selected from Home Assistant. Pictures and drawings you press <b>Save as new</b> for are also kept on the clock.</li>
 </ol>
-The search happens on the clock, the pictures load in this browser. Animated import needs Chrome or Edge; Safari and the WLED app load the first frame only.</small></details></section>
+The browser downloads and resizes the images before sending them to the clock.</small></details></section>
 </main><div id="loader" hidden role="alert" aria-live="polite"><div class="spin"></div><b id="loadtext">Importing…</b><progress id="loadbar"></progress><small>The panel keeps showing its current picture until the GIF is ready.</small></div>
 <div class="crop" id="crop"><div class="box"><canvas class="stage" id="stage" width="400" height="400"></canvas>
 <div class="row" style="margin:0"><small>Size</small><input type="range" id="csize" min="8" max="100" value="100"><canvas class="pv" id="cprev" width="64" height="64"></canvas></div>
@@ -243,16 +243,15 @@ function pauseLive() {
 }
 const screenAbort = new AbortController();
 addEventListener('pagehide', () => screenAbort.abort());  // leaving the page: do not keep the clock busy with a picture nobody will see
-// A 64x32 panel: no animations (the clock refuses them), and the panel shows only the middle 32 rows of a drawing
+// Keep the editor's square coordinate system and mark the active rows on a short panel.
 function shortPanel() {
   const surface = document.querySelector('.matrix-surface');
   if (surface.classList.contains('short')) return;
   surface.classList.add('short');
   const frames = $('frame').closest('.row'); frames.hidden = true;
   if (frames.previousElementSibling && frames.previousElementSibling.tagName === 'H2') frames.previousElementSibling.hidden = true;
-  for (const a of document.querySelectorAll('.sidebar a[href="/gifs"]')) a.hidden = true;
   const note = document.createElement('p'); note.className = 'hint fs-hide';
-  note.textContent = 'This panel has 32 rows. It shows the middle band of the drawing: the darker rows at the top and bottom are not on the panel. Animations are not available on this panel.';
+  note.textContent = 'This panel saves and shows the middle 32 rows of the drawing. The darkened rows are outside the panel.';
   document.querySelector('.matrix-frame').after(note);
 }
 async function refreshScreen() {
@@ -292,14 +291,20 @@ async function slots() {
   const info = await (await fetch('/api/canvas', { cache: 'no-store' })).json(), list = $('slots'), target = $('target');
   playbackBusy(info.frames > 1);
   if (info.maxFrames) MAXF = info.maxFrames;
-  if (info.animations === false) shortPanel();
+  mediaRows = info.rows || N;
+  if (mediaRows < N) shortPanel();
   list.replaceChildren(); target.replaceChildren(new Option('New slot', -1));
   $('cycle').value = info.cycle;
   for (const s of info.slots) {
     const row = document.createElement('div'); row.className = 'slot';
     const label = document.createElement('span'); label.textContent = (s.id + 1) + '. ' + s.name + (s.frames > 1 ? ' (' + s.frames + ' frames)' : '') + (s.bytes ? ', ' + (s.bytes < 10240 ? (s.bytes / 1024).toFixed(1) : Math.round(s.bytes / 1024)) + ' KB' : '') + (s.id === info.slot ? ' ●' : '');
     const load = document.createElement('button'), del = document.createElement('button');
-    load.textContent = 'Show'; load.onclick = async () => { pauseLive(); try { await post('/api/canvas/slot?op=load&slot=' + s.id); await pull(); await slots(); } catch (e) { msg.textContent = e.message; } };
+    load.textContent = 'Show';
+    if (s.playable === false) {
+      load.disabled = true;
+      label.textContent += ' · needs a 64×64 panel';
+    }
+    load.onclick = async () => { pauseLive(); try { await post('/api/canvas/slot?op=load&slot=' + s.id); await pull(); await slots(); } catch (e) { msg.textContent = e.message; } };
     del.textContent = '×'; del.onclick = async () => { try { await post('/api/canvas/slot?op=delete&slot=' + s.id); await slots(); } catch (e) { msg.textContent = e.message; } };
     row.append(label, load, del); list.append(row); target.append(new Option(s.id + 1 + '. ' + s.name, s.id));
   }
@@ -312,50 +317,54 @@ async function store(newDrawing, slot) { await push(); while (busy) await new Pr
 $('save').onclick = async () => { if (window.freeSlot < 0) { msg.textContent = 'All 8 slots are used: remove one first.'; return; } try { await store(true, window.freeSlot); $('name').value = ''; await slots(); msg.textContent = 'Saved.'; } catch (e) { msg.textContent = e.message; } };
 $('frame').onclick = async () => { const t = +$('target').value; if (t < 0) { msg.textContent = 'Choose a saved drawing to add the frame to.'; return; } try { await store(false, t); await slots(); msg.textContent = 'Frame added.'; } catch (e) { msg.textContent = e.message; } };
 $('setcycle').onclick = async () => { try { await post('/api/canvas/cycle?sec=' + ($('cycle').value || 0)); msg.textContent = 'Cycle set.'; } catch (e) { msg.textContent = e.message; } };
-// Crop: a square over the picture, chosen in the browser; returns the picked bitmap rect or null
+// Crop: choose a panel-shaped rectangle in the source image.
 function cropImage(bitmap) {
   return new Promise(resolve => {
     const W = bitmap.width, H = bitmap.height, S = 400, k = S / Math.max(W, H), ox = (S - W * k) / 2, oy = (S - H * k) / 2, st = $('stage'), g = st.getContext('2d'), pv = $('cprev').getContext('2d');
-    const min = Math.max(4, Math.min(W, H) / 12);
-    let s = Math.min(W, H), x = (W - s) / 2, y = (H - s) / 2, drag = null;
-    const clamp = () => { s = Math.max(min, Math.min(s, W, H)); x = Math.max(0, Math.min(x, W - s)); y = Math.max(0, Math.min(y, H - s)); };
+    const aspect = N / mediaRows, maxWidth = Math.min(W, H * aspect);
+    const min = Math.min(maxWidth, Math.max(4, maxWidth / 12));
+    let s = maxWidth, x = (W - s) / 2, y = (H - s / aspect) / 2, drag = null;
+    pv.canvas.height = mediaRows;
+    pv.canvas.style.height = mediaRows + 'px';
+    const clamp = () => { s = Math.max(min, Math.min(s, maxWidth)); x = Math.max(0, Math.min(x, W - s)); y = Math.max(0, Math.min(y, H - s / aspect)); };
     const draw = () => {
       g.clearRect(0, 0, S, S); g.drawImage(bitmap, ox, oy, W * k, H * k);
-      const bx = ox + x * k, by = oy + y * k, bs = s * k;
-      g.fillStyle = 'rgba(0,0,0,.6)'; g.beginPath(); g.rect(0, 0, S, S); g.rect(bx, by, bs, bs); g.fill('evenodd');
+      const bx = ox + x * k, by = oy + y * k, bw = s * k, bh = bw / aspect;
+      g.fillStyle = 'rgba(0,0,0,.6)'; g.beginPath(); g.rect(0, 0, S, S); g.rect(bx, by, bw, bh); g.fill('evenodd');
       g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1; g.beginPath();
-      for (let i = 1; i < 3; i++) { g.moveTo(bx + bs * i / 3, by); g.lineTo(bx + bs * i / 3, by + bs); g.moveTo(bx, by + bs * i / 3); g.lineTo(bx + bs, by + bs * i / 3); } g.stroke();
-      g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(bx, by, bs, bs);
-      g.fillStyle = '#fff'; for (const [cx, cy] of [[bx, by], [bx + bs, by], [bx, by + bs], [bx + bs, by + bs]]) g.fillRect(cx - 6, cy - 6, 12, 12);
-      pv.imageSmoothingEnabled = true; pv.imageSmoothingQuality = 'high'; pv.drawImage(bitmap, x, y, s, s, 0, 0, N, N);
-      $('csize').value = Math.round(s / Math.min(W, H) * 100);
+      for (let i = 1; i < 3; i++) { g.moveTo(bx + bw * i / 3, by); g.lineTo(bx + bw * i / 3, by + bh); g.moveTo(bx, by + bh * i / 3); g.lineTo(bx + bw, by + bh * i / 3); } g.stroke();
+      g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(bx, by, bw, bh);
+      g.fillStyle = '#fff'; for (const [cx, cy] of [[bx, by], [bx + bw, by], [bx, by + bh], [bx + bw, by + bh]]) g.fillRect(cx - 6, cy - 6, 12, 12);
+      pv.imageSmoothingEnabled = true; pv.imageSmoothingQuality = 'high'; pv.fillStyle = '#000'; pv.fillRect(0, 0, N, mediaRows);
+      pv.drawImage(bitmap, x, y, s, s / aspect, 0, 0, N, mediaRows);
+      $('csize').value = Math.round(s / maxWidth * 100);
     };
     const at = e => { const r = st.getBoundingClientRect(); return [(e.clientX - r.left) * S / r.width, (e.clientY - r.top) * S / r.height]; };
     st.onpointerdown = e => {
-      const [px_, py_] = at(e), bx = ox + x * k, by = oy + y * k, bs = s * k; st.setPointerCapture(e.pointerId);
-      const corner = [[bx, by], [bx + bs, by], [bx, by + bs], [bx + bs, by + bs]].findIndex(([cx, cy]) => Math.abs(px_ - cx) < 18 && Math.abs(py_ - cy) < 18);
-      if (corner >= 0) { const ax = corner & 1 ? x : x + s, ay = corner & 2 ? y : y + s; drag = { ax, ay, cx: corner & 1 ? 1 : -1, cy: corner & 2 ? 1 : -1 }; }
-      else if (px_ >= bx && px_ <= bx + bs && py_ >= by && py_ <= by + bs) drag = { mx: px_ - x * k, my: py_ - y * k };
-      else { x = (px_ - ox) / k - s / 2; y = (py_ - oy) / k - s / 2; clamp(); drag = { mx: px_ - x * k, my: py_ - y * k }; draw(); }
+      const [px_, py_] = at(e), bx = ox + x * k, by = oy + y * k, bw = s * k, bh = bw / aspect; st.setPointerCapture(e.pointerId);
+      const corner = [[bx, by], [bx + bw, by], [bx, by + bh], [bx + bw, by + bh]].findIndex(([cx, cy]) => Math.abs(px_ - cx) < 18 && Math.abs(py_ - cy) < 18);
+      if (corner >= 0) { const ax = corner & 1 ? x : x + s, ay = corner & 2 ? y : y + s / aspect; drag = { ax, ay, cx: corner & 1 ? 1 : -1, cy: corner & 2 ? 1 : -1 }; }
+      else if (px_ >= bx && px_ <= bx + bw && py_ >= by && py_ <= by + bh) drag = { mx: px_ - x * k, my: py_ - y * k };
+      else { x = (px_ - ox) / k - s / 2; y = (py_ - oy) / k - s / (2 * aspect); clamp(); drag = { mx: px_ - x * k, my: py_ - y * k }; draw(); }
     };
     st.onpointermove = e => {
       if (!drag) return; const [px_, py_] = at(e), ix = (px_ - ox) / k, iy = (py_ - oy) / k;
       if (drag.ax !== undefined) {
-        const ms = Math.min(drag.cx > 0 ? W - drag.ax : drag.ax, drag.cy > 0 ? H - drag.ay : drag.ay);
-        s = Math.max(min, Math.min(ms, Math.max((ix - drag.ax) * drag.cx, (iy - drag.ay) * drag.cy)));
-        x = drag.cx > 0 ? drag.ax : drag.ax - s; y = drag.cy > 0 ? drag.ay : drag.ay - s;
+        const ms = Math.min(drag.cx > 0 ? W - drag.ax : drag.ax, (drag.cy > 0 ? H - drag.ay : drag.ay) * aspect);
+        s = Math.min(ms, Math.max(min, (ix - drag.ax) * drag.cx, (iy - drag.ay) * drag.cy * aspect));
+        x = drag.cx > 0 ? drag.ax : drag.ax - s; y = drag.cy > 0 ? drag.ay : drag.ay - s / aspect;
       } else { x = (px_ - drag.mx) / k; y = (py_ - drag.my) / k; }
       clamp(); draw();
     };
     st.onpointerup = st.onpointercancel = () => { drag = null; };
-    st.onwheel = e => { e.preventDefault(); const c = [x + s / 2, y + s / 2]; s *= e.deltaY < 0 ? 0.93 : 1.07; clamp(); x = c[0] - s / 2; y = c[1] - s / 2; clamp(); draw(); };
-    $('csize').oninput = e => { const c = [x + s / 2, y + s / 2]; s = Math.min(W, H) * e.target.value / 100; clamp(); x = c[0] - s / 2; y = c[1] - s / 2; clamp(); draw(); };
+    st.onwheel = e => { e.preventDefault(); const c = [x + s / 2, y + s / (2 * aspect)]; s *= e.deltaY < 0 ? 0.93 : 1.07; clamp(); x = c[0] - s / 2; y = c[1] - s / (2 * aspect); clamp(); draw(); };
+    $('csize').oninput = e => { const c = [x + s / 2, y + s / (2 * aspect)]; s = maxWidth * e.target.value / 100; clamp(); x = c[0] - s / 2; y = c[1] - s / (2 * aspect); clamp(); draw(); };
     const done = v => { $('crop').classList.remove('open'); resolve(v); };
     $('cuse').onclick = () => done({ x, y, s }); $('cfit').onclick = () => done({ fit: true }); $('ccancel').onclick = () => done(null);
     $('crop').classList.add('open'); draw();
   });
 }
-// GIF frames without the browser's ImageDecoder (Safari, the WLED app): at most MAXF frames, spread over the animation, each already scaled to 64x64
+// Decode up to MAXF frames across the chosen GIF range at the panel size.
 let MAXF = 64;  // the clock raises it in GET /api/canvas (maxFrames)
 function lzw(min, data, n) {
   const out = new Uint8Array(n), clear = 1 << min, eoi = clear + 1, prefix = new Uint16Array(4096), suffix = new Uint8Array(4096), stack = new Uint8Array(4097);
@@ -409,7 +418,7 @@ function gifFrames(buf, range = null, timingOnly = false, previewFrame = -1) {
       img.data[o] = fr.ct[v * 3]; img.data[o + 1] = fr.ct[v * 3 + 1]; img.data[o + 2] = fr.ct[v * 3 + 2]; img.data[o + 3] = 255;
     }
     const part = document.createElement('canvas'); part.width = fr.w; part.height = fr.h; part.getContext('2d').putImageData(img, 0, 0); c.drawImage(part, fr.x, fr.y);
-    if (previewFrame < 0 && i >= first && (i - first) % step === 0 && frames.length < MAXF) { fit(cv, W, H); frames.push({ px: Uint32Array.from(px) }); }
+    if (previewFrame < 0 && i >= first && (i - first) % step === 0 && frames.length < MAXF) frames.push({ px: fit(cv, W, H) });
     if (i === previewFrame) { const out = $('trimPreview'); out.width = W; out.height = H; out.getContext('2d').drawImage(cv, 0, 0); }
     if (fr.disposal === 2) c.clearRect(fr.x, fr.y, fr.w, fr.h); else if (fr.disposal === 3 && back) c.putImageData(back, 0, 0);
   });
@@ -549,14 +558,32 @@ async function gcats() {  // Trending first, then the category chips: tapping on
 }
 try { new IntersectionObserver((e, o) => { if (e.some(x => x.isIntersecting)) { o.disconnect(); gcats(); } }).observe($('gq')); } catch (_) {}
 $('gsearch').onclick = () => gsearch(); $('gq').onkeydown = e => { if (e.key === 'Enter') gsearch(); }; showSource();
-// Import: draw the picture on a 64x64 canvas (contain, black bars) in the browser
-const tmp = document.createElement('canvas'); tmp.width = tmp.height = N; const tctx = tmp.getContext('2d', { willReadFrequently: true });
-let view = {};  // how pictures are placed on the panel: {x, y, s} crop square in source pixels, {fill: true} cover, {} whole picture with black bars
+// Scale media to the active panel. Only the editor preview uses square coordinates.
+let mediaRows = 0;
+const tmp = document.createElement('canvas'); tmp.width = N;
+const tctx = tmp.getContext('2d', { willReadFrequently: true });
+let view = {};  // source crop {x, y, s}, centered fill {fill: true}, or the whole picture
 function fit(source, w, h) {
-  tctx.fillStyle = '#000'; tctx.fillRect(0, 0, N, N); tctx.imageSmoothingQuality = 'high';
-  if (view.s) { tctx.imageSmoothingEnabled = true; tctx.drawImage(source, view.x, view.y, view.s, view.s, 0, 0, N, N); }
-  else { const k = (view.fill ? Math.max : Math.min)(N / w, N / h), dw = Math.round(w * k), dh = Math.round(h * k); tctx.imageSmoothingEnabled = k < 1; tctx.drawImage(source, Math.floor((N - dw) / 2), Math.floor((N - dh) / 2), dw, dh); }
-  const d = tctx.getImageData(0, 0, N, N).data; for (let i = 0; i < N * N; i++) px[i] = d[i * 4] << 16 | d[i * 4 + 1] << 8 | d[i * 4 + 2]; render(); }
+  if (tmp.height !== mediaRows) tmp.height = mediaRows;
+  tctx.fillStyle = '#000'; tctx.fillRect(0, 0, N, mediaRows); tctx.imageSmoothingQuality = 'high';
+  if (view.s) {
+    tctx.imageSmoothingEnabled = true;
+    tctx.drawImage(source, view.x, view.y, view.s, view.s * mediaRows / N, 0, 0, N, mediaRows);
+  } else {
+    const k = (view.fill ? Math.max : Math.min)(N / w, mediaRows / h);
+    const dw = Math.max(1, Math.round(w * k)), dh = Math.max(1, Math.round(h * k));
+    tctx.imageSmoothingEnabled = k < 1;
+    tctx.drawImage(source, Math.floor((N - dw) / 2), Math.floor((mediaRows - dh) / 2), dw, dh);
+  }
+  const d = tctx.getImageData(0, 0, N, mediaRows).data, frame = new Uint32Array(N * mediaRows);
+  for (let i = 0; i < frame.length; i++) frame[i] = d[i * 4] << 16 | d[i * 4 + 1] << 8 | d[i * 4 + 2];
+  return frame;
+}
+function showMediaFrame(frame) {
+  if (mediaRows !== N) px.fill(0);
+  px.set(frame, (N - mediaRows) / 2 * N);
+  render();
+}
 $('geturl').onclick = () => loadUrl($('url').value.trim());
 async function loadUrl(url) {
   if (!url) return;
@@ -778,8 +805,8 @@ async function storeAnimation(frames, totalMs, mine) {
   const play = async () => {
     await post('/api/canvas/slot?op=load&slot=8');
     // Playback starts with a nearly full heap: avoid an 11 KB readback from its drawing loop.
-    px.set(Uint32Array.from(keep[0].indexes, index => palette[index]));
-    shadow.set(px); render();
+    showMediaFrame(Uint32Array.from(keep[0].indexes, index => palette[index]));
+    shadow.set(px);
     await slots();
   };
   try {
@@ -799,7 +826,7 @@ async function storeAnimation(frames, totalMs, mine) {
             await post('/api/canvas/frame?offset=' + offset + '&size=' + packed.length + '&total=' + keep.length + '&delay=' + delay + (!n && !offset ? '&first=1' : ''), body);
           }
           stored = n + 1; previous = pixels;
-          px.set(keep[n].px); shadow.set(px); render();
+          showMediaFrame(keep[n].px); shadow.set(px);
         } catch (e) { if (/memory|room/i.test(e.message)) full = true; else throw e; }
         msg.textContent = 'Frame ' + (n + 1) + ' of ' + keep.length + '…'; $('loadbar').max = keep.length; $('loadbar').value = n + 1;
       }
@@ -829,7 +856,7 @@ let toastTimer = 0;
 new MutationObserver(() => { msg.classList.remove('gone'); clearTimeout(toastTimer); if (msg.textContent && !/…$/.test(msg.textContent)) toastTimer = setTimeout(() => msg.classList.add('gone'), 6000); }).observe(msg, { childList: true, characterData: true, subtree: true });
 msg.onclick = () => msg.classList.add('gone');
 new MutationObserver(() => { if (!$('loader').hidden) $('loadtext').textContent = msg.textContent; }).observe(msg, { childList: true, characterData: true, subtree: true });
-// The placement for an import: "always fill" crops to the middle without asking, otherwise the crop square opens (for GIFs on their first frame); null = cancelled
+// "Always fill" crops to the middle without asking; otherwise the crop window opens (for GIFs on their first frame); null = cancelled
 async function chooseView(file) {
   if ($('fillscreen').checked) return { fill: true };
   const bitmap = await createImageBitmap(file).catch(() => null);
@@ -871,39 +898,20 @@ async function importFile(file) {
   pauseLive();
   const mine = ++importSerial;
   let trimRange = undefined;
-  try { if (file.type === 'image/gif') trimRange = await chooseDuration(file); }
-  catch (e) { msg.textContent = e.message || 'Could not read GIF duration.'; return; }
+  try {
+    if (!mediaRows) await slots();
+    if (file.type === 'image/gif') trimRange = await chooseDuration(file);
+  } catch (e) { msg.textContent = e.message || 'Could not prepare image import.'; return; }
   if (trimRange === null || mine !== importSerial) return;
   view = await chooseView(file); if (!view) return;  // asked before the loader layer goes up
   showLoader(true); $('loadbar').removeAttribute('value');  // a layer over the page: nothing else can be used until the import is done; the panel keeps showing what it showed
   try {
     const gif = file.type === 'image/gif';
-    base = Uint32Array.from(px); let slot = +$('target').value; if (slot < 0) { const old = (window.slotList || []).find(s => s.name === 'Import'); slot = old ? old.id : window.freeSlot; }  // an import replaces the last one instead of piling up
-    const native = gif && !trimRange && 'ImageDecoder' in window;
-    const g = gif && !native ? gifFrames(await file.arrayBuffer(), trimRange) : null;
+    base = Uint32Array.from(px);
+    const g = gif ? gifFrames(await file.arrayBuffer(), trimRange) : null;
     if (g && g.frames.length > 1) {
       if (mine !== importSerial) return;
       await storeAnimation(g.frames, g.totalMs, mine);
-    } else if (native) {
-      const d = new ImageDecoder({ data: file.stream(), type: 'image/gif' });
-      const frames = []; let spent = 0, count = 0;
-      try {
-        await d.tracks.ready;
-        count = d.tracks.selectedTrack.frameCount;
-        const step = Math.max(1, Math.ceil(count / MAXF));
-        for (let i = 0; i < count && frames.length < MAXF; i += step) {
-          if (mine !== importSerial) return;
-          const { image } = await d.decode({ frameIndex: i });
-          try {
-            spent += (image.duration || 100000) / 1000;
-            fit(image, image.displayWidth, image.displayHeight);
-            frames.push({ px: Uint32Array.from(px) });
-          } finally { image.close(); }
-        }
-      } finally { d.close(); }  // release decoder resources before uploading, also on cancellation/error
-      if (!frames.length) throw new Error('The GIF contains no frames.');
-      if (mine !== importSerial) return;
-      await storeAnimation(frames, spent / frames.length * count, mine);
     } else {
       const bitmap = await createImageBitmap(file);
       try {
@@ -915,7 +923,7 @@ async function importFile(file) {
         await post('/api/canvas/clear');
         playbackBusy(false);
         shadow.fill(0);  // match the cleared clock, including black parts of the photo
-        if (g) { px.set(g.frames[0].px); render(); } else fit(bitmap, bitmap.width, bitmap.height);
+        showMediaFrame(g ? g.frames[0].px : fit(bitmap, bitmap.width, bitmap.height));
         commit();
         await push();
       } finally { bitmap.close(); }

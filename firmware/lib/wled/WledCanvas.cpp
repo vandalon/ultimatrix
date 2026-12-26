@@ -24,20 +24,16 @@
 #include <esp_rom_sys.h>
 #include <esp_flash.h>
 #include <Preferences.h>
-#if UM_PANEL_ROWS >= 64
 #include "SearchVm.h"
-#endif
 #include <algorithm>
 #include <memory>
 #include <new>
 #include <stdlib.h>
 // GIF search goes through a Cloudflare Worker (repo ultimatrix-gifs-worker) that holds the KLIPY key; forks point this at their own Worker.
-#if UM_PANEL_ROWS >= 64  // a 64x32 panel has no GIFs (wled::kAnimations), so no search sign-in
 static const char kSearchHost[] = "ultimatrix-gifs.joris-05e.workers.dev";
 void umSha256(const uint8_t *data, size_t len, uint8_t out[32]) { mbedtls_sha256(data, len, out, 0); }  // for SearchVm.h
-#endif
 
-// The canvas: a 64x64 RGB565 buffer that the pixel editor (/canvas), the segment's "i" array and saved drawings write to,
+// The canvas: a panel-sized RGB565 buffer that the drawing editor, WLED pixels and saved drawings write to,
 // shown by the Paint effect. Its own small API (/api/canvas/...), independent of WLED's JSON protocol. Drawings are
 // stored packed in the flash file system, up to 8 slots; a slot with several frames is an animation.
 namespace wled {
@@ -50,8 +46,11 @@ constexpr int kMaxFrames = 128;  // imported frames live in PSRAM on the S3 (mal
 #else
 constexpr int kMaxFrames = 64;
 #endif
-constexpr uint32_t kMagic = 0x31564357;  // "WCV1"
-constexpr size_t kBufferBytes = kPixels * 2;
+constexpr uint32_t kLegacyMagic = 0x31564357;  // "WCV1": 64x64
+constexpr uint32_t kMagic = kRows == kHeight ? kLegacyMagic : 0x32564357;  // "WCV2": 64x32
+constexpr int kFramePixels = kWidth * kRows;
+constexpr int kFirstPixel = kWidth * kPaintTop;  // legacy editor coordinates
+constexpr size_t kBufferBytes = kFramePixels * sizeof(uint16_t);
 constexpr size_t kCanvasHeadroom = 8000;  // data heap that stays free after the canvas buffer itself
 constexpr size_t kHeadroom = 28000;  // data heap (8-bit capable) that stays free after the canvas, a last-frame copy or an import frame is allocated; the clock normally runs with 15 to 50 KB
 
@@ -59,7 +58,7 @@ struct Header { uint32_t magic; uint8_t frames, reserved; uint16_t delay; char n
 
 LoopWebServer *srv = nullptr;
 uint16_t *buf = nullptr;
-// Indexed playback reuses the first 4096 bytes of the editor buffer; no RGB888 framebuffer.
+// Indexed playback uses the first half of the canvas; the other half holds XOR deltas.
 const uint8_t *rgbPalette = nullptr;
 int paletteCount = 0;
 bool indexedCanvas = false;
@@ -84,6 +83,14 @@ int cycleLast = -1;
 
 uint8_t *upload = nullptr;
 size_t uploadSize = 0, uploadAt = 0;
+void *allocateCanvasBytes(size_t bytes) {
+#if CONFIG_IDF_TARGET_ESP32S3 && UM_PANEL_ROWS < 64
+  return heap_caps_malloc_prefer(bytes, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_8BIT);
+#else
+  return malloc(bytes);
+#endif
+}
+
 void freeUpload() { free(upload); upload = nullptr; uploadSize = uploadAt = 0; }
 
 void freeLast() { free(last); last = nullptr; lastSlot = -1; }
@@ -108,8 +115,11 @@ bool mount() { if (!mounted) mounted = beginDiskCache(); return mounted; }
 void path(int id, char *out) { snprintf(out, 16, "/cv%d.bin", id); }
 
 bool readHeader(File &f, Header &h) {
-  return f.read((uint8_t *)&h, sizeof(h)) == sizeof(h) && h.magic == kMagic && h.frames >= 1 && h.frames <= kMaxFrames;
+  return f.read((uint8_t *)&h, sizeof(h)) == sizeof(h) && (h.magic == kMagic || h.magic == kLegacyMagic) && h.frames >= 1 && h.frames <= kMaxFrames;
 }
+
+// Legacy square animations on a short panel stay visible for deletion.
+bool playable(const Header &h) { return h.magic == kMagic || h.frames == 1; }
 
 // ---- Frames: u16 (byte count in the low 14 bits, mode in the top 2), then the payload ----
 // RAM imports also use mode 3: one RGB888 palette, packed indexes or index runs/deltas.
@@ -127,15 +137,15 @@ struct Sink {  // writes to a file, or only counts when there is none
 };
 
 void encode(int mode, const uint16_t *pixels, const uint16_t *prev, Sink &out) {
-  for (int i = 0; i < kPixels;) {
+  for (int i = 0; i < kFramePixels;) {
     if (mode == 2) { out.put(pixels[i] & 255); out.put(pixels[i] >> 8); ++i; continue; }
     const int limit = mode == 1 ? 127 : 255;
     int n = 1;
     if (mode == 1 && pixels[i] == prev[i]) {
-      while (i + n < kPixels && n < limit && pixels[i + n] == prev[i + n]) ++n;
+      while (i + n < kFramePixels && n < limit && pixels[i + n] == prev[i + n]) ++n;
       out.put(128 + n);
     } else {
-      while (i + n < kPixels && n < limit && pixels[i + n] == pixels[i]) ++n;
+      while (i + n < kFramePixels && n < limit && pixels[i + n] == pixels[i]) ++n;
       out.put(n); out.put(pixels[i] & 255); out.put(pixels[i] >> 8);
     }
     i += n;
@@ -180,31 +190,33 @@ struct Reader {
 };
 
 // out holds the frame before this one when the frame is a difference
-bool decodeBody(Reader &in, int mode, uint16_t bytes, uint16_t *out) {
-  if (mode > 2 || (mode == 2 && bytes != kBufferBytes)) return false;
+bool decodeBody(Reader &in, int mode, uint16_t bytes, uint16_t *out, bool legacy = false) {
+  const int first = legacy ? kFirstPixel : 0;
+  const int pixels = legacy ? kPixels : kFramePixels;
+  if (mode > 2 || (mode == 2 && bytes != pixels * 2) || (legacy && mode == 1)) return false;
   int at = 0;
-  while (at < kPixels) {
-    if (mode == 2) {
-      const int lo = in.get(), hi = in.get();
-      if (hi < 0) return false;
-      out[at++] = lo | hi << 8;
+  while (at < pixels) {
+    const int n = mode == 2 ? 1 : in.get();
+    if (n <= 0) return false;
+    if (mode == 1 && n > 128) {
+      at += n - 128;
+      if (at > pixels) return false;
       continue;
     }
-    const int n = in.get();
-    if (n < 0) return false;
-    if (mode == 1 && n > 128) { at += n - 128; continue; }
     const int lo = in.get(), hi = in.get();
-    if (n == 0 || hi < 0) return false;
-    for (int k = 0; k < n && at < kPixels; ++k) out[at++] = lo | hi << 8;
+    if (hi < 0 || at + n > pixels) return false;
+    const int end = std::min(at + n, first + kFramePixels);
+    for (int i = std::max(at, first); i < end; ++i) out[i - first] = lo | hi << 8;
+    at += n;
   }
-  return at == kPixels;
+  return !in.left && in.at == in.have;
 }
 
-bool readFrame(File &f, uint16_t *out) {
+bool readFrame(File &f, uint16_t *out, bool legacy = false, bool first = false) {
   uint16_t head;
-  if (f.read((uint8_t *)&head, 2) != 2) return false;
+  if (f.read((uint8_t *)&head, 2) != 2 || (first && head >> 14 == 1)) return false;
   Reader in(f, head & kLengthMask);
-  return decodeBody(in, head >> 14, head & kLengthMask, out);
+  return decodeBody(in, head >> 14, head & kLengthMask, out, legacy);
 }
 
 // RAM-only mode 3: flags, optional u16 palette count + RGB888 palette, then indexes.
@@ -230,9 +242,9 @@ bool readIndexed(const uint8_t *blob, size_t size, bool apply) {
   if (coding == 0) {
     int bits = 1;
     while ((1 << bits) < colors) ++bits;
-    if (size - at != (kPixels * bits + 7) / 8) return false;
+    if (size - at != (kFramePixels * bits + 7) / 8) return false;
     uint32_t pending = 0; int available = 0;
-    while (pixel < kPixels) {
+    while (pixel < kFramePixels) {
       while (available < bits) { pending |= (uint32_t)blob[at++] << available; available += 8; }
       const int index = pending & ((1 << bits) - 1);
       pending >>= bits; available -= bits;
@@ -241,14 +253,14 @@ bool readIndexed(const uint8_t *blob, size_t size, bool apply) {
       ++pixel;
     }
   } else if (coding == 3) {
-    // XOR differences decode into the unused half of the existing 8 KB canvas.
+    // XOR differences decode into the unused half of the canvas.
     // This preserves the previous indexes until the complete result has been validated.
-    uint8_t *decoded = difference ? indexes + kPixels : indexes;
-    while (pixel < kPixels && at < size) {
+    uint8_t *decoded = difference ? indexes + kFramePixels : indexes;
+    while (pixel < kFramePixels && at < size) {
       const int token = blob[at++];
       if (token < 128) {
         const int count = token + 1;
-        if (at + count > size || pixel + count > kPixels) return false;
+        if (at + count > size || pixel + count > kFramePixels) return false;
         for (int i = 0; i < count; ++i) {
           const int index = blob[at++];
           if (!difference && index >= colors) return false;
@@ -257,7 +269,7 @@ bool readIndexed(const uint8_t *blob, size_t size, bool apply) {
         }
       } else {
         const int count = token - 128 + 3;
-        if (at + 2 > size || pixel + count > kPixels) return false;
+        if (at + 2 > size || pixel + count > kFramePixels) return false;
         const int distance = blob[at] | blob[at + 1] << 8; at += 2;
         if (distance < 1 || distance > pixel) return false;
         for (int i = 0; i < count; ++i) {
@@ -267,14 +279,14 @@ bool readIndexed(const uint8_t *blob, size_t size, bool apply) {
       }
     }
   } else {
-    while (pixel < kPixels && at < size) {
+    while (pixel < kFramePixels && at < size) {
       const int n = blob[at++];
       if (coding == 2 && n > 128) {
         const int count = n - 128;
-        if (pixel + count > kPixels) return false;
+        if (pixel + count > kFramePixels) return false;
         pixel += count;
       } else {
-        if (!n || (coding == 2 && n > 127) || at >= size || pixel + n > kPixels) return false;
+        if (!n || (coding == 2 && n > 127) || at >= size || pixel + n > kFramePixels) return false;
         const int index = blob[at++];
         if (index >= colors) return false;
         if (apply) memset(indexes + pixel, index, n);
@@ -282,13 +294,13 @@ bool readIndexed(const uint8_t *blob, size_t size, bool apply) {
       }
     }
   }
-  if (pixel != kPixels || at != size) return false;
+  if (pixel != kFramePixels || at != size) return false;
   if (difference) {
-    const uint8_t *delta = indexes + kPixels;
-    for (int i = 0; i < kPixels; ++i)
+    const uint8_t *delta = indexes + kFramePixels;
+    for (int i = 0; i < kFramePixels; ++i)
       if ((indexes[i] ^ delta[i]) >= colors) return false;
     if (apply)
-      for (int i = 0; i < kPixels; ++i) indexes[i] ^= delta[i];
+      for (int i = 0; i < kFramePixels; ++i) indexes[i] ^= delta[i];
   }
   if (apply) { rgbPalette = palette; paletteCount = colors; indexedCanvas = true; }
   return true;
@@ -297,7 +309,7 @@ bool readIndexed(const uint8_t *blob, size_t size, bool apply) {
 void materializeCanvas() {
   if (!indexedCanvas || !buf || !rgbPalette) return;
   const auto *indexes = reinterpret_cast<const uint8_t *>(buf);
-  for (int i = kPixels - 1; i >= 0; --i) {
+  for (int i = kFramePixels - 1; i >= 0; --i) {
     const uint8_t *c = rgbPalette + indexes[i] * 3;
     buf[i] = (c[0] & 0xF8) << 8 | (c[1] & 0xFC) << 3 | c[2] >> 3;
   }
@@ -338,15 +350,15 @@ bool openSlot(int id, uint16_t *out) {
   path(id, name);
   File f = LittleFS.open(name, "r");
   Header h;
-  if (!f || !readHeader(f, h) || (!kAnimations && h.frames > 1)) { if (f) f.close(); return false; }
+  if (!f || !readHeader(f, h) || !playable(h)) { if (f) f.close(); return false; }
   Animation next;
   next.slot = id; next.frames = h.frames; next.delay = h.delay < 20 ? 20 : h.delay;
   for (int i = 0; i < h.frames; ++i) {
     next.offsets[i] = f.position();
     uint16_t head;
-    if (f.read((uint8_t *)&head, 2) != 2 || !f.seek(f.position() + (head & kLengthMask))) { f.close(); return false; }
+    if (f.read((uint8_t *)&head, 2) != 2 || (head & kLengthMask) > f.size() - f.position() || !f.seek(f.position() + (head & kLengthMask))) { f.close(); return false; }
   }
-  const bool ok = f.seek(next.offsets[0]) && readFrame(f, out);
+  const bool ok = f.seek(next.offsets[0]) && readFrame(f, out, h.magic != kMagic, true);
   f.close();
   if (ok) { anim = next; resetRate(); }
   return ok;
@@ -417,12 +429,9 @@ bool frameFits(size_t bytes) {
          heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) >= bytes + 256;
 }
 
-// A 64x32 panel has no GIFs and no drawings of more than one frame
-void noAnimations() { message(404, "Animations are not available on a 64x32 panel."); }
-
 void info() {
   trimLast(millis());
-  String out = String("{\"active\":") + (buf ? "true" : "false") + ",\"slot\":" + shown + ",\"cycle\":" + options().cycleSec + ",\"frames\":" + (anim.frames > 1 ? anim.frames : 1) + ",\"room\":" + importRoom() + ",\"maxFrames\":" + kMaxFrames + ",\"animations\":" + (kAnimations ? "true" : "false") +
+  String out = String("{\"active\":") + (buf ? "true" : "false") + ",\"slot\":" + shown + ",\"cycle\":" + options().cycleSec + ",\"frames\":" + (anim.frames > 1 ? anim.frames : 1) + ",\"room\":" + importRoom() + ",\"maxFrames\":" + kMaxFrames + ",\"animations\":true,\"rows\":" + kRows +
                ",\"importBytes\":" + ram.bytes + ",\"headroom\":" + kHeadroom +
                ",\"free\":" + (mount() ? (int)(LittleFS.totalBytes() - LittleFS.usedBytes()) : 0) + ",\"total\":" + (mount() ? (int)LittleFS.totalBytes() : 0) + ",\"slots\":[";
   bool first = true;
@@ -431,7 +440,7 @@ void info() {
     if (!slotInfo(id, h)) continue;
     char name[17];
     memcpy(name, h.name, 16); name[16] = 0;
-    out += String(first ? "" : ",") + "{\"id\":" + id + ",\"name\":\"" + name + "\",\"frames\":" + h.frames + ",\"delay\":" + h.delay + ",\"bytes\":" + (unsigned)slotBytes(id) + "}";
+    out += String(first ? "" : ",") + "{\"id\":" + id + ",\"name\":\"" + name + "\",\"frames\":" + h.frames + ",\"delay\":" + h.delay + ",\"bytes\":" + (unsigned)slotBytes(id) + (playable(h) ? "}" : ",\"playable\":false}");
     first = false;
   }
   if (ram.frames) out += String(first ? "" : ",") + "{\"id\":" + kRamSlot + ",\"name\":\"Import\",\"frames\":" + ram.frames + ",\"delay\":" + ram.delay + "}";
@@ -459,14 +468,16 @@ void pixels() {
   srv->sendHeader("Cache-Control", "no-store");
   srv->send(200, "text/plain", "");
   char text[1100]; uint8_t raw[768];
-  for (size_t at = 0; at < kBufferBytes; at += sizeof(raw)) {
-    const size_t count = kBufferBytes - at < sizeof(raw) ? kBufferBytes - at : sizeof(raw);
+  for (size_t at = 0; at < kPixels * 2; at += sizeof(raw)) {
+    const size_t count = std::min(sizeof(raw), kPixels * 2 - at);
     for (size_t i = 0; i < count; i += 2) {
-      const size_t pixel = (at + i) / 2;
-      uint16_t color = b ? b[pixel] : 0;
-      if (b && indexedCanvas) {
-        const uint8_t *c = rgbPalette + reinterpret_cast<uint8_t *>(b)[pixel] * 3;
-        color = (c[0] & 0xF8) << 8 | (c[1] & 0xFC) << 3 | c[2] >> 3;
+      const int pixel = (at + i) / 2 - kFirstPixel;
+      uint16_t color = 0;
+      if (b && (unsigned)pixel < kFramePixels) {
+        if (indexedCanvas) {
+          const uint8_t *c = rgbPalette + reinterpret_cast<uint8_t *>(b)[pixel] * 3;
+          color = pack(c[0], c[1], c[2]);
+        } else color = b[pixel];
       }
       raw[i] = color & 255; raw[i + 1] = color >> 8;
     }
@@ -517,7 +528,9 @@ void rows() {
     return;
   }
   materializeCanvas();
-  memcpy(b + y * kWidth, raw, written);
+  const int first = std::max(y, kPaintTop);
+  const int end = std::min(y + (int)(written / (kWidth * 2)), kPaintTop + kRows);
+  if (first < end) memcpy(b + (first - kPaintTop) * kWidth, raw + (first - y) * kWidth * 2, (end - first) * kWidth * 2);
   shown = -1; anim.frames = 0;
   json(200, "{}");
 }
@@ -538,7 +551,7 @@ void saveRam();
 // Stores the buffer: ?slot=N&name=..&delay=ms starts the drawing, &append=1 adds it as the next frame of the animation
 void save() {
   if (indexedCanvas && playing()) { message(409, "Clear the imported animation before saving editor frames."); return; }
-  if (!kAnimations && (srv->hasArg("ram") || srv->hasArg("append"))) { noAnimations(); return; }
+  if (kRows < kHeight && (srv->hasArg("ram") || srv->hasArg("append"))) { message(404, "Multi-frame drawing edits are unavailable on a 64x32 panel."); return; }
   materializeCanvas();
   if (srv->hasArg("ram")) { saveRam(); return; }
   const int id = srv->arg("slot").toInt();
@@ -607,7 +620,7 @@ void keep() {
   if (!mount()) { message(503, "Storage is unavailable."); return; }
   LittleFS.remove("/canvas-save.tmp");  // recover an interrupted save; occupied slots are never touched
   if (heap_caps_get_free_size(MALLOC_CAP_8BIT) < kBufferBytes + kCanvasHeadroom) { message(507, "Not enough memory to save this animation."); return; }
-  std::unique_ptr<uint16_t[]> pixels(new (std::nothrow) uint16_t[kPixels]);
+  std::unique_ptr<uint16_t[]> pixels(new (std::nothrow) uint16_t[kFramePixels]);
   if (!pixels) { message(507, "Not enough memory to save this animation."); return; }
   const int frames = std::min(24, std::min(ram.frames, std::max(1, 5000 / (int)ram.delay)));
   Header h{kMagic, (uint8_t)frames, 0, (uint16_t)std::min(5000, (int)ram.delay), {}};
@@ -615,12 +628,12 @@ void keep() {
   if (!h.name[0]) strlcpy(h.name, "Saved GIF", sizeof(h.name));
   if (!strncmp(h.name, "Import", 6)) { message(400, "Choose a name that does not start with Import."); return; }
   std::unique_ptr<uint16_t[]> previous;
-  if (heap_caps_get_free_size(MALLOC_CAP_8BIT) >= kBufferBytes + kCanvasHeadroom) previous.reset(new (std::nothrow) uint16_t[kPixels]);
+  if (heap_caps_get_free_size(MALLOC_CAP_8BIT) >= kBufferBytes + kCanvasHeadroom) previous.reset(new (std::nothrow) uint16_t[kFramePixels]);
   auto decode = [&](int i) {
     if (!readMem(ram.frame[i], buf)) return false;
     if (indexedCanvas && rgbPalette) {
       const uint8_t *indexes = reinterpret_cast<uint8_t *>(buf);
-      for (int n = 0; n < kPixels; n++) {
+      for (int n = 0; n < kFramePixels; n++) {
         const uint8_t *c = rgbPalette + indexes[n] * 3;
         pixels[n] = pack(c[0], c[1], c[2]);
       }
@@ -722,7 +735,7 @@ void frameChunk() {
     if (ram.frames >= kMaxFrames || !frameFits(size)) {
       message(507, "Not enough memory for more frames."); return;
     }
-    upload = (uint8_t *)malloc(size);
+    upload = (uint8_t *)allocateCanvasBytes(size);
     if (!upload) { message(507, "Not enough memory for more frames."); return; }
     uploadSize = size;
   }
@@ -737,7 +750,7 @@ void frameChunk() {
       freeUpload(); message(400, "Invalid frame encoding."); return;
     }
     Reader in(upload + 2, uploadSize - 2);
-    const bool valid = mode == 3 ? readIndexed(upload, uploadSize, false) : decodeBody(in, mode, uploadSize - 2, buf) && !in.left;
+    const bool valid = mode == 3 ? readIndexed(upload, uploadSize, false) : decodeBody(in, mode, uploadSize - 2, buf);
     if (!valid) {
       freeUpload(); message(400, "Invalid frame pixels."); return;
     }
@@ -772,7 +785,6 @@ void slot() {
   noteWriter(srv->arg("op") == "delete" ? "!delete slot" : "!load slot");
   if (id == kRamSlot) {
     if (srv->arg("op") == "delete") { freeRam(); freeLast(); importingNow = srv->hasArg("import"); importingAt = millis(); importTotal = 0; info(); return; }  // the last-frame copy goes too: the memory is wanted back
-    if (!kAnimations) { noAnimations(); return; }
     state().fx = kPaintEffect; state().on = true; lookChanged();
     if (!loadRam()) { message(404, "That slot is empty."); return; }
     info();
@@ -787,13 +799,12 @@ void slot() {
     return;
   }
   Header stored;
-  if (!kAnimations && slotInfo(id, stored) && stored.frames > 1) { noAnimations(); return; }  // it stays listed, so that it can be deleted
+  if (slotInfo(id, stored) && !playable(stored)) { message(404, "This saved 64x64 animation needs a 64x64 panel."); return; }
   state().fx = kPaintEffect; state().on = true; lookChanged();
   if (!loadSlot(id)) { message(404, "That slot is empty."); return; }
   info();
 }
 
-#if UM_PANEL_ROWS >= 64
 // A small TLS client for the GIF search. The Arduino one cannot ask the server for small records (max_fragment_length), which saves most of the
 // 16 KB receive buffer; a server that ignores the request just sends full records, so nothing breaks.
 struct Tls {
@@ -1067,7 +1078,6 @@ void auth() {
   json(200, String("{\"id\":\"") + searchAuth.id + "\",\"token\":\"" + searchAuth.token + "\",\"ttl\":" + (searchAuth.until - millis()) / 1000 + "}");
 }
 
-#endif  // UM_PANEL_ROWS >= 64
 
 void cycle() {
   const int seconds = constrain(srv->arg("sec").toInt(), 0, 3600);
@@ -1082,7 +1092,8 @@ uint16_t *buffer(bool create) {
   if (buf || !create) return buf;
   if (!feedsQuiet()) return nullptr;  // a feed that is still downloading needs the heap more than the canvas does: Paint stays black until the feeds are gone
   if (heap_caps_get_free_size(MALLOC_CAP_8BIT) < kBufferBytes + kCanvasHeadroom) return nullptr;  // the canvas is what WLED needs: the feeds are parked while it is on, so it can take more of the heap than the optional import
-  buf = (uint16_t *)calloc(1, kBufferBytes);
+  buf = (uint16_t *)allocateCanvasBytes(kBufferBytes);
+  if (buf) memset(buf, 0, kBufferBytes);
   if (buf && !booted) {  // the first time after a restart: the drawing that was on show
     booted = true;
     if (options().paintSlot < kDrawingSlots && openSlot(options().paintSlot, buf)) shown = options().paintSlot;
@@ -1123,7 +1134,8 @@ void release() {
 
 void setPixel(int index, uint8_t r, uint8_t g, uint8_t b) {
   uint16_t *p = buffer(true);
-  if (!p || index < 0 || index >= kPixels) return;
+  index -= kFirstPixel;
+  if (!p || (unsigned)index >= kFramePixels) return;
   materializeCanvas();
   p[index] = pack(r, g, b);
   shown = -1;
@@ -1139,7 +1151,7 @@ bool indexedFrame(const uint8_t *&indexes, const uint8_t *&palette) {
 
 bool slotName(int id, char *out, size_t size) {
   Header h;
-  if (id < 0 || id >= kDrawingSlots || !slotInfo(id, h) || (!kAnimations && h.frames > 1)) return false;  // Home Assistant does not see what cannot play
+  if (id < 0 || id >= kDrawingSlots || !slotInfo(id, h) || !playable(h)) return false;  // Home Assistant does not see what cannot play
   char name[17]; memcpy(name, h.name, 16); name[16] = 0;
   strlcpy(out, name, size);
   return true;
@@ -1184,7 +1196,7 @@ void tick(uint32_t now) {
     for (int step = 1; step <= kDrawingSlots; ++step) {
       const int id = (cycleLast + step) % kDrawingSlots;
       Header h;
-      if (slotInfo(id, h) && (kAnimations || h.frames <= 1)) { cycleLast = id; loadSlot(id); break; }
+      if (slotInfo(id, h) && playable(h)) { cycleLast = id; loadSlot(id); break; }
     }
   }
   if (anim.frames > 1 && shown >= 0 && (int32_t)(now - anim.nextAt) >= 0) {
@@ -1211,8 +1223,7 @@ void tick(uint32_t now) {
 void attach(LoopWebServer &server, void (*postRoute)(const char *, WebServer::THandlerFunction)) {
   srv = &server;
   clearImports();  // an import lasts until WLED lets go of the panel or the clock restarts
-  if (kAnimations) server.on("/gifs", HTTP_GET, []() { sendGzip(*srv, "text/html; charset=utf-8", canvasHtmlGz, canvasHtmlGzEnd); });
-  else server.on("/gifs", HTTP_GET, noAnimations);
+  server.on("/gifs", HTTP_GET, []() { sendGzip(*srv, "text/html; charset=utf-8", canvasHtmlGz, canvasHtmlGzEnd); });
   server.on("/canvas", HTTP_GET, []() { sendGzip(*srv, "text/html; charset=utf-8", canvasHtmlGz, canvasHtmlGzEnd); });
   server.on("/api/canvas", HTTP_GET, info);
   server.on("/api/canvas/pixels", HTTP_GET, pixels);
@@ -1221,14 +1232,10 @@ void attach(LoopWebServer &server, void (*postRoute)(const char *, WebServer::TH
   postRoute("/api/canvas/rows", rows);
   postRoute("/api/canvas/clear", clear);
   postRoute("/api/canvas/save", save);
-  postRoute("/api/canvas/keep", kAnimations ? keep : noAnimations);
-  postRoute("/api/canvas/frame", kAnimations ? frameChunk : noAnimations);
+  postRoute("/api/canvas/keep", keep);
+  postRoute("/api/canvas/frame", frameChunk);
   postRoute("/api/canvas/slot", slot);
-#if UM_PANEL_ROWS >= 64
   postRoute("/api/canvas/auth", auth);
-#else
-  postRoute("/api/canvas/auth", noAnimations);
-#endif
   postRoute("/api/canvas/cycle", cycle);
 }
 

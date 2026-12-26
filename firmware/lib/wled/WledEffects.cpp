@@ -495,7 +495,7 @@ void fxPaint(Ctx &c) {
   if (canvas::indexedFrame(indexes, palette)) {
     for (int y = 0; y < kRows; ++y)
       for (int x = 0; x < kWidth; ++x) {
-        const uint8_t *rgb = palette + indexes[(y + kPaintTop) * kWidth + x] * 3;
+        const uint8_t *rgb = palette + indexes[y * kWidth + x] * 3;
         put(c, x, y, {rgb[0], rgb[1], rgb[2]});
       }
     return;
@@ -504,7 +504,7 @@ void fxPaint(Ctx &c) {
   if (!b) { fill(c, {0, 0, 0}); return; }
   for (int y = 0; y < kRows; ++y)
     for (int x = 0; x < kWidth; ++x) {
-      const uint16_t v = b[(y + kPaintTop) * kWidth + x];
+      const uint16_t v = b[y * kWidth + x];
       const uint8_t r = (v >> 8) & 0xF8, g = (v >> 3) & 0xFC, bl = (v << 3) & 0xF8;
       put(c, x, y, {(uint8_t)(r | r >> 5), (uint8_t)(g | g >> 6), (uint8_t)(bl | bl >> 5)});
     }

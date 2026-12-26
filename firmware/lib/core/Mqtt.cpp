@@ -146,7 +146,7 @@ uint32_t mixText(uint32_t h, const char *s) {
 uint32_t signature(const Settings &s) {
   uint32_t h = 2166136261u;
   const uint32_t numbers[] = {s.brightness, s.autoBrightness, s.nightClock, s.minimumBrightness, s.nightEnabled, s.nightSun, s.nightStart,
-                              s.nightEnd, s.rotation, s.use24h, s.manualTimezone, s.ldrPin, s.ldrDark, s.ldrLight, s.swapBlueGreen, s.autoUpdate, s.telnet};
+                              s.nightEnd, s.rotation, s.use24h, s.manualTimezone, s.ldrPin, s.ldrDark, s.ldrLight, s.ldrAverageSeconds, s.swapBlueGreen, s.autoUpdate, s.telnet};
   for (uint32_t n : numbers) h = mix(h, n);
   h = mixText(h, s.timezone.c_str());
   return mixText(h, s.ntpServer.c_str());

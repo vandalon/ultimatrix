@@ -61,7 +61,7 @@ tags:
   - name: WLED
     description: WLED-compatible control and the clock's own WLED options
   - name: Canvas
-    description: The editor always uses a 64x64 canvas. A 64x32 build shows the middle 32 rows and plays still drawings only. GIF search and GIF or photo import are unavailable on that build.
+    description: The editor uses 64x64 coordinates. A 64x32 build uses rows 16 through 47 and imports photos and GIFs at the active panel size.
   - name: DLNA
     description: DLNA media renderer for pictures
 security:
@@ -891,27 +891,28 @@ paths:
         '403': { description: Cross-site request refused }
         '503': { description: Insufficient memory to open the socket }
   /gifs:
-    get: { tags: [Canvas], summary: GIF loader page (HTML), responses: { '200': { description: HTML page, content: { text/html: { schema: { type: string } } } }, '404': { description: Animations are unavailable on a 64x32 panel } } }
+    get: { tags: [Canvas], summary: GIF loader page (HTML), responses: { '200': { description: HTML page, content: { text/html: { schema: { type: string } } } } } }
   /canvas:
     get: { tags: [Canvas], summary: Canvas editor page (HTML), responses: { '200': { description: HTML page, content: { text/html: { schema: { type: string } } } } } }
   /api/canvas:
     get:
       tags: [Canvas]
       summary: Canvas state
-      description: Whether a canvas is active, the shown slot, cycle time, frames, import room and bytes, headroom, flash free and total, and slots with id, name, frames, delay and bytes. Check `animations` first (false on 64x32). When true, `maxFrames` caps temporary imports at 64 frames on ESP32 or 128 on S3, subject to memory. On 64x32, multi-frame slots remain listed for deletion.
+      description: >
+        Whether a canvas is active, the shown slot, cycle time, frames, import room and bytes, headroom, flash free and total, and slots with id, name, frames, delay and bytes. `rows` is the frame height (32 or 64) and `animations` is true on both sizes. `maxFrames` caps temporary imports at 64 frames on ESP32 or 128 on S3, subject to memory. Legacy 64x64 animations are listed with `playable: false` on 64x32 and can be deleted.
       responses:
         '200': { description: State, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
   /api/canvas/pixels:
     get:
       tags: [Canvas]
       summary: Current canvas pixels
-      description: Base64 of the entire 64x64 canvas as little-endian RGB565.
+      description: Base64 of 64x64 little-endian RGB565. On a 64x32 build the top and bottom 16 rows are black.
       responses:
         '200': { description: Pixel data, content: { text/plain: { schema: { type: string } } } }
     post:
       tags: [Canvas]
       summary: Apply pixel changes
-      description: Send a text list of `index:rrggbb` changes separated by semicolons. Indexes are zero-based in the 64x64 canvas, from left to right and top to bottom. Answers `{"pixels":<count>}`.
+      description: Send a text list of `index:rrggbb` changes separated by semicolons. Indexes are zero-based in the 64x64 canvas, from left to right and top to bottom. On a 64x32 build only rows 16 through 47 are drawn. Answers `{"pixels":<count>}`.
       requestBody:
         required: true
         content:
@@ -925,7 +926,7 @@ paths:
     post:
       tags: [Canvas]
       summary: Write up to 16 rows of pixels
-      description: Send base64-encoded RGB565 for 1 to 16 complete 64-pixel rows. The starting row is in canvas coordinates (0 to 63), even on a 32-row build.
+      description: Send base64-encoded RGB565 for 1 to 16 complete 64-pixel rows. The starting row is in canvas coordinates (0 to 63), even on a 32-row build. Only rows 16 through 47 are drawn on that build.
       parameters:
         - { name: y, in: query, required: true, schema: { type: integer, minimum: 0, maximum: 63 } }
       requestBody:
@@ -957,7 +958,7 @@ paths:
                 ram: { type: string, description: 'Present: save the imported animation held in RAM' }
       responses:
         '200': { description: Saved }
-        '404': { description: Saving imported or extra frames is unavailable on a 64x32 panel }
+        '404': { description: Editor animation writes via ram and append are unavailable on a 64x32 panel. Use /api/canvas/keep for a played GIF. }
   /api/canvas/keep:
     post:
       tags: [Canvas]
@@ -974,15 +975,14 @@ paths:
                 estimate: { type: string, description: 'Present: only report whether it fits' }
       responses:
         '200': { description: Kept, or the estimate }
-        '404': { description: Animations are unavailable on a 64x32 panel }
   /api/canvas/frame:
     post:
       tags: [Canvas]
       summary: Upload GIF frame data in chunks
-      description: Send the browser’s encoded frame as consecutive base64 chunks of up to 2048 characters each. Use the same decoded frame size for all its chunks.
+      description: Send the browser’s encoded frame as consecutive base64 chunks of up to 2048 characters each. Use the same decoded frame size for all its chunks. Each frame encodes 64 × rows pixels.
       parameters:
         - { name: offset, in: query, schema: { type: integer, minimum: 0 }, description: Offset in decoded frame bytes }
-        - { name: size, in: query, schema: { type: integer, minimum: 3, maximum: 8194 }, description: Total decoded bytes in this frame }
+        - { name: size, in: query, schema: { type: integer, minimum: 3, maximum: 8194 }, description: Total decoded bytes including the two-byte frame header. Maximum 4098 on 64x32 and 8194 on 64x64. }
         - { name: total, in: query, schema: { type: integer } }
         - { name: delay, in: query, schema: { type: integer, minimum: 20, maximum: 60000 } }
         - { name: first, in: query, schema: { type: string }, description: 'Present on the first chunk: frees earlier import data' }
@@ -994,14 +994,13 @@ paths:
       responses:
         '200': { description: Chunk accepted }
         '400': { description: Invalid frame size, data or encoding }
-        '404': { description: Animations are unavailable on a 64x32 panel }
         '409': { description: No import in progress or upload position does not match }
         '507': { description: Frame or import exceeds available space }
   /api/canvas/slot:
     post:
       tags: [Canvas]
       summary: Load or delete a saved slot
-      description: Saved slot IDs are 0 to 7, with 8 reserved for the temporary import. On a 64x32 panel, a slot with more than one frame can be deleted. Loading it returns `404`.
+      description: Saved slot IDs are 0 to 7, with 8 reserved for the temporary import. On a 64x32 panel a legacy 64x64 animation can be deleted. Loading it returns `404`.
       requestBody:
         content:
           application/x-www-form-urlencoded:
@@ -1032,7 +1031,6 @@ paths:
       responses:
         '200': { description: Token, content: { application/json: { schema: { type: object, properties: { id: { type: string, description: Identifier of this sign-in }, token: { type: string, description: Token the canvas page sends to the search service }, ttl: { type: integer, description: Seconds the token stays valid } } } } } }
         '202': { description: Pending }
-        '404': { description: Animations are unavailable on a 64x32 panel }
   /api/canvas/cycle:
     post:
       tags: [Canvas]
@@ -1182,8 +1180,15 @@ components:
         modeId: { type: string, description: Face id }
         timeSynced: { type: boolean, description: 'True once the clock has set its time from the network' }
         panelRows: { type: integer, description: 'Rows of the panel this firmware is built for: 64, or 32 for a 64x32 panel (Pac-Man has no game on 32 rows, so the settings page hides its Play yourself controls)' }
-        lightReading: { type: integer, description: Rounded moving average of the light sensor samples or -1 when no samples are available }
-        lightReadingAverage: { type: number, minimum: 0, maximum: 4095, description: 'Moving average of the same samples before integer rounding, reported to four decimal places. Omitted when no samples are available.' }
+        lightReading: { type: integer, description: Rounded 2-second comparison reading or -1 when no samples are available }
+        lightReadingAverage: { type: number, minimum: 0, maximum: 4095, description: '2-second comparison average before integer rounding, reported to four decimal places. Omitted when no samples are available.' }
+        lightControl:
+          type: object
+          description: Live reading from the window used for automatic brightness and sensor-based night mode.
+          properties:
+            average: { type: number, nullable: true, minimum: 0, maximum: 4095, description: 'Live ADC average to three decimal places. Null without samples for the selected window.' }
+            samples: { type: integer, minimum: 0, maximum: 300, description: Samples contributing to the current reading }
+            windowSamples: { type: integer, minimum: 1, maximum: 300, description: 'Target sample count at roughly 10 samples per second. One sample at 0 seconds. A shorter window is used if memory is limited.' }
         lightReadingAverage5s: { type: number, nullable: true, minimum: 0, maximum: 4095, description: 'Rolling average of the latest 50 light sensor samples (about 5 seconds) in ADC counts, to two decimal places. Null while disabled, the window is filling, or there is too little memory for the longer averages.' }
         lightReadingAverage10s: { type: number, nullable: true, minimum: 0, maximum: 4095, description: 'Rolling average of the latest 100 light sensor samples (about 10 seconds) in ADC counts, to two decimal places. Null while disabled, the window is filling, or there is too little memory for the longer averages.' }
         nightActive: { type: boolean, description: 'True while night mode is on' }
@@ -1220,6 +1225,7 @@ components:
         minimumBrightness: { type: integer, minimum: 1, maximum: 255, default: 1, description: 'Brightness the clock shows at the darkest sensor reading, 1 to 255. With calibration (`floor` in `/api/dim-colour`) the slider starts at the calibrated lowest level' }
         ldrDark: { type: integer, minimum: 0, maximum: 4094, default: 50, description: 'Sensor reading of your darkest room. At or below it the target brightness is `minimumBrightness`. The sensor triggers night mode below this threshold, or at a reading of 0 when the threshold is 0. The night clock can replace the face if enabled.' }
         ldrLight: { type: integer, minimum: 1, maximum: 4095, default: 2500, description: 'Sensor reading of your brightest room. At or above it the brightness is `brightness`' }
+        ldrAverageSeconds: { type: integer, minimum: 0, maximum: 30, default: 10, description: 'Light sensor control window in seconds. Zero uses the latest sample.' }
         ldrGap: { type: integer, minimum: -1, maximum: 4095, default: -1, description: 'Dark-mode clearing gap in ADC counts. -1 uses 10% of ldrDark rounded down, with a minimum of 5 counts. Fixed gaps are 0 to 4095. The sensor clears night mode above ldrDark plus the gap, or at 4095 if that sum reaches or exceeds 4095.' }
         nightEnabled: { type: boolean, description: 'Night mode on a schedule. It dims every face; on Mario and Luigi it does not show the night clock (only a dark room does)' }
         nightStart: { type: string, description: 'HH:MM, default 22:00' }
@@ -1332,6 +1338,7 @@ components:
       properties:
         brightness: { type: integer, minimum: 1, maximum: 255, description: 'Panel brightness, 1 to 255' }
         minimumBrightness: { type: integer, minimum: 1, maximum: 255, description: 'Lowest brightness for the light sensor, 1 to 255' }
+        ldrAverageSeconds: { type: integer, minimum: 0, maximum: 30, description: 'Light sensor control window in seconds. Zero uses the latest sample. Omit to keep the saved value.' }
         ldrGap: { type: integer, minimum: -1, maximum: 4095, description: 'Dark-mode clearing gap in ADC counts. Send -1 for Automatic, or 0 to 4095 for a fixed gap. Omit to keep the saved value.' }
         tetrisStyle: { $ref: '#/components/schemas/Settings/properties/tetrisStyle' }
         tetrisRandom: { $ref: '#/components/schemas/Settings/properties/tetrisRandom' }

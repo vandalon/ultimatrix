@@ -20,7 +20,11 @@ The page and its assets are stored in firmware flash. A new setting only appears
 
 ### Brightness and night display
 
-Brightness can be fixed or follow a light sensor. Use the live sensor reading to set the dark and bright limits. The live reading shows the rounded 2-second average first and the same average to two decimal places in parentheses, for example 0 (0.40). **Light sensor settings** also shows 5- and 10-second averages to two decimal places. They use the same samples and show a value once their full windows fill. Turning automatic brightness off or changing the sensor pin starts the comparison over. Brightness and dark mode use the 2-second reading even if the clock has too little free memory for the longer averages. Small changes are ignored to reduce flicker. With automatic brightness on, a reading below the dark threshold triggers night mode and dims the panel. If you set the threshold to 0, night mode starts when the live reading reaches 0.
+Under **Light sensor settings**, **Light sensor averaging** sets the window for automatic brightness and dark mode. Choose 0 to 30 seconds in 1-second steps. The default is 10 seconds. At 0, the clock uses the latest sample from the same roughly 100 ms sampling cycle. The slider shows the live value in sensor counts to three decimal places. The calibration marker and buttons use its rounded value.
+
+While the window fills, brightness uses the available samples and the live readout shows the sample count. The sensor starts checking for a dark room once half the window is filled, or after the first sample at 0. A reading below the dark threshold triggers night mode. At a threshold of 0, a rounded reading of 0 triggers it.
+
+Switching automatic brightness off or changing the sensor pin starts the sample history over. The fixed 2-, 5-, and 10-second comparisons use the same samples. The 5- and 10-second readings wait for their full windows. If the longer history cannot fit in memory, the clock uses up to 2 seconds and labels the fallback in the readout.
 
 Under **Light sensor settings**, **Dark mode exit margin** controls when the sensor clears night mode. The default, **Automatic**, uses 10% of the dark reading rounded down, with a minimum of 5 ADC counts. Choose **Fixed** to enter 0 to 4095 counts. The sensor clears night mode when the rounded reading rises above the dark reading plus the gap. For example, with a dark reading of 50 and a gap of 0, it clears at 51. A reading of 4095 clears it even when the sum reaches or exceeds 4095.
 

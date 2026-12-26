@@ -11,6 +11,7 @@
 
 constexpr int16_t kLdrGapAuto = -1;
 constexpr int16_t kLdrAdcMax = 4095;
+constexpr uint8_t kLdrAverageDefault = 10, kLdrAverageMax = 30;
 
 // Light sensor pins (ADC1, so they read while Wi-Fi is on). The Matrix Portal S3 brings out A1 to A3.
 #ifdef CONFIG_IDF_TARGET_ESP32S3
@@ -37,6 +38,7 @@ struct Settings {
   uint8_t ldrPin = kLdrPin;
   uint16_t ldrDark = 50, ldrLight = 2500;
   int16_t ldrGap = kLdrGapAuto;  // fixed gap in ADC counts, or automatic
+  uint8_t ldrAverageSeconds = kLdrAverageDefault;
   uint8_t minimumBrightness = 1;  // the lowest the slider allows; 0 would switch the panel off
   bool nightEnabled = false;
   uint16_t nightStart = 22 * 60, nightEnd = 7 * 60;

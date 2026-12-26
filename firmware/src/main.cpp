@@ -692,6 +692,16 @@ static Mqtt::LightAverages lightAverages() {
   return {displayControl.lightReadingAverage(), displayControl.lightReadingAverage5s(), displayControl.lightReadingAverage10s()};
 }
 
+static void appendSettingNumber(String &json, const char *key, int value) {
+  json += key;
+  json += value;
+}
+
+static void appendSettingBool(String &json, const char *key, bool value) {
+  json += key;
+  json += value ? "true" : "false";
+}
+
 static void settingsState() {
   const auto &s = *Settings::getInstance();
   String json;
@@ -699,16 +709,28 @@ static void settingsState() {
   json = "{\"mode\":\"" UM_MODE_NAME "\",\"modeId\":\"" UM_MODE_ID "\",\"timeSynced\":";
   json += ultime::timeStatus() == timeSet ? "true" : "false";
   json += ",\"panelRows\":" + String(layout::height);
-  json += ",\"lightReading\":" + String(displayControl.lightReading());
-  const float lightAverage = displayControl.lightReadingAverage();
-  if (lightAverage >= 0) json += ",\"lightReadingAverage\":" + String(lightAverage, 4);
+  appendSettingNumber(json, ",\"lightReading\":", displayControl.lightReading());
   const auto averages = lightAverages();
-  json += ",\"lightReadingAverage5s\":" + (averages.five >= 0 ? String(averages.five, 2) : String("null"));
-  json += ",\"lightReadingAverage10s\":" + (averages.ten >= 0 ? String(averages.ten, 2) : String("null"));
-  json += ",\"nightActive\":" + String(displayControl.nightActive() ? "true" : "false");
-  json += ",\"nvsFree\":" + String(nvsFreeEntries);
-  json += ",\"pinSet\":" + String(adminpin::isSet() ? "true" : "false");
-  json += ",\"nightWhy\":\"" + String(!Settings::getInstance()->nightClock ? "" : displayControl.roomDark() ? "dark" : displayControl.nightScheduled() ? "schedule" : "") + "\"";
+  if (averages.two >= 0) {
+    json += ",\"lightReadingAverage\":";
+    json += String(averages.two, 4);
+  }
+  json += ",\"lightReadingAverage5s\":";
+  json += averages.five >= 0 ? String(averages.five, 2) : "null";
+  json += ",\"lightReadingAverage10s\":";
+  json += averages.ten >= 0 ? String(averages.ten, 2) : "null";
+  const auto control = displayControl.lightControlReading(s);
+  appendSettingNumber(json, ",\"lightControl\":{\"samples\":", control.samples);
+  appendSettingNumber(json, ",\"windowSamples\":", control.window);
+  json += ",\"average\":";
+  json += control.samples ? String((float)control.sum / control.samples, 3) : "null";
+  json += '}';
+  appendSettingBool(json, ",\"nightActive\":", displayControl.nightActive());
+  appendSettingNumber(json, ",\"nvsFree\":", nvsFreeEntries);
+  appendSettingBool(json, ",\"pinSet\":", adminpin::isSet());
+  json += ",\"nightWhy\":\"";
+  json += !s.nightClock ? "" : displayControl.roomDark() ? "dark" : displayControl.nightScheduled() ? "schedule" : "";
+  json += '"';
   {
     int rise = 0, set = 0;
     if (s.hasLocation && ultime::timeStatus() == timeSet && sun::times(s.latitude, s.longitude, time(nullptr), rise, set) == sun::Result::Normal)
@@ -716,17 +738,29 @@ static void settingsState() {
   }
   json += ",\"network\":{\"ssid\":" + jsonText(WiFi.SSID()) + ",\"ip\":" + jsonText(WiFi.localIP().toString()) + ",\"hostname\":" + jsonText(String(mdnsHost) + ".local") + "},\"welcomeHidden\":" + String(welcomeHidden() ? "true" : "false") + ",\"welcomeMode\":" + String(welcomeMode ? "true" : "false") + ",\"settings\":{";
   json += "\"accessScope\":" + String(s.accessScope) + ",\"anyHost\":" + String(s.anyHost ? "true" : "false") + ",\"mdnsUseName\":" + String(s.mdnsUseName ? "true" : "false") + ",\"clockName\":" + jsonText(s.clockName) + ",";
-  json += "\"brightness\":" + String(s.brightness) + ",\"rotation\":" + String(s.rotation)
+  appendSettingNumber(json, "\"brightness\":", s.brightness);
+  appendSettingNumber(json, ",\"rotation\":", s.rotation);
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
-    + ",\"rotationSensor\":" + String(autorot::present() ? "true" : "false")
+  appendSettingBool(json, ",\"rotationSensor\":", autorot::present());
 #endif
-    ;
   json += ",\"use24h\":" + String(s.use24h ? "true" : "false") + ",\"ntpServer\":" + jsonText(s.ntpServer);
-  json += ",\"autoBrightness\":" + String(s.autoBrightness ? "true" : "false") + ",\"ldrPin\":" + String(s.ldrPin);
-  json += ",\"minimumBrightness\":" + String(s.minimumBrightness) + ",\"ldrDark\":" + String(s.ldrDark) + ",\"ldrLight\":" + String(s.ldrLight) + ",\"ldrGap\":" + String(s.ldrGap);
-  json += ",\"nightEnabled\":" + String(s.nightEnabled ? "true" : "false") + ",\"nightStart\":" + jsonText(minuteText(s.nightStart));
-  json += ",\"nightEnd\":" + jsonText(minuteText(s.nightEnd)) + ",\"nightBrightness\":" + String(s.nightBrightness);
-  json += ",\"nightSun\":" + String(s.nightSun ? "true" : "false") + ",\"nightClock\":" + String(s.nightClock ? "true" : "false") + ",\"nightBinary\":" + String(s.nightBinary ? "true" : "false");
+  appendSettingBool(json, ",\"autoBrightness\":", s.autoBrightness);
+  appendSettingNumber(json, ",\"ldrPin\":", s.ldrPin);
+  appendSettingNumber(json, ",\"minimumBrightness\":", s.minimumBrightness);
+  appendSettingNumber(json, ",\"ldrDark\":", s.ldrDark);
+  appendSettingNumber(json, ",\"ldrLight\":", s.ldrLight);
+  appendSettingNumber(json, ",\"ldrGap\":", s.ldrGap);
+  appendSettingNumber(json, ",\"ldrAverageSeconds\":", s.ldrAverageSeconds);
+  appendSettingBool(json, ",\"nightEnabled\":", s.nightEnabled);
+  json += ",\"nightStart\":\"";
+  json += minuteText(s.nightStart);
+  json += "\",\"nightEnd\":\"";
+  json += minuteText(s.nightEnd);
+  json += '"';
+  appendSettingNumber(json, ",\"nightBrightness\":", s.nightBrightness);
+  appendSettingBool(json, ",\"nightSun\":", s.nightSun);
+  appendSettingBool(json, ",\"nightClock\":", s.nightClock);
+  appendSettingBool(json, ",\"nightBinary\":", s.nightBinary);
   json += String(",\"hasLocation\":") + (s.hasLocation ? "true" : "false") + ",\"latitude\":" + String(s.latitude, 4) + ",\"longitude\":" + String(s.longitude, 4) + ",\"locationManual\":" + (s.locationManual ? "true" : "false") + ",\"wifiLocate\":" + (s.wifiLocate ? "true" : "false") +
           ",\"locationSource\":\"" + (s.locationManual ? "own" : !s.hasLocation ? "none" : s.locationWifi ? "wifi" : s.manualTimezone && !s.locationNetwork ? "zone" : "network") + "\"";
   json += ",\"timezone\":" + jsonText(s.timezone) + ",\"autoTimezone\":" + String(s.manualTimezone ? "false" : "true") + ",\"matchSecs\":" + String(s.matchSecs);
@@ -1069,6 +1103,11 @@ static void saveSettings() {
     for (size_t i = 0; i < host.length(); ++i) valid &= isalnum((unsigned char)host[i]) || host[i] == '.' || host[i] == '-' || host[i] == ':';
     if (!valid) { settingsResponse(400, "Enter a valid time-server hostname or IP address."); return; }
     s.ntpServer = host;
+  }
+  if (server.hasArg("ldrAverageSeconds")) {
+    long seconds;
+    if (!number("ldrAverageSeconds", 0, kLdrAverageMax, seconds)) { settingsResponse(400, "Choose 0 to 30 seconds."); return; }
+    s.ldrAverageSeconds = seconds;
   }
   if (server.hasArg("ldrGap")) {
     long gap = kLdrGapAuto;
@@ -1461,7 +1500,7 @@ static bool mqttScreenRow(int16_t y, uint8_t *rgb) {
   return display && display->width() == layout::width && display->height() == layout::height && display->readDisplayRow(y, rgb);
 }
 static int mqttLightLevel() {
-  return displayControl.lightReadingCurrent(*Settings::getInstance()) ? displayControl.lightReading() : -1;
+  return displayControl.lightControlReading(*Settings::getInstance()).rounded();
 }
 static void mqttRestart() { restartAt = millis() + 500; }
 static void mqttCheckUpdate() { firmwareUpdate.checkNow(false); }
@@ -2624,7 +2663,7 @@ static void nvsEraseKeys(const char *name, const char *const *keys, size_t count
 // Anything else there is left over from older firmware. Add a key here when the code starts storing a new one.
 static const char *const kKnownKeys[] = {
   "usagePing", "pingDay", "rotCal", "rotSet", "welcomeHidden", "welcomePending", "onboarded", "setupWifi", "setupRefresh", "adminPin",                                 // main.cpp
-  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "ldrGap", "dither", "birthdays", "sports", "sportsLog", "pongBg", "beatSt", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radUnits", "radAirp", "locMan", "wifiLoc", "locWifi", "locNet", "radMin", "radMax", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv", "tetRnd",                        // Settings.cpp
+  "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "ldrGap", "ldrAvg", "dither", "birthdays", "sports", "sportsLog", "pongBg", "beatSt", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radUnits", "radAirp", "locMan", "wifiLoc", "locWifi", "locNet", "radMin", "radMax", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv", "tetRnd",                        // Settings.cpp
   "mqOn", "mqCam", "mqHost", "mqPort", "mqUser", "mqPass",                                                                 // Mqtt.cpp
   "wledS", "wledP", "wledT", "searchId", "searchTok",                                                                                    // WledState.cpp
   "haCfg", "haTile4", "haTile5", "haTile6", "haWasher", "haMedia", "haTok", "haEn", "haBarV", "haIcnV", "haWeather", "haOrder", "haPhono", "haNoInfo", "haCover", "haWeeks", "haExport", "haThin",  // HaConfig.cpp
