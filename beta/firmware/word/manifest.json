@@ -1,0 +1,9 @@
+{
+  "name": "Ultimatrix word",
+  "version": "v0.12.0-beta.4-word",
+  "new_install_prompt_erase": true,
+  "builds": [
+    { "chipFamily": "ESP32", "parts": [ { "path": "ultimatrix-word-bootloader.bin", "offset": 4096 }, { "path": "ultimatrix-word-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-word-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-word.bin", "offset": 65536 } ] },
+    { "chipFamily": "ESP32-S3", "parts": [ { "path": "ultimatrix-word-s3-bootloader.bin", "offset": 0 }, { "path": "ultimatrix-word-s3-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-word-s3-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-word-s3.bin", "offset": 65536 } ] }
+  ]
+}

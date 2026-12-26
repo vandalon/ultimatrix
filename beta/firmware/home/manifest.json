@@ -1,0 +1,9 @@
+{
+  "name": "Ultimatrix home",
+  "version": "v0.12.0-beta.4-home",
+  "new_install_prompt_erase": true,
+  "builds": [
+    { "chipFamily": "ESP32", "parts": [ { "path": "ultimatrix-home-bootloader.bin", "offset": 4096 }, { "path": "ultimatrix-home-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-home-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-home.bin", "offset": 65536 } ] },
+    { "chipFamily": "ESP32-S3", "parts": [ { "path": "ultimatrix-home-s3-bootloader.bin", "offset": 0 }, { "path": "ultimatrix-home-s3-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-home-s3-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-home-s3.bin", "offset": 65536 } ] }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "name": "Ultimatrix invaders",
+  "version": "v0.11.0-invaders",
+  "new_install_prompt_erase": true,
+  "builds": [
+    { "chipFamily": "ESP32", "parts": [ { "path": "ultimatrix-invaders-bootloader.bin", "offset": 4096 }, { "path": "ultimatrix-invaders-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-invaders-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-invaders.bin", "offset": 65536 } ] },
+    { "chipFamily": "ESP32-S3", "parts": [ { "path": "ultimatrix-invaders-s3-bootloader.bin", "offset": 0 }, { "path": "ultimatrix-invaders-s3-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-invaders-s3-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-invaders-s3.bin", "offset": 65536 } ] }
+  ]
+}

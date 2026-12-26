@@ -1,0 +1,9 @@
+{
+  "name": "Ultimatrix football",
+  "version": "v0.12.0-beta.4-football",
+  "new_install_prompt_erase": true,
+  "builds": [
+    { "chipFamily": "ESP32", "parts": [ { "path": "ultimatrix-football-bootloader.bin", "offset": 4096 }, { "path": "ultimatrix-football-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-football-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-football.bin", "offset": 65536 } ] },
+    { "chipFamily": "ESP32-S3", "parts": [ { "path": "ultimatrix-football-s3-bootloader.bin", "offset": 0 }, { "path": "ultimatrix-football-s3-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-football-s3-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-football-s3.bin", "offset": 65536 } ] }
+  ]
+}

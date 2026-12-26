@@ -1,0 +1,9 @@
+{
+  "name": "Ultimatrix tetris (64x32 panel)",
+  "version": "v0.12.0-beta.4-tetris",
+  "new_install_prompt_erase": true,
+  "builds": [
+    { "chipFamily": "ESP32", "parts": [ { "path": "ultimatrix-tetris-r32-bootloader.bin", "offset": 4096 }, { "path": "ultimatrix-tetris-r32-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-tetris-r32-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-tetris-r32.bin", "offset": 65536 } ] },
+    { "chipFamily": "ESP32-S3", "parts": [ { "path": "ultimatrix-tetris-s3-r32-bootloader.bin", "offset": 0 }, { "path": "ultimatrix-tetris-s3-r32-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-tetris-s3-r32-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-tetris-s3-r32.bin", "offset": 65536 } ] }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "name": "Ultimatrix mlb",
+  "version": "v0.12.0-beta.4-mlb",
+  "new_install_prompt_erase": true,
+  "builds": [
+    { "chipFamily": "ESP32", "parts": [ { "path": "ultimatrix-mlb-bootloader.bin", "offset": 4096 }, { "path": "ultimatrix-mlb-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-mlb-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-mlb.bin", "offset": 65536 } ] },
+    { "chipFamily": "ESP32-S3", "parts": [ { "path": "ultimatrix-mlb-s3-bootloader.bin", "offset": 0 }, { "path": "ultimatrix-mlb-s3-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-mlb-s3-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-mlb-s3.bin", "offset": 65536 } ] }
+  ]
+}

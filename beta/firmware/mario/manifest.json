@@ -1,0 +1,9 @@
+{
+  "name": "Ultimatrix mario",
+  "version": "v0.12.0-beta.4-mario",
+  "new_install_prompt_erase": true,
+  "builds": [
+    { "chipFamily": "ESP32", "parts": [ { "path": "ultimatrix-mario-bootloader.bin", "offset": 4096 }, { "path": "ultimatrix-mario-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-mario-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-mario.bin", "offset": 65536 } ] },
+    { "chipFamily": "ESP32-S3", "parts": [ { "path": "ultimatrix-mario-s3-bootloader.bin", "offset": 0 }, { "path": "ultimatrix-mario-s3-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-mario-s3-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-mario-s3.bin", "offset": 65536 } ] }
+  ]
+}

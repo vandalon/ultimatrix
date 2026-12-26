@@ -1,0 +1,9 @@
+{
+  "name": "Ultimatrix f1",
+  "version": "v0.11.0-f1",
+  "new_install_prompt_erase": true,
+  "builds": [
+    { "chipFamily": "ESP32", "parts": [ { "path": "ultimatrix-f1-bootloader.bin", "offset": 4096 }, { "path": "ultimatrix-f1-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-f1-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-f1.bin", "offset": 65536 } ] },
+    { "chipFamily": "ESP32-S3", "parts": [ { "path": "ultimatrix-f1-s3-bootloader.bin", "offset": 0 }, { "path": "ultimatrix-f1-s3-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-f1-s3-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-f1-s3.bin", "offset": 65536 } ] }
+  ]
+}
