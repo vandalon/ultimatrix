@@ -1167,8 +1167,8 @@ components:
         panelRows: { type: integer, description: 'Rows of the panel this firmware is built for: 64, or 32 for a 64x32 panel (Pac-Man has no game on 32 rows, so the settings page hides its Play yourself controls)' }
         lightReading: { type: integer, description: Rounded moving average of the light sensor samples or -1 when no samples are available }
         lightReadingAverage: { type: number, minimum: 0, maximum: 4095, description: 'Moving average of the same samples before integer rounding, reported to four decimal places. Omitted when no samples are available.' }
-        lightReadingAverage5s: { type: number, nullable: true, minimum: 0, maximum: 4095, description: 'Rolling average of the latest 50 light sensor samples (about 5 seconds) in ADC counts, to two decimal places. Null while disabled or the window is filling.' }
-        lightReadingAverage10s: { type: number, nullable: true, minimum: 0, maximum: 4095, description: 'Rolling average of the latest 100 light sensor samples (about 10 seconds) in ADC counts, to two decimal places. Null while disabled or the window is filling.' }
+        lightReadingAverage5s: { type: number, nullable: true, minimum: 0, maximum: 4095, description: 'Rolling average of the latest 50 light sensor samples (about 5 seconds) in ADC counts, to two decimal places. Null while disabled, the window is filling, or there is too little memory for the longer averages.' }
+        lightReadingAverage10s: { type: number, nullable: true, minimum: 0, maximum: 4095, description: 'Rolling average of the latest 100 light sensor samples (about 10 seconds) in ADC counts, to two decimal places. Null while disabled, the window is filling, or there is too little memory for the longer averages.' }
         nightActive: { type: boolean, description: 'True while night mode is on' }
         nightWhy: { type: string, description: 'Night clock trigger when enabled: `dark` (light sensor), `schedule`, or empty. The trigger can be present during foreground playback' }
         nvsFree: { type: integer, description: Free entries in the settings storage }

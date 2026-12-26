@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include <Settings.h>
+#include <memory>
 
 class DisplayControl {
 public:
@@ -24,7 +25,8 @@ private:
   static constexpr uint8_t kWindow = 20;  // 20 samples at 100 ms: a 2 s moving average
   static constexpr uint8_t kMediumWindow = 50, kLongWindow = 100;
   uint8_t shortCount() const { return std::min(_count, kWindow); }
-  uint16_t _samples[kLongWindow] = {};
+  uint16_t _shortSamples[kWindow];
+  std::unique_ptr<uint16_t[]> _longSamples;
   uint32_t _sum = 0, _sum5 = 0, _sum10 = 0;
   uint8_t _count = 0, _next = 0, _pin = 0;
   void resetLightSamples() { _count = _next = 0; _sum = _sum5 = _sum10 = 0; }

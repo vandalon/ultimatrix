@@ -1,22 +1,32 @@
 #include "DisplayControl.h"
 #include "SunTimes.h"
+#include <new>
 
 uint8_t DisplayControl::update(const Settings &s, uint32_t now, bool synced, unsigned minute, bool setupScreen) {
   unsigned value = s.brightness;
-  if (!s.autoBrightness) resetLightSamples();
-  else if (now - _sampleAt >= 100) {
+  if (!s.autoBrightness) {
+    resetLightSamples();
+    _longSamples.reset();
+  } else if (now - _sampleAt >= 100) {
     _sampleAt = now;
     if (s.ldrPin != _pin) { _pin = s.ldrPin; resetLightSamples(); }
-    // The sample leaving each window is that many positions behind the next write.
-    if (_count >= kWindow) _sum -= _samples[(_next + kLongWindow - kWindow) % kLongWindow];
-    if (_count >= kMediumWindow) _sum5 -= _samples[(_next + kLongWindow - kMediumWindow) % kLongWindow];
-    if (_count == kLongWindow) _sum10 -= _samples[_next]; else ++_count;
+    // Keep brightness and night-mode sampling available if the comparison buffer won't fit.
+    if (!_count && !_longSamples) _longSamples.reset(new (std::nothrow) uint16_t[kLongWindow]);
+    uint16_t *samples = _longSamples ? _longSamples.get() : _shortSamples;
+    const uint8_t capacity = _longSamples ? kLongWindow : kWindow;
     const uint16_t sample = analogRead(s.ldrPin);
-    _samples[_next] = sample;
+    // The sample leaving each window is that many positions behind the next write.
+    if (_count >= kWindow) _sum -= samples[(_next + capacity - kWindow) % capacity];
+    if (_longSamples) {
+      if (_count >= kMediumWindow) _sum5 -= samples[(_next + kLongWindow - kMediumWindow) % kLongWindow];
+      if (_count == kLongWindow) _sum10 -= samples[_next];
+      _sum5 += sample;
+      _sum10 += sample;
+    }
+    if (_count < capacity) ++_count;
+    samples[_next] = sample;
     _sum += sample;
-    _sum5 += sample;
-    _sum10 += sample;
-    _next = (_next + 1) % kLongWindow;
+    _next = (_next + 1) % capacity;
   }
   if (s.autoBrightness && _count && s.ldrLight > s.ldrDark) {
     long sample = constrain((long)lightReading(), (long)s.ldrDark, (long)s.ldrLight);
