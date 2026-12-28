@@ -87,6 +87,7 @@ paths:
         counts as on when present and off when absent, so a client that sends a partial form must send
         every checkbox it wants to keep on (for example `autoUpdate`, `nightClock`). Numeric
         fields are validated against the ranges below; a bad value answers `400` with a `message`.
+        On ESP32-S3, omitting `rotation` keeps the clock's current choice.
       requestBody:
         content:
           application/x-www-form-urlencoded:
@@ -291,11 +292,58 @@ paths:
       tags: [Display]
       summary: Calibrate automatic rotation
       description: |
-        ESP32-S3 with the accelerometer only. The position the clock is in now becomes "upright" for
-        `rotation` 4 (automatic). The clock stores it and keeps it across restarts and updates.
+        ESP32-S3 with accelerometer. Begin a private preview with `begin`. Send its session ID
+        with every subsequent action. Only one session may hold the panel. Poll `status` to keep
+        it alive. Inactivity for 15 seconds, a total of 180 seconds, `cancel` or a failed write
+        restores the previous calibration. Session actions never change the orientation setting.
+
+        1. Hold upright. Use `turn` to turn the picture 90° (180° on 64x32). Confirm with `first`.
+        2. Facing the screen, turn the panel 90° clockwise. On 64x64, `turn` now swaps the two side orientations.
+           Send `preview` when the picture is upright. On 64x32 leave the picture sideways.
+           Both readings must be steady, 0.8–1.2 g, and 70°–110° apart.
+        3. The blue arrow replaces the clock face. Check that it points up at each requested
+           position. For 64x64 the original top edge goes right, down, left and up (pose codes
+           2, 4, 8, 1). For 64x32 check down then up (4, 1). Wait for `ready` and `pose == wanted`.
+           Pass that pose with `confirm` for each non-upright position. If the arrow points down,
+           use `flip` instead to correct the current and opposite positions together and clear
+           their confirmations. Follow `wanted` to recheck. Confirm upright with `save` while
+           Automatic is selected. Only this last action persists the session calibration.
+
+        A request with no body and no parameters outside a session retains the original
+        one-position behavior. It saves upright within the existing plane and keeps its direction.
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [step]
+              properties:
+                step: { type: string, enum: [begin, first, turn, preview, status, confirm, flip, save, cancel] }
+                pose: { type: integer, enum: [1, 2, 4, 8], description: 'Required for confirm, flip and save. Must match the steady requested pose.' }
+                session: { type: string, description: '16 hexadecimal characters returned by begin. Required after begin.' }
       responses:
-        '204': { description: Stored }
-        '409': { description: The clock lies flat or has no accelerometer }
+        '200':
+          description: Temporary calibration state. No calibration has been written.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session, stage, display, xyz, sensor, seen, pose, wanted, ready]
+                properties:
+                  session: { type: string, pattern: '^[0-9a-f]{16}$' }
+                  stage: { type: integer, enum: [1, 2, 3], description: '1 upright, 2 quarter turn, 3 live preview' }
+                  display: { type: integer, enum: [0, 90, 180, 270], description: 'Applied rotation in degrees. Only 0 and 180 on 64x32.' }
+                  xyz: { type: array, minItems: 3, maxItems: 3, items: { type: integer }, description: 'Last X/Y/Z reading in mg. Ignore when sensor is 0.' }
+                  sensor: { type: integer, enum: [0, 1, 2], description: '0 no reading, 1 unsettled, 2 steady' }
+                  seen: { type: integer, minimum: 0, maximum: 14, description: 'Explicitly confirmed positions, bit mask of 2 right, 4 down, 8 left. Upright is confirmed by save.' }
+                  pose: { type: integer, enum: [0, 1, 2, 4, 8], description: 'Position of the original top edge. 0 outside live preview or unsettled, 1 up, 2 right, 4 down, 8 left.' }
+                  wanted: { type: integer, enum: [0, 1, 2, 4, 8], description: 'Next position to check, or 0 before live preview.' }
+                  ready: { type: boolean, description: 'A steady sample and the calibration arrow displayed for at least 350 ms.' }
+        '204': { description: 'Cancelled, saved, or stored a bodyless upright request' }
+        '400': { description: Invalid action for the current stage }
+        '409': { description: 'Session unavailable or expired, wrong owner, missing display or sensor, face not ready, invalid calibration, or Automatic off at save' }
+        '422': { description: 'Unsteady or missing reading, wrong angle, or incomplete preview. Retry within this session.' }
+        '500': { description: Could not store the calibration }
   /api/auth:
     post:
       tags: [Security]
@@ -1216,8 +1264,9 @@ components:
         mdnsUseName: { type: boolean, description: 'Use a hostname-safe version of `clockName` as the network address (for example `living-room-clock.local`) instead of `ultimatrix.local`. Several clocks add their MAC suffix automatically' }
         clockName: { type: string, description: 'Name of this clock. Used for MQTT, WLED, Home Assistant and the network address. Up to 48 characters' }
         brightness: { type: integer, minimum: 1, maximum: 255, description: 'Panel brightness, 1 (dimmest) to 255. Ignored while `autoBrightness` follows the light sensor, which then uses it as the top of its range' }
-        rotation: { type: integer, minimum: 0, maximum: 4, default: 0, description: 'Display orientation: 0 upright, 1 right 90°, 2 upside down 180°, 3 left 270°, 4 automatic (ESP32-S3 with the accelerometer only: the clock turns the picture with the board). Values above 3 are refused when `rotationSensor` is false. On a 64x32 panel (`panelRows` 32) only 0, 2 and 4 are accepted. A saved 1 or 3 from a 64x64 build starts as 0. The default is 0, but a clock with the accelerometer that never had an orientation chosen starts as 4 (automatic); once any other value is saved the clock keeps it' }
-        rotationSensor: { type: boolean, readOnly: true, description: 'ESP32-S3 only, read-only: true when the clock found its accelerometer at start, so `rotation` 4 (automatic) is available. Absent on the classic ESP32' }
+        rotation: { type: integer, minimum: 0, maximum: 4, default: 0, description: 'Display orientation: 0 upright, 1 right 90°, 2 upside down 180°, 3 left 270°, 4 automatic (ESP32-S3 with the accelerometer only: the clock turns the picture with the board). When `rotationSensor` is false, 4 is accepted only if it is already the clock’s choice. On a 64x32 panel (`panelRows` 32) only 0, 2 and 4 are accepted. A saved 1 or 3 from a 64x64 build starts as 0. The default is 0, but a clock with the accelerometer that never had an orientation chosen starts as 4 (automatic); once any other value is saved the clock keeps it. New S3 installs use a measured default calibration; saved valid calibrations take priority' }
+        rotationSensor: { type: boolean, readOnly: true, description: 'ESP32-S3 only. True once the accelerometer has provided a reading and Automatic and calibration are available. Can become true after startup. Absent on classic ESP32' }
+        rotationSensorPending: { type: boolean, readOnly: true, description: 'ESP32-S3 only. True while the initial detection attempts are in progress. If both sensor flags are false, the clock will still retry in the background. Absent on classic ESP32' }
         use24h: { type: integer, enum: [0, 1], description: 'Time format. 1 = 24-hour, 0 = 12-hour (the status JSON reports it as a boolean, true = 24-hour)' }
         ntpServer: { type: string, description: 'Host name of the primary time server (NTP)' }
         autoBrightness: { type: boolean, description: 'Set the brightness from the light sensor on `ldrPin`' }

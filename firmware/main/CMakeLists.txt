@@ -213,10 +213,14 @@ foreach(asset ${web_assets})
     if(asset STREQUAL "settings.html")
         set(source "${web_generated}/${asset}")
     endif()
+    set(extra_js "")
+    if(asset STREQUAL "settings.js" AND IDF_TARGET STREQUAL "esp32s3")
+        set(extra_js "${root}/web/rotation.js")
+    endif()
     set(gz "${web_generated}/${asset}.gz")
     add_custom_command(OUTPUT "${gz}"
-        COMMAND ${Python3_EXECUTABLE} "${root}/tools/gzip_asset.py" "${source}" "${gz}"
-        DEPENDS "${source}" "${root}/tools/gzip_asset.py"
+        COMMAND ${Python3_EXECUTABLE} "${root}/tools/gzip_asset.py" "${source}" "${gz}" ${extra_js}
+        DEPENDS "${source}" ${extra_js} "${root}/tools/gzip_asset.py"
         COMMENT "Compressing ${asset}")
     list(APPEND web_gz_files "${gz}")
     target_add_binary_data(${COMPONENT_LIB} "${gz}" BINARY)

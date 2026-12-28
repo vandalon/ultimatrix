@@ -330,6 +330,7 @@ async function autosave() {
   if (!form.checkValidity()) return;  // wait until the field is valid; no popups while typing
   const body = payload(false), sent = body.toString();
   if (sent === initial) return;
+  if (typeof updateRotationSensor === 'function' && body.get('rotation') === new URLSearchParams(initial).get('rotation')) body.delete('rotation');
   saving = true;
   const previous = new URLSearchParams(initial);
   if (['ldrAverageSeconds', 'ldrPin', 'autoBrightness'].some(key => body.get(key) !== previous.get(key))) {
@@ -523,16 +524,7 @@ async function load() {
     if (data.mode === 'MotoGP') document.querySelector('[data-f1] .field > label').textContent = 'Favourite riders';
     if (racing) form.querySelector('[name=timeStyle] option[value="0"]').remove();
     for (const [name, outId] of [['pongLevel', '#pong-level-out'], ['tetrisLevel', '#tet-level-out']]) { const lv = field(name), out = document.querySelector(outId); if (lv && !lv.dataset.wired) { lv.dataset.wired = '1'; lv.addEventListener('input', () => { out.textContent = +lv.value + 1; }); } }
-    if (data.settings.rotationSensor && !document.querySelector('#rot-cal')) {
-      field('rotation').add(new Option('Automatic', 4));
-      const cal = Object.assign(document.createElement('button'), { type: 'button', id: 'rot-cal', className: 'secondary', textContent: 'Calibrate' });
-      cal.style.marginTop = '10px';
-      const hint = Object.assign(document.createElement('p'), { className: 'hint', textContent: 'For Automatic: if the picture is turned the wrong way, hold the clock the right way up and press Calibrate. The clock remembers that position as upright.' });
-      const show = () => { cal.hidden = hint.hidden = field('rotation').value !== '4'; };
-      field('rotation').addEventListener('change', show); setTimeout(show);
-      cal.addEventListener('click', async () => { const r = await fetch('/api/rotate-calibrate', { method: 'POST' }).catch(() => null); message(r && r.ok ? 'Calibrated: this position is now upright.' : (r && await r.text()) || 'Could not calibrate.', !(r && r.ok)); });
-      field('rotation').after(cal, hint);
-    }
+    if (typeof updateRotationSensor === 'function') updateRotationSensor(data.settings, panelRows);
     if (data.settings.ldrPin < 32) field('ldrPin').replaceChildren(...[['A1 (GPIO 3)', 3], ['A2 (GPIO 9)', 9], ['A3 (GPIO 10)', 10]].map(([label, pin]) => new Option(label, pin)));  // ESP32-S3
     Object.entries(data.settings).forEach(([name, value]) => { const input = field(name); if (!input) return; if (input.tagName === 'SELECT' && ![...input.options].some(o => o.value === String(value))) input.add(new Option(value, value)); if (input.type === 'checkbox') input.checked = Boolean(value); else input.value = name === 'use24h' ? (value ? '1' : '0') : name === 'timeStyle' && racing && Number(value) === 0 ? 2 : value; });
     for (const [name, outId] of [['pongLevel', '#pong-level-out'], ['tetrisLevel', '#tet-level-out']]) { const lv = field(name); if (lv) document.querySelector(outId).textContent = +lv.value + 1; }
@@ -583,7 +575,21 @@ setInterval(async () => {
   if (!field('autoBrightness').checked && Date.now() - networkPollAt < 10000) return;
   networkPollAt = Date.now();
   const revision = sensorRevision;
-  try { const data = await (await fetch('/api/settings', { cache: 'no-store' })).json(); networkAddress(data.network); if (revision === sensorRevision) { sensorState = data; sensor(); } } catch (error) { /* next poll retries */ }
+  try {
+    const data = await (await fetch('/api/settings', { cache: 'no-store' })).json();
+    networkAddress(data.network);
+    if (revision === sensorRevision) { sensorState = data; sensor(); }
+    if (data.settings && !saving && !busy && typeof updateRotationSensor === 'function') {
+      const previous = new URLSearchParams(initial), rotation = field('rotation');
+      updateRotationSensor(data.settings, panelRows);
+      if (rotation.value === previous.get('rotation') && rotation.value !== String(data.settings.rotation)) {
+        rotation.value = String(data.settings.rotation);
+        previous.set('rotation', rotation.value);
+        initial = previous.toString();
+        rotation.dispatchEvent(new Event('rotationstatus'));
+      }
+    }
+  } catch (error) { /* next poll retries */ }
 }, 2000);
 form.addEventListener('change', event => {
   if (event.target.name === 'fbLeagues') {
@@ -633,6 +639,7 @@ form.addEventListener('submit', async event => {
   event.preventDefault(); if (busy || !form.reportValidity()) return;
   clearTimeout(saveTimer); while (saving) await new Promise(resolve => setTimeout(resolve, 100));
   const body = payload(true); busy = true; save.disabled = true; save.textContent = 'Saving…';
+  if (typeof updateRotationSensor === 'function' && body.get('rotation') === new URLSearchParams(initial).get('rotation')) body.delete('rotation');
   try {
     const response = await fetch('/api/settings', { method: 'POST', body });
     const result = await response.json();

@@ -11,7 +11,9 @@ TimeLayout timeLayout(int hour, int minute, bool zeroHour) {
   out.digits[1] = hour % 10;
   out.digits[2] = minute / 10;
   out.digits[3] = minute % 10;
-  out.x = hour < 10 && !zeroHour ? -5 : hour < 20 ? -2 : 2;
+  // Keep the outside edges centred. A leading 1 needs a four-pixel shift;
+  // a missing tens digit needs its own offset, independent of the minutes.
+  out.x = hour < 10 && !zeroHour ? (hour == 1 ? -9 : -5) : hour >= 10 && hour < 20 ? -2 : 2;
   // The colon moves right when the minutes start with the narrow 1
   out.colonX = out.x + (minute >= 10 && minute < 20 ? 2 * kScale : 0) + 2 * kDigitSpacing * kScale;
   return out;

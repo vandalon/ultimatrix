@@ -3,9 +3,12 @@
 import gzip
 import sys
 
-source, target = sys.argv[1], sys.argv[2]
+source, target, *scripts = sys.argv[1:]
 with open(source, "rb") as f:
     data = f.read()
+for script in scripts:
+    with open(script, "rb") as f:
+        data += b"\n" + f.read()
 with open(target, "wb") as out:
     with gzip.GzipFile(filename="", mode="wb", compresslevel=9, fileobj=out, mtime=0) as z:
         z.write(data)

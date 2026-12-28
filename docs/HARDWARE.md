@@ -178,7 +178,7 @@ If you press nothing for 15 seconds, the clock comes back and nothing changes. A
 
 The Adafruit Matrix Portal S3 has an LIS3DH accelerometer (a motion sensor) on its I2C bus: SDA is GPIO 16, SCL is GPIO 17 and the address is 0x19. The HUB75 socket uses none of these pins, and the clock uses them for nothing else.
 
-At start the clock looks for the sensor. If it finds one, the display orientation setting gets an **Automatic** choice. Without the sensor (a classic ESP32, or another S3 board), the choice does not appear, and a clock that was set to Automatic stays upright.
+The S3 checks for the sensor at startup and retries if it does not respond. After three failed attempts it checks again every ten seconds. Settings shows the detection status and offers **Automatic** and calibration when the sensor is ready. A clock already set to Automatic stays upright while the sensor is unavailable and resumes automatic rotation when it responds. Classic ESP32 boards do not offer Automatic.
 
 Automatic is the default on a clock with the sensor. A new install uses it. A clock that never had an orientation chosen also switches to it at the next start, which includes a clock that kept the old default of 0. If you chose 90, 180 or 270 before, the clock keeps your choice. If you choose 0 (or any other value) yourself, the clock remembers that you chose and does not switch back to Automatic.
 
@@ -186,9 +186,15 @@ In Automatic mode the clock reads the sensor 20 times a second, smooths the read
 
 The two buttons of the Matrix Portal S3 follow the picture. When the picture is upside down (180), the buttons swap, so the button that is nearer the top of the picture is still UP. For 270 the buttons swap as well and for 90 they do not, because the two buttons then lie side by side on the picture and UP is the one on the left. The 90 and 270 case is not tested on a clock.
 
-If the picture is turned the wrong way (the board can sit behind the panel in more than one way), hold the clock the right way up and press **Calibrate** below the orientation setting. The clock stores that position.
+New S3 installs use a calibration measured on a Matrix Portal S3. An existing valid calibration takes priority, including older calibrations. If the board is mounted differently and the picture turns the wrong way, choose **Automatic** and follow [the three calibration steps](SETTINGS.md#calibrate-the-display). The clock pairs two gravity readings with the picture orientations you choose on the panel. The two readings define the panel plane even if the board is mounted at an angle. Recalibrate after changing the mounting.
 
-On a 64x64 panel all four orientations fit. A 64x32 panel has only two: upright (0) and upside down (180). A 64x32 picture does not fit when it is turned 90 degrees, so the settings page and Home Assistant show only 0, 180 and Automatic, and Automatic turns the picture only between those two. If the clock kept a 90° or 270° setting from a 64x64 build, it starts upright. Because a quarter turn is not possible, the clock changes over when gravity is within 60 degrees of the other orientation. Chains are not supported in this build.
+The page shows the current picture rotation and the X, Y and Z readings in milligravity units (1,000 mg = 1 g). Wait for **Steady**. The clock expects about a third of a second of stable readings between 0.8 and 1.2 g, with 70° to 110° between the two positions. If the readings hardly change, check that the board turns with the panel.
+
+In step 2, face the screen and turn the whole clock 90° clockwise so the pink mark on the original top edge moves to the right. Hold it there. On a square panel, if the blue arrow points down, press **Arrow points down — flip 180°**. On a 64×32 panel the arrow stays sideways during this measurement. Wait for **Steady** and press **Start live preview**.
+
+The preview uses the same automatic rotation as the clock face. On a square panel check all four positions, starting with the pink-marked edge on the right, then down, left and up. The calibration window shows the next position and confirmed positions. A correction at either side changes both side positions together and leaves upright and upside down alone. A correction at the top or bottom does the reverse. Only the final confirmation saves the axes.
+
+On a 64x64 panel all four orientations fit. A 64x32 panel has only two: upright (0) and upside down (180). A 64x32 picture does not fit when it is turned 90 degrees, so the settings page and Home Assistant show only 0, 180 and Automatic, and Automatic turns the picture only between those two. The calibration still measures a quarter turn. If the clock kept a 90° or 270° setting from a 64x64 build, it starts upright. Because a quarter turn is not possible, the clock changes over when gravity is within 60 degrees of the other orientation. Chains are not supported in this build.
 
 ## Light sensor (optional)
 
