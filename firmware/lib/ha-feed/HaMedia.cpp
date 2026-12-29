@@ -654,24 +654,26 @@ size_t buildTemplate(const Config &config, char *out, size_t capacity) {
     any = true;
   }
   if (!any) return 0;
-  // Music Assistant exposes a radio station as the album. A speaker playing its queue may report
-  // only that station as its title. Keep the chosen room and take a track only on unanimous matches.
+  // Music Assistant exposes a radio station as the album. A speaker may report only the station,
+  // even in media_channel. Fill missing tracks only from exact, unanimous playing radio matches.
   add("] %}{% if is_state(e,'playing') %}{% set up = state_attr(e,'media_position_updated_at') %}{% set dur = state_attr(e,'media_duration')|int(0) %}{% set pos = ((state_attr(e,'media_position')|float(0)) + ((as_timestamp(now()) - as_timestamp(up)) if up else 0))|int(0) %}{% set pic = state_attr(e,'entity_picture_local') or state_attr(e,'entity_picture') or '' %}{% set station = state_attr(e,'media_channel') or '' %}{% set cid = (state_attr(e,'media_content_id') or '')|string %}"
       "{% set title = state_attr(e,'media_title') or '' %}{% set artist = state_attr(e,'media_artist') or '' %}{% set local = false %}"
-      "{% if not station and cid.startswith('library://radio/') and state_attr(e,'mass_player_type') %}"
+      "{% set maRadio = cid.startswith('library://radio/') and state_attr(e,'mass_player_type') %}"
+      "{% if maRadio and not station %}"
         "{% set station = state_attr(e,'media_album_name') or '' %}{% set local = station != '' %}"
-      "{% elif not station and title and not artist and not dur and state_attr(e,'media_playlist') == 'Music Assistant' %}"
-        "{% set match = namespace(track=none,conflict=false) %}"
+      "{% endif %}"
+      "{% if not artist and ((maRadio and station and (not title or title == station)) or (not dur and state_attr(e,'media_playlist') == 'Music Assistant' and ((not station and title) or (station and (not title or title == station))))) %}"
+        "{% set stationMatch = station or title %}{% set match = namespace(track=none,conflict=false) %}"
         "{% for m in states.media_player if m.state == 'playing' %}"
           "{% set a = m.attributes %}"
           "{% if a.get('mass_player_type') and ((a.get('media_content_id') or '')|string).startswith('library://radio/')"
-          " and a.get('media_album_name') == title and a.get('media_artist') and a.get('media_title') %}"
+          " and a.get('media_album_name') == stationMatch and a.get('media_artist') and a.get('media_title') %}"
             "{% set pair = [a.media_title,a.media_artist] %}"
             "{% if match.track and match.track != pair %}{% set match.conflict = true %}{% endif %}"
             "{% set match.track = pair %}"
           "{% endif %}"
         "{% endfor %}"
-        "{% if match.track and not match.conflict %}{% set local = true %}{% set station = title %}{% set title,artist = match.track %}{% endif %}"
+        "{% if match.track and not match.conflict %}{% if not station %}{% set local = true %}{% endif %}{% set station = stationMatch %}{% set title,artist = match.track %}{% endif %}"
       "{% endif %}"
       "{% set ns.r = ns.r + [(state_attr(e,'friendly_name') or e)|string|replace('|',' ')|replace(';',' ')|truncate(15,true,'') ~ '|'"
       " ~ title|string|replace('|',' ')|replace(';',' ')|truncate(47,true,'') ~ '|'"
