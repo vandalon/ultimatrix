@@ -85,12 +85,16 @@
 std::atomic<uint32_t> memoryAllocationFailures{0};
 static bool displayReady = false;
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
-// Rotation setting 4 = automatic: the Matrix Portal S3's accelerometer picks it (lib/core/AutoRotate.h); without the sensor it stays upright
+// Rotation setting 4 = automatic: the Matrix Portal S3's accelerometer picks it (lib/core/AutoRotate.h).
 static uint8_t autoRotationNow = 0;
+static autorot::BootRotation bootRotation;
+constexpr uint32_t kBootPoseWaitMs = 160;
+static void serviceRotation(uint32_t now);
 static uint8_t shownRotation(uint8_t saved) {
   if (autorot::trial.holding()) return autorot::trial.picture;
   if (autorot::trial.stage == autorot::Calibration::Live) return autoRotationNow;
-  return saved == 4 ? (autorot::present() ? autoRotationNow : 0) : saved;
+  if (saved == 4 || (saved == 0 && bootRotation.saved != autorot::BootRotation::Unknown && !Settings::getInstance()->rotationChosen)) return autoRotationNow;
+  return saved;
 }
 #else
 static uint8_t shownRotation(uint8_t saved) { return saved; }
@@ -381,6 +385,11 @@ static void plotDithered(Adafruit_GFX &gfx, int x, int y, uint16_t r, uint16_t g
 
 static void drawBoot(boot::Kind kind, const char *text = "") {
   uint32_t now = millis();
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  serviceRotation(now);  // Also runs while setup waits for the logo and Wi-Fi.
+  const auto &s = *Settings::getInstance();
+  if ((s.rotation == 4 || (s.rotation == 0 && !s.rotationChosen)) && !autorot::state().hasHeading && now - bootAt < kBootPoseWaitMs) return;
+#endif
   if (kind != bootKind) { bootKind = kind; bootSince = now; consoleLog("[Boot] screen %u at %u ms\n", (unsigned)kind, (unsigned)now); }
   if (bootScreen.update(*display, kind, now - bootSince, text)) display->flipDMABuffer();
 }
@@ -2699,7 +2708,7 @@ static void nvsEraseKeys(const char *name, const char *const *keys, size_t count
 // Every key any face stores in the "ultimatrix" namespace (all faces, as settings survive a face switch).
 // Anything else there is left over from older firmware. Add a key here when the code starts storing a new one.
 static const char *const kKnownKeys[] = {
-  "usagePing", "pingDay", "rotCal", "rotRef", "rotAxes", "rotSet", "welcomeHidden", "welcomePending", "onboarded", "setupWifi", "setupRefresh", "adminPin",                       // main.cpp
+  "usagePing", "pingDay", "rotCal", "rotRef", "rotAxes", "rotPodAxes", "rotBoot", "rotSet", "welcomeHidden", "welcomePending", "onboarded", "setupWifi", "setupRefresh", "adminPin",                       // main.cpp
   "settingsV2", "clockName", "mdnsUseName", "anyHost", "accessScope", "autoUpdate", "wifiHidden", "wifiNets", "f1Chequers", "nightClock", "nightBin", "ldrAvg", "dither", "birthdays", "sports", "sportsLog", "pongBg", "beatSt", "binOpt", "binCfg", "nbaTeams", "nbaTab", "nbaIdle", "nbaLive", "nbaExtra", "mlbTeams", "mlbTab", "mlbIdle", "mlbLive", "mlbExtra", "mlbHrs", "mlbMin", "nflTeams", "nflTab", "nflIdle", "nflLive", "nflExtra", "nflHrs", "nflMin", "radUnits", "radAirp", "locMan", "wifiLoc", "locWifi", "locNet", "radMin", "radMax", "radCustom", "pongSp", "pongLv", "pongDt", "pongDy", "arcHrs", "arcMin", "arcPts", "tetSt", "tetLv", "tetRnd",                        // Settings.cpp
   "mqOn", "mqCam", "mqHost", "mqPort", "mqUser", "mqPass",                                                                 // Mqtt.cpp
   "wledS", "wledP", "wledT", "searchId", "searchTok",                                                                                    // WledState.cpp
@@ -2786,13 +2795,22 @@ static void endRotationPreview() {
   auto &t = autorot::trial;
   if (t.stage == autorot::Calibration::Live) autoRotationNow = autorot::apply(t.original, autorot::state().gravity);
   t = {};
+  faceswap::blockUntilReleased();
   invalidateRotationFrame();
   applyDisplayRotation(shownRotation(Settings::getInstance()->rotation));
 }
 
-static bool storeRotation(const autorot::Axes &axes) {
+// Both calibration and pod mapping share one atomic NVS record.
+struct RotationPod { autorot::Axes axes; faceswap::Mount mount; };
+static bool storeRotation(const autorot::Axes &axes, const faceswap::Mount *chosen = nullptr) {
   Preferences p;
-  const bool saved = p.begin("ultimatrix", false) && cacheblob::put(p, "rotAxes", axes, 1);
+  const faceswap::Mount mount = chosen ? *chosen : faceswap::mount();
+  const bool begun = p.begin("ultimatrix", false);
+  bool saved = false;
+  if (begun) {
+    if (mount.valid()) { const RotationPod value{axes, mount}; saved = cacheblob::put(p, "rotPodAxes", value, 1); }
+    else saved = cacheblob::put(p, "rotAxes", axes, 1);
+  }
   p.end();
   return saved;
 }
@@ -2800,6 +2818,11 @@ static bool storeRotation(const autorot::Axes &axes) {
 // A valid new calibration wins, then either older key. The type check also
 // distinguishes an explicitly saved zero from a missing or damaged key.
 static autorot::Axes loadRotationAxes(Preferences &p) {
+  RotationPod combined{};
+  if (cacheblob::get(p, "rotPodAxes", combined, 1) && combined.axes.valid() && combined.mount.valid()) {
+    faceswap::mount() = combined.mount;
+    return combined.axes;
+  }
   autorot::Axes axes;
   if (cacheblob::get(p, "rotAxes", axes, 1) && axes.valid()) return axes;
   if (p.getType("rotRef") == PT_U16) {
@@ -2811,6 +2834,61 @@ static autorot::Axes loadRotationAxes(Preferences &p) {
     return autorot::legacyAxes(legacy, false);
   }
   return autorot::kFactoryAxes;
+}
+
+static void serviceRotation(uint32_t now) {
+  auto &settings = *Settings::getInstance();
+  if (autorot::detect(now)) {
+    autoRotationNow = autorot::state().current;
+    if (!settings.rotationChosen && settings.rotation == 0) { settings.rotation = 4; settings.rotationBaseline = 4; }
+    consoleLog("[Rotate] accelerometer ready\n");
+  }
+  if (autorot::trial.expired(now)) endRotationPreview();
+  auto &trial = autorot::trial;
+  if (trial.stage == autorot::Calibration::Pod && trial.podSide < 4 && !trial.podPin) {
+    // Release first, then hold exactly one button. Simultaneous/old presses do not teach a pin.
+    const bool a = digitalRead(faceswap::kUp) == LOW, b = digitalRead(faceswap::kDown) == LOW;
+    if (!trial.ready(now) || trial.first.dot(trial.last.unit()) < 0.94f || a == b) {
+      trial.buttonCandidate = 0;
+      if (!a && !b && trial.ready(now) && trial.first.dot(trial.last.unit()) >= 0.94f) {
+        if (!trial.buttonSince) trial.buttonSince = now;
+        if (now - trial.buttonSince >= 80) trial.buttonsReleased = true;
+      } else { trial.buttonSince = 0; trial.buttonsReleased = false; }
+    } else if (trial.buttonsReleased) {
+      const uint8_t pin = a ? faceswap::kUp : faceswap::kDown;
+      if (trial.buttonCandidate != pin) { trial.buttonCandidate = pin; trial.buttonSince = now; }
+      else if (now - trial.buttonSince >= 80) trial.podPin = pin;
+    }
+  }
+  if ((settings.rotation == 4 || autorot::trial.stage != autorot::Calibration::Idle) && autorot::present()) {
+    autoRotationNow = autorot::poll(now);
+    applyDisplayRotation(shownRotation(settings.rotation));
+  }
+}
+
+static void rememberBootRotation(uint32_t now) {
+  const auto &s = autorot::state();
+  if (Settings::getInstance()->rotation != 4 || autorot::trial.stage != autorot::Calibration::Idle ||
+      !s.hasHeading || !s.sampleOk || now - s.lastRead >= 150 || autoRotationNow == bootRotation.saved ||
+      firmwareUpdating || restartAt) {
+    bootRotation.reset();
+    return;
+  }
+  static uint32_t evaluatedSample = 0;
+  if (s.lastRead == evaluatedSample) return;
+  evaluatedSample = s.lastRead;
+  // Require the raw reading to agree with the displayed angle so hysteresis,
+  // near-flat positions and failed samples cannot make a temporary pose stick.
+  if (!autorot::usableHeading(s)) { bootRotation.reset(); return; }
+  const float angle = s.axes.angle(s.measured);
+  const uint8_t confirmed = fabsf(autorot::angleDiff(angle, autoRotationNow * autorot::kQuarterTurn)) <= 25
+      ? autoRotationNow : autorot::BootRotation::Unknown;
+  if (!bootRotation.ready(now, confirmed, s.lastRead)) return;
+  Preferences p;
+  if (p.begin("ultimatrix", false)) {
+    if (cacheblob::put(p, "rotBoot", confirmed, 1)) bootRotation.saved = confirmed;
+    p.end();
+  }
 }
 
 static void rotationCalibration() {
@@ -2849,7 +2927,24 @@ static void rotationCalibration() {
       server.send(409, "text/plain", "Calibration expired or belongs to another page. Start again."); return;
     }
     if (step == "cancel") { endRotationPreview(); server.send(204); return; }
-    if (step == "turn" && (t.stage == Calibration::First || (t.stage == Calibration::Side && autorot::kTurns == 1))) {
+    if (step == "pod" && t.stage == Calibration::Pod) {
+      const String value = server.arg("side");
+      if (value != "0" && value != "1" && value != "2" && value != "3") { server.send(400, "text/plain", "Choose the side with the buttons."); return; }
+      t.podSide = value.toInt();
+      t.podSkipped = false;
+      t.podPin = t.buttonCandidate = 0;
+      t.buttonSince = 0;
+      t.buttonsReleased = false;
+    } else if ((step == "pod-confirm" || step == "pod-skip") && t.stage == Calibration::Pod) {
+      if (!t.ready(now) || t.first.dot(t.last.unit()) < 0.94f ||
+          (step == "pod-confirm" && (!t.podPin || digitalRead(faceswap::kUp) == LOW || digitalRead(faceswap::kDown) == LOW))) {
+        server.send(422, "text/plain", "Keep the clock upright and release both buttons after pressing the requested button."); return;
+      }
+      t.podSkipped = step == "pod-skip";
+      t.stage = Calibration::Side;
+      t.drawn = false;
+      if (autorot::kTurns == 1) t.picture = (t.base + 3) % 4;
+    } else if (step == "turn" && (t.stage == Calibration::First || (t.stage == Calibration::Side && autorot::kTurns == 1))) {
       t.turn();
     } else if ((step == "first" && t.stage == Calibration::First) || (step == "preview" && t.stage == Calibration::Side) ||
                ((step == "confirm" || step == "flip" || step == "save") && t.stage == Calibration::Live)) {
@@ -2860,9 +2955,8 @@ static void rotationCalibration() {
         t.first = t.last.unit();
         t.base = t.picture;
         t.edgeRotation = t.picture;  // Keep the original top edge fixed even if the calibration is corrected.
-        t.stage = Calibration::Side;
+        t.stage = Calibration::Pod;
         t.drawn = false;  // The edge mark must also appear when the picture did not turn.
-        if (autorot::kTurns == 1) t.picture = (t.base + 3) % 4;
       } else if (step == "preview") {
         autorot::Axes axes;
         if (!t.makeAxes(t.last.unit(), axes)) {
@@ -2889,10 +2983,13 @@ static void rotationCalibration() {
           if (Settings::getInstance()->rotation != 4) {
             endRotationPreview(); server.send(409, "text/plain", "Automatic was not saved. Choose it and try again."); return;
           }
-          if (!storeRotation(s.axes)) {
+          const faceswap::Mount mount{t.podSide, t.edgeRotation, t.podPin, 0};
+          if ((!t.podSkipped && !mount.valid()) || !storeRotation(s.axes, t.podSkipped ? nullptr : &mount)) {
             endRotationPreview(); server.send(500, "text/plain", "Could not save. Previous calibration restored."); return;
           }
+          if (!t.podSkipped) faceswap::mount() = mount;
           t = {};
+          faceswap::blockUntilReleased();
           invalidateRotationFrame();
           server.send(204); return;
         } else {
@@ -2905,11 +3002,12 @@ static void rotationCalibration() {
   }
   t.touched = now;
   applyDisplayRotation(shownRotation(Settings::getInstance()->rotation));
-  char reply[240];
-  snprintf(reply, sizeof(reply), R"({"session":"%s","stage":%d,"display":%d,"xyz":[%d,%d,%d],"sensor":%d,"seen":%d,"pose":%d,"wanted":%d,"ready":%s})",
+  char reply[280];
+  snprintf(reply, sizeof(reply), R"({"session":"%s","stage":%d,"display":%d,"xyz":[%d,%d,%d],"sensor":%d,"seen":%d,"pose":%d,"wanted":%d,"ready":%s,"podSide":%d,"podLearned":%s})",
            t.id, (int)t.stage, display->getRotation() * 90, (int)lroundf(t.last.x * 1000), (int)lroundf(t.last.y * 1000),
            (int)lroundf(t.last.z * 1000), !t.answered ? 0 : t.steady(now) ? 2 : 1, t.seen,
-           (int)t.pose(now, display->getRotation()), t.stage == Calibration::Live ? (int)t.wanted() : 0, t.ready(now) ? "true" : "false");
+           (int)t.pose(now, display->getRotation()), t.stage == Calibration::Live ? (int)t.wanted() : 0, t.ready(now) ? "true" : "false",
+           t.podSide, t.podPin ? "true" : "false");
   server.send(200, "application/json", reply);
 }
 #endif
@@ -2920,6 +3018,11 @@ void setup() {
   gamepad::boot();
 #endif
   heap_caps_register_failed_alloc_callback(allocationFailed);
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  // Begin the probe and configuration before the other startup work. The
+  // sensor settles in parallel and is read when setup has a frame to show.
+  for (int i = 0; i < 3; ++i) autorot::detect(millis());
+#endif
   telnet.setWatcher(telnetWatch);
   telnet.setFilter([](IPAddress ip) { return accessAllowed(ip, Settings::getInstance()->accessScope); });
   if (FirmwareUpdate::takeScheduled(scheduledMode, sizeof(scheduledMode))) { firmwareUpdating = true; scheduledSince = millis(); bootWasScheduled = true; updateOnly = true; }  // keeps the feeds off until the update has run
@@ -2955,11 +3058,16 @@ void setup() {
   {
     Preferences p;
     if (p.begin("ultimatrix", true)) {
-      autorot::state().axes = loadRotationAxes(p);
+      auto &rotation = autorot::state();
+      rotation.axes = loadRotationAxes(p);
+      uint8_t cached;
+      if (cacheblob::get(p, "rotBoot", cached, 1) && autorot::BootRotation::supported(cached)) {
+        bootRotation.saved = autoRotationNow = cached;
+        rotation.current = cached;
+      }
       p.end();
     }
   }
-  autorot::detect(millis());  // Start detection now. The main loop finishes it after the sensor settles.
   faceswap::begin();
 #endif
   HUB75_I2S_CFG panel(layout::width, layout::height, 1);
@@ -3340,17 +3448,8 @@ void loop() {
   if (!displayReady) { delay(50); return; }
   uint32_t now = millis();
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
-  if (autorot::detect(now)) {
-    autoRotationNow = autorot::state().current;
-    auto &st = *Settings::getInstance();
-    if (!st.rotationChosen && st.rotation == 0) { st.rotation = 4; st.rotationBaseline = 4; }
-    consoleLog("[Rotate] accelerometer ready\n");
-  }
-  if (autorot::trial.expired(now)) endRotationPreview();
-  if ((Settings::getInstance()->rotation == 4 || autorot::trial.stage != autorot::Calibration::Idle) && autorot::present()) {
-    autoRotationNow = autorot::poll(now);
-    applyDisplayRotation(shownRotation(Settings::getInstance()->rotation));
-  }
+  serviceRotation(now);
+  rememberBootRotation(now);
 #endif
   if (WiFi.status() == WL_CONNECTED && !portalActive && !welcomeMode && !updateOnly) {
     auto &s = *Settings::getInstance();
@@ -3497,7 +3596,7 @@ void loop() {
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
       // The board's two buttons choose another face; only with a network (the face is a download) and not during a game played from a phone
       if (autorot::trial.stage == autorot::Calibration::Idle && !portalActive && !welcomeMode && !playing(now) && (faceswap::active() || WiFi.status() == WL_CONNECTED))
-        faceswap::poll(now, UM_MODE_ID, {swapInstall, swapProgress}, shownRotation(Settings::getInstance()->rotation) >= 2);  // rotation 2 and 3: the buttons are the other way round on the picture
+        faceswap::poll(now, UM_MODE_ID, {swapInstall, swapProgress}, display->getRotation());
       if (swapShown && !faceswap::active()) { swapShown = false; nightClock.reset(); face->invalidate(); }  // whatever comes back draws itself anew
       if (autorot::trial.stage != autorot::Calibration::Idle) {
 #ifdef UM_WLED_OVERLAY

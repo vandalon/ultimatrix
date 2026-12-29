@@ -402,7 +402,11 @@ void Clockface::fillHome(Frame &frame) const {
   for (int i = 0; i < ha::kIcons; i++) {
     const ha::Slot &slot = config.icons[i];
     frame.icon[i] = (slotUsable(slot, false) || ha::hasIconEntity(i)) ? smallIconOf(slot.type) : (uint8_t)SI_NONE;
-    const bool lit = (_now.iconOk >> i & 1) && _now.iconCount[i] > 0;
+    if (slot.type == ha::ICON_OFFLINE && slot.autoMode) {
+      if (_devicesValid) { frame.iconOk |= 1U << i; frame.iconCount[i] = _devices.autoOffline[i]; }
+      else { frame.iconOk &= ~(1U << i); frame.iconCount[i] = 0; }
+    }
+    const bool lit = (frame.iconOk >> i & 1) && frame.iconCount[i] > 0;
     frame.iconTone[i] = lit ? litTone(slot.type) : (uint8_t)T_DIM;
   }
 }
@@ -804,7 +808,7 @@ void Clockface::update() {
     }
   }
   if (!_media.count && !_sliding && !_drawn.art) ha::media::release();
-  if (ha::devices::version() != _devicesSeen) { _devicesSince = now; _devicesSeen = ha::devices::version(); ha::devices::snapshot(_devices); }
+  if (ha::devices::version() != _devicesSeen) { _devicesSince = now; _devicesSeen = ha::devices::version(); _devicesValid = ha::devices::snapshot(_devices); }
 
   uint8_t pages[4];
   const int count = pagesAvailable(pages);

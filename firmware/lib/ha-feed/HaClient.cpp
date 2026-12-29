@@ -20,7 +20,8 @@
 
 namespace {
 
-constexpr size_t kTemplateMax = 9000;  // the template and the message around it, on the heap only while they are sent
+constexpr size_t kTemplateMax = 9000;
+constexpr size_t kDevicesTemplateMax = 14000;  // the template and the message around it, on the heap only while they are sent
 constexpr size_t kMessageMax = 4096;    // a received message. The Energy dashboard's answer is longer but only its first part is read; history is asked for one statistic at a time
 constexpr uint32_t kPingEveryMs = 25000, kSilenceMs = 75000, kStatisticsEveryMs = 60000, kHistoryEveryMs = 600000;
 
@@ -222,6 +223,7 @@ void HaClient::run() {
       set(IDLE, "Waiting for Wi-Fi");
     } else if (!rejected) {
       const bool ended = session(version);
+      ha::devices::clear();
       ha::media::clear();  // the Now playing page must not outlive the connection that said something was playing
       if (ended) pause = 3000;
       else {
@@ -455,11 +457,21 @@ bool HaClient::session(uint32_t version) {
       else { mediaId = 0; ha::media::clear(); }
     }
     devicesId = 0;
-    if (config->pages & ha::PAGE_DEVICES) {
+    ha::devices::clear();
+    if ((config->pages & ha::PAGE_DEVICES) || ha::devices::needsAutoOffline(*config)) {
+      // Only a configured automatic icon can need room for long exclusion lists.
+      size_t devicesMax = kTemplateMax;
+      for (int i = 0; i < ha::kIcons; ++i)
+        if (config->icons[i].type == ha::ICON_OFFLINE && config->icons[i].autoMode && ha::hasIconEntity(i)) devicesMax = kDevicesTemplateMax;
+      if (devicesMax > kTemplateMax) {
+        body.reset();
+        body.reset(new (std::nothrow) char[devicesMax + 120]);
+        if (!body) { set(FAILED, "Out of memory"); return false; }
+      }
       devicesId = ++lastId;
       at = snprintf(head, sizeof(head), "{\"id\":%u,\"type\":\"render_template\",\"template\":\"", (unsigned)devicesId);
       memcpy(body.get(), head, at);
-      built = ha::devices::buildTemplate(body.get() + at, kTemplateMax);
+      built = ha::devices::buildTemplate(*config, body.get() + at, devicesMax);
       if (built) { at += built; memcpy(body.get() + at, "\"}", 3); socket.text(body.get(), at + 2); }
       else devicesId = 0;
     }
@@ -963,8 +975,8 @@ bool HaClient::session(uint32_t version) {
         std::unique_ptr<ha::devices::Snapshot> found(new (std::nothrow) ha::devices::Snapshot);
         if (line && found) {
           ha::media::unescape(result + 10, line.get(), ha::devices::kLowPool + ha::devices::kOfflinePool + 100);
-          ha::devices::parseResult(line.get(), *found);
-          ha::devices::publish(*found);
+          if (ha::devices::parseResult(line.get(), *found)) ha::devices::publish(*found);
+          else ha::devices::clear();
         }
       }
     } else if (typeIs(text, "event") && templateId && (uint32_t)idOf(text) == templateId) {

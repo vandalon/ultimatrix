@@ -9,7 +9,7 @@
 
 // The Devices page: the names of the devices with a low battery (20% or less, or a battery sensor that says low) and of the
 // devices that are offline. Home Assistant renders a small template of its own (HaClient subscribes to it) whose result
-// is "name;name~name;name": low batteries, then offline devices.
+// is "count,count,...|name;name~name;name": automatic icon counts, low batteries, then offline devices.
 namespace ha {
 namespace devices {
 
@@ -18,6 +18,7 @@ constexpr int kName = 25, kLowPool = 300, kOfflinePool = 1100;  // characters pe
 struct Snapshot {
   char low[kLowPool], offline[kOfflinePool];
   uint8_t lowShown, offlineShown;     // names kept (the ones that fit the pool)
+  uint8_t autoOffline[kIcons];       // per-icon totals, after its excluded entities
   uint8_t lowTotal, offlineTotal;     // devices found
 };
 
@@ -25,8 +26,10 @@ struct Snapshot {
 bool nameAt(const char *pool, int k, char *out, size_t size);
 
 // The template; returns its length, 0 when it does not fit
-size_t buildTemplate(char *out, size_t capacity);
-void parseResult(const char *text, Snapshot &out);
+size_t buildTemplate(const Config &config, char *out, size_t capacity);
+bool needsAutoOffline(const Config &config);
+void clear();
+bool parseResult(const char *text, Snapshot &out);
 
 void publish(const Snapshot &snapshot);   // from the Home Assistant task
 bool snapshot(Snapshot &out);             // false until a result has arrived

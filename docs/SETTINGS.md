@@ -6,7 +6,7 @@ Open the clock's address from a phone or computer on the same network. Most chan
 
 The page has controls for brightness, rotation (on an ESP32-S3 clock with the accelerometer, also **Automatic**, which is the default there; a 64x32 panel offers only 0° and 180°; see [Automatic rotation](HARDWARE.md#automatic-rotation-esp32-s3)), time format, timezone, time server, the location (it shows the location in use and where it comes from, and you can set your own latitude and longitude) and the current face. Sports faces add page timing and favourites. Words adds language and transition choices. Radar adds the range limits, speed unit and airports. Mario and Luigi add the world picker and the Play yourself card. Pac-Man, Space Invaders and Pong add their colour and game controls and the Play yourself card (see [Playable games](FACES.md#playable-games)).
 
-New S3 installs use a default rotation calibration. If the board is mounted differently and the picture turns the wrong way, [calibrate the display](#calibrate-the-display). Existing valid calibrations are kept.
+New S3 installs use a default rotation calibration. If the board is mounted differently and the picture turns the wrong way, [calibrate the display](#calibrate-the-display). Existing valid calibrations are kept. Automatic reads the sensor during startup and uses the last steady orientation while waiting for a usable reading.
 
 **Tetris** defaults to **Falling digits** with **Digit pieces** set to **Random**. Choose **Always the same** to reuse the original piece layouts. Changing the option restarts the digit animation. In **Game** style, computer difficulty is 1 to 9 (default 6).
 
@@ -50,7 +50,7 @@ The settings page uses the HTTP API for display, updates, sports switching, Canv
 
 Choose **Automatic** under **Display orientation**, then press **Calibrate** to open the calibration window. If the motion sensor is still being detected, the page shows its status and makes calibration available as soon as the sensor responds. A blue arrow and a yellow bar temporarily replace the clock face. Keep the screen vertical. The arrow should point at the ceiling with the bar below it. Wait for **Steady** at each position.
 
-1. Stand the clock upright facing you. Use **Turn arrow** until the arrow points up, then press **Arrow points up**. A pink mark now appears on the original top edge and stays on that edge.
+1. Stand the clock upright facing you. Use **Turn arrow** until the arrow points up, then press **Arrow points up**. A pink mark appears on the original top edge and stays there. Choose which side has the button pod. Release both buttons, press and hold the upper button if they are stacked or the left button if they are side by side, then release it. When the page recognises the button, press **Continue**. If the buttons are inaccessible, choose **Skip buttons** to retain the current mapping.
 2. Turn the whole clock 90° clockwise so the pink edge moves to the right. Hold it there.
    - **64×64** — If the arrow points down, press **Arrow points down — flip 180°** once. When it points up, press **Start live preview**.
    - **64×32** — The arrow stays sideways for this measurement. Press **Start live preview**.
@@ -60,7 +60,7 @@ Choose **Automatic** under **Display orientation**, then press **Calibrate** to 
 
    If the arrow points down, press **Arrow points down — flip 180°**. This corrects that position and its opposite. Recheck the positions requested on the page. Back in the starting position, press **Arrow points up — save** only if the arrow points up.
 
-**Cancel** or Escape closes the window and restores the previous calibration. The preview also stops after 15 seconds without contact with the page or after three minutes in total. Only one page can calibrate the clock at a time. If the picture looks wrong, cancel and repeat the measurements. See [sensor readings and mounting](HARDWARE.md#automatic-rotation-esp32-s3).
+The button position and rotation are saved together only at the final confirmation. **Cancel** or Escape closes the window and restores the previous calibration and button mapping. The preview also stops after 15 seconds without contact with the page or after three minutes in total. Only one page can calibrate the clock at a time. If the picture looks wrong, cancel and repeat the measurements. See [sensor readings and mounting](HARDWARE.md#automatic-rotation-esp32-s3).
 
 ## Display quality
 

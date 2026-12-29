@@ -298,6 +298,10 @@ paths:
         restores the previous calibration. Session actions never change the orientation setting.
 
         1. Hold upright. Use `turn` to turn the picture 90° (180° on 64x32). Confirm with `first`.
+           In stage 4, send `pod` with the side (0 top, 1 right, 2 bottom, 3 left).
+           Release both physical buttons, press and hold the upper button for a vertical pair or the
+           left button for a horizontal pair, then release it. After `podLearned` is true, send
+           `pod-confirm` while the clock is still upright. Alternatively send `pod-skip` to retain the current button mapping. No button or calibration is saved yet.
         2. Facing the screen, turn the panel 90° clockwise. On 64x64, `turn` now swaps the two side orientations.
            Send `preview` when the picture is upright. On 64x32 leave the picture sideways.
            Both readings must be steady, 0.8–1.2 g, and 70°–110° apart.
@@ -307,7 +311,7 @@ paths:
            Pass that pose with `confirm` for each non-upright position. If the arrow points down,
            use `flip` instead to correct the current and opposite positions together and clear
            their confirmations. Follow `wanted` to recheck. Confirm upright with `save` while
-           Automatic is selected. Only this last action persists the session calibration.
+           Automatic is selected. Only this last action persists the session calibration and pod mapping together.
 
         A request with no body and no parameters outside a session retains the original
         one-position behavior. It saves upright within the existing plane and keeps its direction.
@@ -318,7 +322,8 @@ paths:
               type: object
               required: [step]
               properties:
-                step: { type: string, enum: [begin, first, turn, preview, status, confirm, flip, save, cancel] }
+                step: { type: string, enum: [begin, first, pod, pod-confirm, pod-skip, turn, preview, status, confirm, flip, save, cancel] }
+                side: { type: integer, enum: [0, 1, 2, 3], description: 'Required for pod. Button pod position while facing the upright clock, top/right/bottom/left.' }
                 pose: { type: integer, enum: [1, 2, 4, 8], description: 'Required for confirm, flip and save. Must match the steady requested pose.' }
                 session: { type: string, description: '16 hexadecimal characters returned by begin. Required after begin.' }
       responses:
@@ -328,10 +333,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [session, stage, display, xyz, sensor, seen, pose, wanted, ready]
+                required: [session, stage, display, xyz, sensor, seen, pose, wanted, ready, podSide, podLearned]
                 properties:
                   session: { type: string, pattern: '^[0-9a-f]{16}$' }
-                  stage: { type: integer, enum: [1, 2, 3], description: '1 upright, 2 quarter turn, 3 live preview' }
+                  stage: { type: integer, enum: [1, 2, 3, 4], description: '1 upright, 4 pod and button, 2 quarter turn, 3 live preview' }
+                  podSide: { type: integer, enum: [0, 1, 2, 3, 255], description: 'Pod side, or 255 before selection.' }
+                  podLearned: { type: boolean, description: 'A fresh single button press was recognised for the chosen pod side.' }
                   display: { type: integer, enum: [0, 90, 180, 270], description: 'Applied rotation in degrees. Only 0 and 180 on 64x32.' }
                   xyz: { type: array, minItems: 3, maxItems: 3, items: { type: integer }, description: 'Last X/Y/Z reading in mg. Ignore when sensor is 0.' }
                   sensor: { type: integer, enum: [0, 1, 2], description: '0 no reading, 1 unsettled, 2 steady' }
@@ -640,7 +647,7 @@ paths:
       tags: [Integrations]
       summary: Save the Home Assistant configuration
       description: |
-        Known form fields: `host`, `port`, `tls`, `token` (write-only), `clearToken`, `pages`, `phono`, `noinfo`, `coverFirst` (1: a radio station shows the song's album art when there is one, the station logo otherwise; 0, the default: the station logo first),
+        Known form fields: `host`, `port`, `tls`, `token` (write-only), `clearToken`, `pages`, `phono`, `noinfo`, `coverFirst` (1: a radio station shows the song's album art when there is one, the station logo otherwise; 0, the default: the station logo first. With `coverFirst=1` and online art enabled in `pages` (bit 32), the clock searches by artist and title before using the radio player picture),
         `thin`, `weeks`, `order`, `pageSecs`, `export`, `gridImportPositive`, `batteryDischargePositive`,
         `weather`, `doorbell`, `doorbellFlags`, `washerEntity`, `washerFlags`, and the tile, icon, energy and
         media-player entity fields the page sends. Invalid values answer `400`; a full settings storage `500`.
@@ -1264,7 +1271,7 @@ components:
         mdnsUseName: { type: boolean, description: 'Use a hostname-safe version of `clockName` as the network address (for example `living-room-clock.local`) instead of `ultimatrix.local`. Several clocks add their MAC suffix automatically' }
         clockName: { type: string, description: 'Name of this clock. Used for MQTT, WLED, Home Assistant and the network address. Up to 48 characters' }
         brightness: { type: integer, minimum: 1, maximum: 255, description: 'Panel brightness, 1 (dimmest) to 255. Ignored while `autoBrightness` follows the light sensor, which then uses it as the top of its range' }
-        rotation: { type: integer, minimum: 0, maximum: 4, default: 0, description: 'Display orientation: 0 upright, 1 right 90°, 2 upside down 180°, 3 left 270°, 4 automatic (ESP32-S3 with the accelerometer only: the clock turns the picture with the board). When `rotationSensor` is false, 4 is accepted only if it is already the clock’s choice. On a 64x32 panel (`panelRows` 32) only 0, 2 and 4 are accepted. A saved 1 or 3 from a 64x64 build starts as 0. The default is 0, but a clock with the accelerometer that never had an orientation chosen starts as 4 (automatic); once any other value is saved the clock keeps it. New S3 installs use a measured default calibration; saved valid calibrations take priority' }
+        rotation: { type: integer, minimum: 0, maximum: 4, default: 0, description: 'Display orientation: 0 upright, 1 right 90°, 2 upside down 180°, 3 left 270°, 4 automatic (ESP32-S3 with the accelerometer only: the clock turns the picture with the board). When `rotationSensor` is false, 4 is accepted only if it is already the clock’s choice. On a 64x32 panel (`panelRows` 32) only 0, 2 and 4 are accepted. A saved 1 or 3 from a 64x64 build starts as 0. The default is 0, but a clock with the accelerometer that never had an orientation chosen starts as 4 (automatic); once any other value is saved the clock keeps it. New S3 installs use a measured default calibration; saved valid calibrations take priority. While waiting for a usable sensor reading, Automatic uses the last saved steady orientation or upright if none was saved' }
         rotationSensor: { type: boolean, readOnly: true, description: 'ESP32-S3 only. True once the accelerometer has provided a reading and Automatic and calibration are available. Can become true after startup. Absent on classic ESP32' }
         rotationSensorPending: { type: boolean, readOnly: true, description: 'ESP32-S3 only. True while the initial detection attempts are in progress. If both sensor flags are false, the clock will still retry in the background. Absent on classic ESP32' }
         use24h: { type: integer, enum: [0, 1], description: 'Time format. 1 = 24-hour, 0 = 12-hour (the status JSON reports it as a boolean, true = 24-hour)' }

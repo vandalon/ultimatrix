@@ -168,9 +168,9 @@ Notes:
 The Adafruit Matrix Portal S3 has two buttons, UP (GPIO 6) and DOWN (GPIO 7). With them you install another face at the clock itself, without the settings page. The clock must be on your Wi-Fi network, because it downloads the face.
 
 1. Press UP or DOWN. The panel shows the name of a face. Each press shows the next or the previous face. The face that runs now is not in the list.
-2. Wait 3 seconds. The panel asks what to do.
-3. Press UP to install the face. The panel shows the progress, and the clock restarts into the new face.
-4. Press DOWN to go back to the list.
+2. Wait 3 seconds. After calibrating the pod position, the arrows match the buttons relative to the picture. Older calibrations keep the previous mapping until recalibrated.
+3. Press the upper button, or the left button when they are side by side, to install. The panel shows the progress and restarts into the new face.
+4. Press the lower button, or the right button when they are side by side, to go back to the list. If you turn the picture while holding a button, release both buttons before choosing again.
 
 If you press nothing for 15 seconds, the clock comes back and nothing changes. After 2 seconds a line at the bottom shows how much time is left. The install is the same signed install as on the settings page. A classic ESP32 board has no such buttons, so this is not there.
 
@@ -178,13 +178,13 @@ If you press nothing for 15 seconds, the clock comes back and nothing changes. A
 
 The Adafruit Matrix Portal S3 has an LIS3DH accelerometer (a motion sensor) on its I2C bus: SDA is GPIO 16, SCL is GPIO 17 and the address is 0x19. The HUB75 socket uses none of these pins, and the clock uses them for nothing else.
 
-The S3 checks for the sensor at startup and retries if it does not respond. After three failed attempts it checks again every ten seconds. Settings shows the detection status and offers **Automatic** and calibration when the sensor is ready. A clock already set to Automatic stays upright while the sensor is unavailable and resumes automatic rotation when it responds. Classic ESP32 boards do not offer Automatic.
+The S3 checks for the sensor at startup and retries if it does not respond. After three failed attempts it checks again every ten seconds. Settings shows the detection status and offers **Automatic** and calibration when the sensor is ready. A clock already set to Automatic uses its last steady orientation while the sensor is unavailable (upright if none was saved). A fresh reading takes over as soon as the clock can tell which way the panel is facing. Classic ESP32 boards do not offer Automatic.
 
 Automatic is the default on a clock with the sensor. A new install uses it. A clock that never had an orientation chosen also switches to it at the next start, which includes a clock that kept the old default of 0. If you chose 90, 180 or 270 before, the clock keeps your choice. If you choose 0 (or any other value) yourself, the clock remembers that you chose and does not switch back to Automatic.
 
-In Automatic mode the clock reads the sensor 20 times a second, smooths the reading and ignores it while the clock lies flat. It keeps the current orientation until gravity points more than 60 degrees away from it. The picture turns about half a second after the clock does, so a bump does not flip it. The clock reads the sensor again at every start, so it comes up the right way round.
+In Automatic mode the clock reads the sensor 20 times a second, smooths the reading and ignores it while the clock lies flat. It keeps the current orientation until gravity points more than 60 degrees away from it. The picture turns about half a second after the clock does, so a bump does not flip it. At startup the clock starts the sensor before drawing. It waits briefly for a usable reading so the boot screen can start in the right orientation even if the clock was turned with the power off. It only saves a changed automatic orientation after ten seconds of steady readings. Manual settings and calibration previews never update that saved pose.
 
-The two buttons of the Matrix Portal S3 follow the picture. When the picture is upside down (180), the buttons swap, so the button that is nearer the top of the picture is still UP. For 270 the buttons swap as well and for 90 they do not, because the two buttons then lie side by side on the picture and UP is the one on the left. The 90 and 270 case is not tested on a clock.
+The [face picker buttons](#choose-a-face-with-the-buttons-esp32-s3) follow the displayed picture in both manual and automatic orientation after the calibration records where the pod sits and learns one physical button. Existing calibrations keep their previous button mapping until recalibrated.
 
 New S3 installs use a calibration measured on a Matrix Portal S3. An existing valid calibration takes priority, including older calibrations. If the board is mounted differently and the picture turns the wrong way, choose **Automatic** and follow [the three calibration steps](SETTINGS.md#calibrate-the-display). The clock pairs two gravity readings with the picture orientations you choose on the panel. The two readings define the panel plane even if the board is mounted at an angle. Recalibrate after changing the mounting.
 

@@ -39,11 +39,35 @@ struct Swap {
   State state = Closed;
   int index = 0;
   uint32_t lastSample = 0, since = 0, lastDraw = 0;
+  uint8_t rotation = 0;
   bool upHeld = false, downHeld = false, dirty = false, sawBusy = false;
+  bool waitRelease = false;
   int percent = -1;
   const char *message = "";
 };
 inline Swap &swap() { static Swap s; return s; }
+
+// Pod side in the upright calibration pose: top, right, bottom, left.
+// The taught pin was physically upper/left in that pose.
+struct Mount {
+  uint8_t side = 255, rotation = 0, pin = 0, reserved = 0;
+  bool valid() const { return side < 4 && rotation < 4 && (pin == kUp || pin == kDown) && reserved == 0; }
+};
+inline Mount &mount() { static Mount m; return m; }
+
+struct Direction { bool sideways, reverse; };
+inline Direction direction(uint8_t rotation) {
+  const Mount &m = mount();
+  if (!m.valid()) return {(rotation & 1) != 0, rotation >= 2};  // older calibrations
+  const int turns = (rotation + 4 - m.rotation) % 4;
+  const int side = (m.side + 4 - turns) % 4;
+  // The chosen upper/left button points up (0) or left (3) from its partner.
+  const int anchor = (m.side & 1) ? 0 : 3;
+  const int vector = (anchor + 4 - turns) % 4;
+  const bool taughtIsPreferred = vector == 0 || vector == 3;
+  return {(side & 1) == 0, taughtIsPreferred ? m.pin != kUp : m.pin == kUp};
+}
+inline void blockUntilReleased() { swap().waitRelease = true; }
 
 inline void begin() { pinMode(kUp, INPUT_PULLUP); pinMode(kDown, INPUT_PULLUP); }
 inline bool active() { return swap().state != Closed; }
@@ -53,16 +77,28 @@ inline int indexOf(const char *mode) {
   return -1;
 }
 
+inline void trackRotation(Swap &s, uint8_t rotation) {
+  if (s.rotation == rotation) return;
+  s.rotation = rotation;
+  s.dirty = true;
+  s.waitRelease = true;
+}
+
 // Call from the main loop. current = the running face's mode name
-// turned = the picture shown is rotated 180 or 270 degrees: the buttons then sit the other way round on the picture, so UP and DOWN swap
-inline void poll(uint32_t now, const char *current, const Host &host, bool turned = false) {
+inline void poll(uint32_t now, const char *current, const Host &host, uint8_t rotation) {
   Swap &s = swap();
+  trackRotation(s, rotation);
   if (now - s.lastSample < kSampleMs) return;
   s.lastSample = now;
   const bool upPin = digitalRead(kUp) == LOW, downPin = digitalRead(kDown) == LOW;
-  const bool up = turned ? downPin : upPin, down = turned ? upPin : downPin;
-  const bool pressUp = up && !s.upHeld, pressDown = down && !s.downHeld && !pressUp;
-  s.upHeld = up; s.downHeld = down;
+  // Detect edges on the pins first. Turning the display must not turn a held button into a fresh press.
+  const bool newUp = upPin && !s.upHeld, newDown = downPin && !s.downHeld;
+  const bool turned = direction(s.rotation).reverse;
+  const bool down = turned ? upPin : downPin;
+  const bool pressUp = !s.waitRelease && (turned ? newDown : newUp);
+  const bool pressDown = !s.waitRelease && (turned ? newUp : newDown);
+  s.upHeld = upPin; s.downHeld = downPin;
+  if (!upPin && !downPin) s.waitRelease = false;
   auto go = [&](State state) { s.state = state; s.since = now; s.dirty = true; };
   auto step = [&](int by) {  // the face that runs now is not in the list
     do s.index = (s.index + by + kFaceCount) % kFaceCount; while (!strcmp(kFaces[s.index].mode, current));
@@ -75,11 +111,14 @@ inline void poll(uint32_t now, const char *current, const Host &host, bool turne
     case Pick:
       if (pressUp) step(-1);
       else if (pressDown) step(1);
-      else if (now - s.since >= kAskMs) go(Ask);
+      else if (now - s.since >= kAskMs) {
+        s.waitRelease = upPin || downPin;
+        go(Ask);
+      }
       break;
     case Ask:
       if (pressDown) go(Pick);
-      else if (pressUp) {
+      else if (pressUp && !down) {
         if (host.install(kFaces[s.index].mode)) { s.percent = -1; s.sawBusy = false; go(Installing); }
         else { s.message = "NOT NOW"; go(Message); }
       } else if (now - s.since >= kCloseMs) go(Closed);
@@ -103,6 +142,7 @@ inline void poll(uint32_t now, const char *current, const Host &host, bool turne
 // Draws the swapper's screen when it changed (or every kRedrawMs, for the bar). Call only while active()
 inline void draw(MatrixPanel_I2S_DMA &d, uint32_t now) {
   Swap &s = swap();
+  trackRotation(s, d.getRotation());
   if (!s.dirty && now - s.lastDraw < kRedrawMs) return;  // not on every pass of a fast loop: an ESP32-S3 flickers when it is redrawn too soon
   s.dirty = false;
   s.lastDraw = now;
@@ -119,10 +159,17 @@ inline void draw(MatrixPanel_I2S_DMA &d, uint32_t now) {
     for (int i = 0; i < 4; i++) { const int r = up ? i : 3 - i; d.drawFastHLine(cx - r, y + i, 2 * r + 1, colour); }
   };
   // An arrow and a word, centred as one
-  auto choice = [&](const char *t, int y, bool up, uint16_t colour) {
+  auto choice = [&](const char *t, int y, bool install, uint16_t colour) {
     const bool big = tall && facekit::tramWidth(t) + 10 <= W - 2;
     const int w = (big ? facekit::tramWidth(t) : facekit::miniWidth(t)) + 10, x = (W - w) / 2;
-    arrow(x + 3, y + (big ? 2 : 1), up, colour);
+    if (direction(s.rotation).sideways) {  // left installs, right cancels
+      for (int i = 0; i < 4; i++) {
+        const int r = install ? i : 3 - i;
+        d.drawFastVLine(x + 1 + i, y + 3 - r, 2 * r + 1, colour);
+      }
+    } else {
+      arrow(x + 3, y + (big ? 2 : 1), install, colour);
+    }
     if (big) facekit::tramText(d, t, x + 10, y, colour, 0, W);
     else facekit::miniText(d, t, x + 10, y, colour);
   };
@@ -134,8 +181,16 @@ inline void draw(MatrixPanel_I2S_DMA &d, uint32_t now) {
   d.fillScreen(0);
   switch (s.state) {
     case Pick:
-      arrow(W / 2, tall ? 12 : 0, true, blue);
-      arrow(W / 2, tall ? 48 : 28, false, blue);
+      if (direction(s.rotation).sideways) {
+        for (int i = 0; i < 4; ++i) {
+          d.drawFastVLine(W / 2 - 3 + i, (tall ? 12 : 0) + 3 - i, 2 * i + 1, blue);
+          const int r = 3 - i;
+          d.drawFastVLine(W / 2 - 3 + i, (tall ? 48 : 25) + 3 - r, 2 * r + 1, blue);
+        }
+      } else {
+        arrow(W / 2, tall ? 12 : 0, true, blue);
+        arrow(W / 2, tall ? 48 : 28, false, blue);
+      }
       text(name, tall ? 28 : 12, white);
       break;
     case Ask:

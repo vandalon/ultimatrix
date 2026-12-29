@@ -932,6 +932,9 @@ void energyScreen(MatrixPanel_I2S_DMA &d, const Frame &f) {
   for (int i = 0; i < kBars; i++) {  // the bars fill the room under the numbers (barRoom), starting 2 clear rows below them
     const int x = barX(i, !f.narrowStart), w = barW(i, !f.narrowStart);
     const bool now = i == f.nowCol;
+    const uint16_t measuredSolar = now ? rgb(110, 255, 115) : rgb(95, 225, 100);
+    const uint16_t measuredBattery = now ? rgb(105, 255, 240) : rgb(90, 225, 212);
+    const uint16_t measuredGrid = now ? rgb(255, 220, 32) : tone(T_AMBER);
     if (kShort) {  // only the tariff strip
       if (f.priceBand[i]) {
         const uint16_t band = tone(f.priceBand[i] == 1 ? T_GREEN : f.priceBand[i] == 2 ? T_AMBER : f.priceBand[i] == 4 ? T_MUTE : T_RED);
@@ -946,21 +949,21 @@ void energyScreen(MatrixPanel_I2S_DMA &d, const Frame &f) {
     }
     const int use = f.useBars[i], solar = f.solarBars[i];
     const int green = solar < use ? solar : use;  // stacked: the solar part at the bottom, the rest (grid, battery) on top
-    if (green) box(d, x, base - green + 1, w, green, dim(tone(T_GREEN), now ? 255 : 170));
+    if (green) box(d, x, base - green + 1, w, green, measuredSolar);
     const int cell = use - green < f.batteryBars[i] ? use - green : f.batteryBars[i];  // the battery's part, teal, above the solar part
-    if (cell > 0) box(d, x, base - green - cell + 1, w, cell, dim(tone(T_BATTERY), now ? 255 : 170));
-    if (use > green + cell) box(d, x, base - use + 1, w, use - green - cell, tone(now ? T_AMBER : T_FADED));
+    if (cell > 0) box(d, x, base - green - cell + 1, w, cell, measuredBattery);
+    if (use > green + cell) box(d, x, base - use + 1, w, use - green - cell, measuredGrid);
     if (f.halfRow[i]) {  // the boundary in the middle of a row: the left pixel solar, the right one grid
       const int y = base - f.halfRow[i] + 1;
-      box(d, x, y, 1, 1, dim(tone(T_GREEN), now ? 255 : 170));
-      box(d, x + 1, y, w - 1, 1, tone(now ? T_AMBER : T_FADED));
+      box(d, x, y, 1, 1, measuredSolar);
+      box(d, x + 1, y, w - 1, 1, measuredGrid);
     }
-    if (solar > use) box(d, x, base - solar + 1, w, 1, tone(T_GREEN));  // solar beyond the use: a green cap
+    if (solar > use) box(d, x, base - solar + 1, w, 1, measuredSolar);  // solar beyond the use: a green cap
     if (f.negRows) {  // sent out: the solar panels in green, the battery in teal; the expected export dim
       const int es = f.exportSolar[i], eb = f.exportBattery[i], ee = f.exportExpect[i];
       if (i >= f.nowCol && ee) box(d, x, strip + 2, w, ee, dim(tone(T_GREEN), 90));
-      if (es) box(d, x, strip + 2, w, es, dim(tone(T_GREEN), now ? 255 : 170));
-      if (eb) box(d, x, strip + 2 + es, w, eb, dim(tone(T_BATTERY), now ? 255 : 170));
+      if (es) box(d, x, strip + 2, w, es, measuredSolar);
+      if (eb) box(d, x, strip + 2 + es, w, eb, measuredBattery);
     }
     if (f.priceBand[i]) {  // the hour's tariff under it: bright from now on, dim for the past
       const uint16_t band = tone(f.priceBand[i] == 1 ? T_GREEN : f.priceBand[i] == 2 ? T_AMBER : f.priceBand[i] == 4 ? T_MUTE : T_RED);

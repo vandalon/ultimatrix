@@ -13,11 +13,18 @@ The `home` face needs Home Assistant on the same network. It connects over the W
 **Pages**
 - **Energy** (first; hidden until you enter its entities): house, solar or battery and grid, now and today, with the last 20 hours. "Fill from Home Assistant" reads your Energy dashboard sensors into the empty fields.
 - **Home**: up to six tiles (temperature, humidity, people home, power, custom number, CO₂, rain, EV charge, energy price, outdoor humidity, weather or nothing), state icons for doors, windows, garage, washer, lights and the alarm, and a bottom bar of counts (low batteries, offline devices, water leaks, open blinds, media playing, heating). Choose an entity or group to limit a count.
-- **Now playing** (optional): title and artist over the album cover of the first of up to four media players that is playing. JPEG covers. Optionally the cover also shows dimmed behind the other pages, and "Find missing album art online" fetches covers outside Home Assistant and, when a player has none, looks the track up by artist and title on Deezer and then iTunes (this sends the artist and song name to them; off by default). A radio station shows its logo by default; tick "Radio stations: show the song's album art when there is one" to prefer the cover (the logo is used when there is none) (station name search on radio-browser.info, resized by wsrv.nl; it sends them the station name and your country).
+- **Now playing** (optional) shows the title and artist from the first playing player in your list of up to four. JPEG covers can also appear dimmed behind other pages.
+  - For Music Assistant radio, choose the Music Assistant player for the most complete track information. If a speaker on a Music Assistant playlist only reports the station name, the clock checks playing Music Assistant radio players in Home Assistant. It fills in the song only when the station matches exactly and the reported tracks agree.
+  - For online radio covers, turn on both **Radio stations: show the song's album art when there is one** and **Find missing album art online**. Both default to off. Together they search Deezer and then iTunes by artist and title before using the player picture, which can be a fixed station logo. The online option sends those two fields to the search services and allows external pictures. For ordinary music the player picture still comes first.
+  - Radio defaults to the station logo. The clock uses the player picture for stations inferred from Music Assistant. For other stations the logo search sends the station name and country to radio-browser.info and uses wsrv.nl for resizing.
 
 On 64×32, the Home face uses compact pages. The Energy graph, Now playing and album art options are hidden. [See the 32-row layouts.](HARDWARE.md#chaining-and-other-sizes)
 
 **Alerts** for the alarm, doorbell, a finished washer and a door left open each have their own options: also at night, full brightness, and flashing the panel.
+
+The automatic **Offline** status icon uses the same device check, even when the Device problems page is off. Excluding an entity from this automatic icon excludes its whole device from the icon count. The page keeps its own list. Manually selected entities keep their existing count.
+
+The optional **Device problems** page lists each offline Home Assistant device once under its device name. If the device has one connectivity sensor, it is listed after that sensor has been off or unavailable for more than 10 minutes. Otherwise, all relevant entities must have been unavailable for that long. Media players and remotes are excluded from that check. Use the Home Assistant label `offline_ignore` to exclude a device or entity. The page also shows batteries at 20% or less and binary battery sensors reporting low.
 
 Preview the screens with `python3 firmware/tools/preview/home.py` (needs ffmpeg).
 

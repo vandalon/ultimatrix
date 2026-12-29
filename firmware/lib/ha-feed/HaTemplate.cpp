@@ -247,6 +247,7 @@ size_t buildTemplate(const Config &c, char *out, size_t capacity) {
   for (int i = 0; i < kIcons; i++) {
     const Slot &icon = c.icons[i];
     iconEntityCopy(i, entity.get(), kIconEntity);
+    if (icon.type == ICON_OFFLINE && icon.autoMode) { o.add(";-"); continue; }
     if (iconList(icon, entity.get(), list, kList, scratch.get())) {
       snprintf(expression, kExpression, "%s(%s%s)", (icon.type == ICON_PRESENCE || icon.type == ICON_LIGHTS) ? "rooms" : icon.type == ICON_OFFLINE ? "devices" : icon.type == ICON_LOW_BATTERY ? "low" : "grp", list,
                icon.type == ICON_LIGHTS ? ",1" : icon.type == ICON_PRESENCE ? ",0" : "");

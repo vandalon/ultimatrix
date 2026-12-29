@@ -47,6 +47,7 @@ class Clockface: public IClockface {
 
     ha::devices::Snapshot _devices{};
     uint32_t _devicesSeen = 0, _devicesSince = 0;
+    bool _devicesValid = false;
 
     float _price[24] = {};  // the tariff per hour of today; known when its bit in _priceMask is set
     uint32_t _priceMask = 0;

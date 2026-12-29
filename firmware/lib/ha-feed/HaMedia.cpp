@@ -38,7 +38,7 @@ uint32_t icyFailedAt = 0;
 std::atomic<bool> icyFetching{false};
 
 // The station each room played last: an ad break has no title, artist or station, and the station is still the one it was on
-struct LastStation { char room[kRoom]; char name[kText]; uint32_t at; } lastStation[kRooms];
+struct LastStation { char room[kRoom]; char name[kText]; uint8_t localRadio; uint32_t at; } lastStation[kRooms];
 constexpr uint32_t kAdBreakMs = 15 * 60000;
 
 void rememberStation(Player &p) {
@@ -47,8 +47,10 @@ void rememberStation(Player &p) {
   if (p.station[0]) {
     if (!slot) { slot = &lastStation[0]; for (auto &l : lastStation) if (!l.room[0] || l.at < slot->at) slot = &l; strlcpy(slot->room, p.room, sizeof(slot->room)); }
     strlcpy(slot->name, p.station, sizeof(slot->name));
+    slot->localRadio = p.localRadio;
     slot->at = millis();
   } else if (slot && !p.title[0] && !p.artist[0] && !p.needsStation && millis() - slot->at < kAdBreakMs) {
+    p.localRadio = slot->localRadio;
     strlcpy(p.station, slot->name, sizeof(p.station));  // the break: the logo stays
   }
 }
@@ -78,9 +80,11 @@ char failedFor[kPicture] = "";
 uint32_t failedAt = 0;
 uint16_t *ready = nullptr;
 uint16_t coverId = 0;             // changes with every cover that becomes ready        // kArt*kArt RGB565, written by the fetch task, read under the lock
-char wanted[kPicture] = "";
-char wantedStation[kText] = "";  // the station of the wanted cover, when looking online is allowed: the logo is the last fallback
-char wantedQuery[kText * 2 + 2] = "";  // "artist|title" of the wanted cover when looking online is allowed: the fallback when its picture fails
+struct ArtRequest {
+  char picture[kPicture];
+  char fallback[kPicture];  // artist|title after a failed picture, or the player picture after a failed radio lookup
+  char station[kText];      // the station logo is the last fallback
+};
 char note[48] = "No picture yet";  // the last step of the art fetch, for the settings page
 
 void setNote(const char *format, ...) __attribute__((format(printf, 1, 2)));
@@ -490,20 +494,24 @@ void addContrast(uint16_t *pixels) {
   }
 }
 
-void fetchTask(void *) {
-  char picture[kPicture], query[sizeof(wantedQuery)], station[sizeof(wantedStation)];
+const char *artKind(const char *key) {
+  return key[0] == '?' ? "track" : key[0] == '~' ? "logo" : "picture";
+}
+
+void fetchTask(void *arg) {
+  auto *pending = static_cast<ArtRequest *>(arg);
+  const ArtRequest request = *pending;
+  delete pending;  // the worker owns the request, and keeps its copy on the stack during the fetch
+  const char *picture = request.picture, *fallback = request.fallback, *station = request.station;
   uint16_t *pixels;
   {
     std::lock_guard<std::mutex> guard(lock);
-    strlcpy(picture, wanted, sizeof(picture));
-    strlcpy(query, wantedQuery, sizeof(query));
-    strlcpy(station, wantedStation, sizeof(station));
     haveFor[0] = 0;  // the cover is rewritten in place: nobody draws it meanwhile
     if (!ready) ready = (uint16_t *)malloc(kArt * kArt * sizeof(uint16_t));
     pixels = ready;
   }
   bool ok = false;
-  consoleLog("[HA] album art: fetch task started for %.50s (free %u, largest %u)\n", picture, (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+  consoleLog("[HA] album art: fetch task started for %s (free %u, largest %u)\n", artKind(picture), (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
   if (!pixels) setNote("Out of memory");
   else if (WiFi.status() != WL_CONNECTED) setNote("No Wi-Fi for the cover");
   else if (feedsHalted()) setNote("Feeds are paused (update, WLED or a picture)");
@@ -512,9 +520,9 @@ void fetchTask(void *) {
     else if (picture[0] == '~') ok = stationLogo(picture + 1, pixels);  // "~station": nothing but the station to go on
     else if (picture[0] == '?') ok = lookup(picture + 1, pixels);  // "?artist|title": no picture of its own, search for one
     else ok = downloadPublic(picture, pixels);
-    if (!ok && picture[0] != '?' && query[0]) {  // the player's own picture (or the station's logo) is missing, wrong or not a baseline JPEG: search for the cover
-      consoleLog("[HA] album art: picture failed, searching %.40s\n", query);
-      ok = lookup(query, pixels);
+    if (!ok && fallback[0]) {
+      if (picture[0] == '?') ok = fallback[0] == '/' ? download(config(), fallback, pixels) : downloadPublic(fallback, pixels);
+      else ok = lookup(fallback, pixels);
     }
     if (!ok && picture[0] != '~' && station[0]) {  // no cover for the track anywhere: the station's logo instead
       consoleLog("[HA] album art: no cover, looking for the logo of %.40s\n", station);
@@ -646,12 +654,29 @@ size_t buildTemplate(const Config &config, char *out, size_t capacity) {
     any = true;
   }
   if (!any) return 0;
-  // One entry per playing player: room|title|artist|picture|position|duration|station|stream (a radio stream's address, only for plain-http Sonos radio). Text is cut and cleaned here, the picture is dropped when too long to keep whole.
+  // Music Assistant exposes a radio station as the album. A speaker playing its queue may report
+  // only that station as its title. Keep the chosen room and take a track only on unanimous matches.
   add("] %}{% if is_state(e,'playing') %}{% set up = state_attr(e,'media_position_updated_at') %}{% set dur = state_attr(e,'media_duration')|int(0) %}{% set pos = ((state_attr(e,'media_position')|float(0)) + ((as_timestamp(now()) - as_timestamp(up)) if up else 0))|int(0) %}{% set pic = state_attr(e,'entity_picture_local') or state_attr(e,'entity_picture') or '' %}{% set station = state_attr(e,'media_channel') or '' %}{% set cid = (state_attr(e,'media_content_id') or '')|string %}"
+      "{% set title = state_attr(e,'media_title') or '' %}{% set artist = state_attr(e,'media_artist') or '' %}{% set local = false %}"
+      "{% if not station and cid.startswith('library://radio/') and state_attr(e,'mass_player_type') %}"
+        "{% set station = state_attr(e,'media_album_name') or '' %}{% set local = station != '' %}"
+      "{% elif not station and title and not artist and not dur and state_attr(e,'media_playlist') == 'Music Assistant' %}"
+        "{% set match = namespace(track=none,conflict=false) %}"
+        "{% for m in states.media_player if m.state == 'playing' %}"
+          "{% set a = m.attributes %}"
+          "{% if a.get('mass_player_type') and ((a.get('media_content_id') or '')|string).startswith('library://radio/')"
+          " and a.get('media_album_name') == title and a.get('media_artist') and a.get('media_title') %}"
+            "{% set pair = [a.media_title,a.media_artist] %}"
+            "{% if match.track and match.track != pair %}{% set match.conflict = true %}{% endif %}"
+            "{% set match.track = pair %}"
+          "{% endif %}"
+        "{% endfor %}"
+        "{% if match.track and not match.conflict %}{% set local = true %}{% set station = title %}{% set title,artist = match.track %}{% endif %}"
+      "{% endif %}"
       "{% set ns.r = ns.r + [(state_attr(e,'friendly_name') or e)|string|replace('|',' ')|replace(';',' ')|truncate(15,true,'') ~ '|'"
-      " ~ (state_attr(e,'media_title') or '')|string|replace('|',' ')|replace(';',' ')|truncate(47,true,'') ~ '|'"
-      " ~ (state_attr(e,'media_artist') or '')|string|replace('|',' ')|replace(';',' ')|truncate(47,true,'') ~ '|'"
-      " ~ (pic if pic|length < 256 else '!' ~ pic|length)|replace(';','')|replace('|','') ~ '|' ~ pos ~ '|' ~ dur ~ '|' ~ station|string|replace('|',' ')|replace(';',' ')|truncate(47,true,'') ~ '|' ~ (cid|replace('x-rincon-mp3radio://','') if cid.startswith('x-rincon-mp3radio://http://') else '')|replace('|','')|replace(';','') ~ '|' ~ (state_attr(e,'source') or '')|string|replace('|',' ')|replace(';',' ')|truncate(15,true,'')] %}{% endif %}{% endfor %}{{ ns.r|join(';') }}");
+      " ~ title|string|replace('|',' ')|replace(';',' ')|truncate(47,true,'') ~ '|'"
+      " ~ artist|string|replace('|',' ')|replace(';',' ')|truncate(47,true,'') ~ '|'"
+      " ~ (pic if pic|length < 256 else '!' ~ pic|length)|replace(';','')|replace('|','') ~ '|' ~ pos ~ '|' ~ dur ~ '|' ~ station|string|replace('|',' ')|replace(';',' ')|truncate(47,true,'') ~ '|' ~ (cid|replace('x-rincon-mp3radio://','') if cid.startswith('x-rincon-mp3radio://http://') else '')|replace('|','')|replace(';','') ~ '|' ~ (state_attr(e,'source') or '')|string|replace('|',' ')|replace(';',' ')|truncate(15,true,'') ~ '|' ~ (1 if local else 0)] %}{% endif %}{% endfor %}{{ ns.r|join(';') }}");
   if (at >= capacity) return 0;
   out[at] = 0;
   return at;
@@ -663,13 +688,13 @@ void parseResult(const char *text, Snapshot &out) {
   while (*at && out.count < kRooms) {
     const char *end = strchr(at, ';');
     if (!end) end = at + strlen(at);
-    const char *part[9] = {at, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
-    size_t length[9] = {};
+    const char *part[10] = {at};
+    size_t length[10] = {};
     int field = 0;
-    for (const char *c = at; c <= end && field < 9; c++) {
+    for (const char *c = at; c <= end && field < 10; c++) {
       if (c == end || *c == '|') {
         length[field] = c - part[field];
-        if (++field < 9) part[field] = c + 1;
+        if (++field < 10) part[field] = c + 1;
       }
     }
     if (field >= 6) {  // the station, the stream address and the source are optional
@@ -682,6 +707,7 @@ void parseResult(const char *text, Snapshot &out) {
       p.duration = strtoul(part[5], nullptr, 10);
       if (field >= 7 && length[6]) copyField(p.station, sizeof(p.station), part[6], length[6]);
       if (field >= 9 && length[8]) copyField(p.source, sizeof(p.source), part[8], length[8]);
+      p.localRadio = field >= 10 && length[9] == 1 && *part[9] == '1';
       // A radio stream without a station name from Home Assistant: its address, for the clock to ask the stream itself (plain http only)
       if (field >= 8 && length[7] && !p.station[0] && !out.stream[0] && length[7] < sizeof(out.stream) && !strncmp(part[7], "http://", 7)) {
         copyField(out.stream, sizeof(out.stream), part[7], length[7]);
@@ -751,14 +777,21 @@ ArtState art(const Player &player, bool online, bool logo, const uint16_t **pixe
   char key[kPicture];  // what the cover is cached under: the picture, or "?artist|title" for one found online
   const bool home = picture[0] == '/';
   const bool outside = !strncmp(picture, "http://", 7) || !strncmp(picture, "https://", 8);
-  if (logo && player.station[0] && !radioCoverFirst()) snprintf(key, sizeof(key), "~%s", player.station);  // a radio station: its logo, the track's cover only when no logo is found (unless the cover is preferred)
+  // A valid JPEG can be a permanent station logo. Key a preferred online cover by track instead.
+  const bool track = online && player.artist[0] && player.title[0] &&
+                     !strstr(player.title, "://") && !strstr(player.artist, "://") &&
+                     strncmp(player.title, "media_player.", 13) && strncmp(player.artist, "media_player.", 13);
+  const bool preferTrack = player.station[0] && radioCoverFirst() && track;
+  if (player.localRadio) logo = false;  // no new station directory requests for inferred stations
+  if (preferTrack) snprintf(key, sizeof(key), "?%s|%s", player.artist, player.title);
+  else if (logo && player.station[0] && !radioCoverFirst()) snprintf(key, sizeof(key), "~%s", player.station);
   else if (home || (outside && online)) strlcpy(key, picture, sizeof(key));
-  else if (online && player.artist[0] && player.title[0]) snprintf(key, sizeof(key), "?%s|%s", player.artist, player.title);
+  else if (track) snprintf(key, sizeof(key), "?%s|%s", player.artist, player.title);
   else if (logo && player.station[0]) snprintf(key, sizeof(key), "~%s", player.station);  // no cover to be had: the station's logo
   else {
     if (!picture[0]) setNote(!online && !logo ? "No picture; online art is off" : "No picture, artist, title or station known");
     else if (picture[0] == '!') setNote("Picture address too long (%s)", picture + 1);
-    else setNote("Picture is not on Home Assistant: %.14s", picture);
+    else setNote("Picture is not on Home Assistant");
     return ART_NONE;
   }
   picture = key;
@@ -769,16 +802,11 @@ ArtState art(const Player &player, bool online, bool logo, const uint16_t **pixe
     failedFor[0] = 0;
   }
   static char lastKey[kPicture] = "";  // only the art task's caller (the clock loop) touches it
-  if (strcmp(lastKey, key)) { strlcpy(lastKey, key, sizeof(lastKey)); consoleLog("[HA] album art: wanted %.60s (online art %s)\n", key, online ? "on" : "off"); }
+  if (strcmp(lastKey, key)) { strlcpy(lastKey, key, sizeof(lastKey)); consoleLog("[HA] album art: wanted %s (online art %s)\n", artKind(key), online ? "on" : "off"); }
   {
     std::lock_guard<std::mutex> guard(lock);
     if (ready && !strcmp(haveFor, picture)) { *pixels = ready; *id = coverId; return ART_READY; }
     if (!strcmp(failedFor, picture) && millis() - failedAt < (picture[0] == '?' || picture[0] == '~' ? kLookupRetryMs : kRetryMs)) return ART_FAILED;
-    strlcpy(wanted, picture, sizeof(wanted));
-    if (online && player.artist[0] && player.title[0]) snprintf(wantedQuery, sizeof(wantedQuery), "%s|%s", player.artist, player.title);
-    else wantedQuery[0] = 0;
-    if (logo) strlcpy(wantedStation, player.station, sizeof(wantedStation));
-    else wantedStation[0] = 0;
   }
   // The page asks every frame: the heap checks below (they walk the heap) run once a second at most
   static uint32_t nextGate = 0;
@@ -802,7 +830,22 @@ ArtState art(const Player &player, bool online, bool logo, const uint16_t **pixe
     if (!ready) { fetching = false; strlcpy(note, "Out of memory (cover buffer)", sizeof(note)); }
   }
   if (!fetching) return ART_LOADING;
-  if (xTaskCreatePinnedToCore(fetchTask, "haArt", 12288, nullptr, 1, nullptr, 0) != pdPASS) { fetching = false; setNote("Could not start the fetch"); }
+  auto *request = new (std::nothrow) ArtRequest{};
+  if (!request) {
+    fetching = false;
+    nextGate = millis() + 1000;
+    setNote("Out of memory (cover request)");
+    return ART_LOADING;
+  }
+  strlcpy(request->picture, key, sizeof(request->picture));
+  if (preferTrack && (home || outside)) strlcpy(request->fallback, player.picture, sizeof(request->fallback));
+  else if (track && key[0] != '?') snprintf(request->fallback, sizeof(request->fallback), "%s|%s", player.artist, player.title);
+  if (logo) strlcpy(request->station, player.station, sizeof(request->station));
+  if (xTaskCreatePinnedToCore(fetchTask, "haArt", 12288, request, 1, nullptr, 0) != pdPASS) {
+    delete request;
+    fetching = false;
+    setNote("Could not start the fetch");
+  }
   return ART_LOADING;
 }
 

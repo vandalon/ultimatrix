@@ -25,7 +25,7 @@ Total cost depends on the panel, controller, power supply and shipping. See the 
 ## Install
 
 1. Open the [browser installer](https://vandalon.github.io/ultimatrix/) in Chrome or Edge.
-2. Connect the board with the USB cable, select your panel size and face, and flash it.
+2. Connect the board with the USB cable, select 64×64 or 64×32 to match your panel, choose a face, and flash it.
 3. Join the `UM-SETUP` Wi-Fi network, pick your home Wi-Fi, and press Start the clock.
 
 No compiler is needed. The steps in full, and how to build from source, are in [Install and first setup](docs/INSTALL.md).

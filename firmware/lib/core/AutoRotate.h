@@ -54,10 +54,10 @@ inline Axes legacyAxes(int upright, bool reversed) {
 
 struct State {
   enum Init { Probe, ConfigureRange, ConfigureRate, Settling, Ready } init = Probe;
-  bool primed = false;
+  bool primed = false, hasHeading = false, sampleOk = false;
   uint8_t attempts = 0;
   uint32_t retryAt = 0;
-  Vector gravity{};
+  Vector gravity{}, measured{};
   int8_t current = 0, pending = -1;
   Axes axes = kFactoryAxes;
   uint32_t lastRead = 0, pendingSince = 0;
@@ -66,16 +66,19 @@ inline State &state() { static State s; return s; }
 
 // A single physical panel can host one preview. Only its initiating tab gets the session ID.
 struct Calibration {
-  enum Stage { Idle, First, Side, Live } stage = Idle;
+  enum Stage { Idle, First, Side, Live, Pod } stage = Idle;
   char id[17]{};
   uint32_t started = 0, touched = 0, changed = 0;
   Vector anchor{}, last{}, first{}, side{};
   uint8_t samples = 0, base = 0, picture = 0, seen = 0, edgeRotation = 0;
   Axes original{};
+  uint8_t podSide = 255, podPin = 0, buttonCandidate = 0;
+  uint32_t buttonSince = 0;
+  bool buttonsReleased = false, podSkipped = false;
   bool answered = false, drawn = false;
 
   bool expired(uint32_t now) const { return stage != Idle && (now - touched >= 15000 || now - started >= 180000); }
-  bool holding() const { return stage == First || stage == Side; }
+  bool holding() const { return stage == First || stage == Side || stage == Pod; }
   bool steady(uint32_t now) const { return samples >= 7 && now - state().lastRead < 150; }
   void observe(Vector g) {
     answered = true;
@@ -145,14 +148,52 @@ inline bool readGravity(Vector &g) {
 
 // One sample into the smoothed gravity (g). Returns false when the sensor did not answer
 inline bool sample(float alpha) {
-  Vector g;
-  if (!readGravity(g)) { trial.samples = 0; trial.answered = false; return false; }
-  if (trial.stage != Calibration::Idle) trial.observe(g);
   State &s = state();
+  Vector &g = s.measured;
+  s.sampleOk = readGravity(g);
+  if (!s.sampleOk) { trial.samples = 0; trial.answered = false; return false; }
+  if (trial.stage != Calibration::Idle) trial.observe(g);
   s.gravity = s.primed ? s.gravity.scale(1 - alpha).add(g.scale(alpha)) : g;
   s.primed = true;
   return true;
 }
+
+inline bool usableHeading(const State &s) {
+  return s.sampleOk && fabsf(s.measured.length() - 1) <= 0.2f && s.axes.planar(s.measured) >= kFlat;
+}
+
+// A fresh usable heading takes precedence over the stored boot pose, even when
+// the clock was moved with power off. A flat or moving clock can keep the seed.
+inline void seedHeading(State &s) {
+  if (s.hasHeading || !usableHeading(s)) return;
+  s.gravity = s.measured;
+  s.current = nearest(s.axes.angle(s.gravity));
+  s.hasHeading = true;
+}
+
+// Keep one boot pose after ten seconds of fresh, consistent readings. Coalesce
+// successive changes and retry a failed write no sooner than one minute.
+struct BootRotation {
+  static constexpr uint8_t Unknown = 0xff;
+  uint8_t saved = Unknown, candidate = Unknown;
+  uint32_t since = 0, lastSample = 0, lastWrite = 0;
+  bool attempted = false;
+
+  static bool supported(uint8_t r) { return r < 4 && r % kTurns == 0; }
+  void reset() { candidate = Unknown; }
+  bool ready(uint32_t now, uint8_t rotation, uint32_t sampleAt) {
+    if (!supported(rotation) || rotation == saved || now - sampleAt >= 150) { reset(); return false; }
+    if (rotation != candidate || sampleAt - lastSample >= 150) {
+      candidate = rotation;
+      since = sampleAt;
+    }
+    lastSample = sampleAt;
+    if (sampleAt - since < 10000 || (attempted && now - lastWrite < 60000)) return false;
+    lastWrite = now;
+    attempted = true;
+    return true;
+  }
+};
 
 // Only this driver uses Wire. Close a failed bus so the next attempt really starts it again.
 constexpr uint8_t kFastAttempts = 3;
@@ -186,7 +227,7 @@ inline bool detect(uint32_t now) {
     case State::Settling:
       if (!sample(1.0f)) { failure = "first sample"; break; }
       s.lastRead = now;
-      if (s.axes.planar(s.gravity) >= kFlat) s.current = nearest(s.axes.angle(s.gravity));
+      seedHeading(s);
       s.init = State::Ready;
       return true;
     case State::Ready: return false;
@@ -208,6 +249,7 @@ inline int poll(uint32_t now) {
   if (now - s.lastRead >= 150) trial.samples = 0;
   s.lastRead = now;
   if (!sample(0.35f)) { s.pending = -1; return s.current; }
+  if (!s.hasHeading) { seedHeading(s); return s.current; }
   if (s.axes.planar(s.gravity) < kFlat) { s.pending = -1; return s.current; }
   float angle = s.axes.angle(s.gravity);
   if (fabsf(angleDiff(angle, kQuarterTurn * s.current)) < kKeep) { s.pending = -1; return s.current; }
