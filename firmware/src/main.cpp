@@ -15,6 +15,13 @@
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
+#include <esp_attr.h>
+#include <esp_netif_net_stack.h>
+#include <lwip/raw.h>
+#include <lwip/tcpip.h>
+#include <lwip/inet_chksum.h>
+#include <lwip/prot/icmp.h>
+#include <esp_random.h>
 #include <WiFiManager.h>
 #include <WifiNetworks.h>
 #include <WebServer.h>
@@ -65,7 +72,6 @@
 #include <Preferences.h>
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
 #include "AutoRotate.h"
-#include <esp_random.h>
 #include "FaceSwap.h"
 #endif
 #include "SerialControl.h"
@@ -125,6 +131,115 @@ static Clockface *face = nullptr;
 static ClockTime clockTime;
 static LoopWebServer server(80);
 static WiFiManager wifi(SerialConsole);  // its debug output also goes to the telnet log
+
+// Retained through software resets, cleared by loss of power. No flash writes per outage.
+struct WifiRecoveryRtc { uint32_t magic; bool restarted; };
+RTC_NOINIT_ATTR static WifiRecoveryRtc wifiRecoveryRtc;
+static constexpr uint32_t kWifiRecoveryMagic = 0x57465231;
+static bool wifiRecoveryConfigured = false, wifiRecoveryAutoPortal = false, wifiRecoveryManual = false;
+static std::atomic<uint32_t> wifiRecoveryEpoch{0};
+enum class WifiPingState : uint8_t { Idle, Queued, Active, Ready };
+static std::atomic<WifiPingState> wifiPingState{WifiPingState::Idle};
+static uint32_t wifiPingEpoch = 0, wifiPingGateway = 0, wifiPingStarted = 0, wifiPingNext = 0;
+static std::atomic<uint32_t> wifiPingReplyAt{0};
+static int wifiPingReply = -1, wifiPingLast = -1;
+static bool wifiPingCancelled = false;
+static constexpr uint32_t kPingIntervalMs = 1000, kPingTimeoutMs = 2000, kPingRoundLimitMs = 8000;
+static constexpr uint8_t kPingCount = 5;
+
+// The lwIP task owns the probe and its PCB. The display task only queues callbacks.
+struct GatewayEcho { icmp_echo_hdr header; uint32_t nonce, sentAt; };
+static_assert(sizeof(GatewayEcho) == 16, "ICMP echo packet layout");
+static raw_pcb *wifiPingPcb = nullptr;
+static uint32_t wifiPingNonce = 0;
+static uint16_t wifiPingTotal = 0;
+static uint8_t wifiPingSeq = 0, wifiPingPending = 0, wifiPingReplies = 0;
+
+__attribute__((optimize("Oz"))) static u8_t wifiPingReceive(void *, raw_pcb *, pbuf *p, const ip_addr_t *) {
+  const uint32_t now = millis();
+  const uint16_t offset = ip_current_header_tot_len();
+  GatewayEcho echo;
+  if (p->tot_len == offset + sizeof(echo) && pbuf_copy_partial(p, &echo, sizeof(echo), offset) == sizeof(echo) &&
+      echo.header.type == ICMP_ER && echo.header.code == 0 && echo.nonce == wifiPingNonce &&
+      echo.header.id == (uint16_t)wifiPingNonce && inet_chksum(&echo, sizeof(echo)) == 0 &&
+      wifiRecoveryEpoch.load(std::memory_order_relaxed) == wifiPingEpoch) {
+    const unsigned seq = ntohs(echo.header.seqno) - 1u;
+    if (seq < kPingCount && (wifiPingPending & (1u << seq)) && now - wifiPingStarted < kPingRoundLimitMs) {
+      const uint32_t rtt = now - echo.sentAt;
+      if (rtt < kPingTimeoutMs) {
+        wifiPingPending &= ~(1u << seq);
+        wifiPingTotal += rtt;
+        ++wifiPingReplies;
+        wifiPingReplyAt.store(now ? now : 1, std::memory_order_relaxed);
+      }
+    }
+  }
+  return 0;  // leave the packet and the PCB in place until lwIP finishes dispatch
+}
+
+static void wifiPingClose(void *) {
+  wifiPingReply = -1;
+  if (wifiPingPcb) {
+    if (wifiPingReplies) wifiPingReply = (wifiPingTotal + wifiPingReplies / 2) / wifiPingReplies;
+    raw_remove(wifiPingPcb);
+    wifiPingPcb = nullptr;
+  }
+  wifiPingState.store(WifiPingState::Ready, std::memory_order_release);
+}
+
+__attribute__((optimize("Oz"))) static void wifiPingSend(void *) {
+  wifiPingState.load(std::memory_order_acquire);  // the callback owns the queued step
+  if (!wifiPingPcb) wifiPingTotal = wifiPingSeq = wifiPingPending = wifiPingReplies = 0;
+  auto *sta = static_cast<netif *>(esp_netif_get_netif_impl(WiFi.STA.netif()));
+  if (!sta || !netif_is_up(sta) || ip4_addr_get_u32(netif_ip4_gw(sta)) != wifiPingGateway ||
+      wifiRecoveryEpoch.load(std::memory_order_relaxed) != wifiPingEpoch ||
+      millis() - wifiPingStarted >= kPingRoundLimitMs || wifiPingSeq == kPingCount) {
+    wifiPingClose(nullptr);
+    return;
+  }
+  if (!wifiPingPcb) {
+    wifiPingPcb = raw_new_ip_type(IPADDR_TYPE_V4, IP_PROTO_ICMP);
+    if (!wifiPingPcb) { wifiPingClose(nullptr); return; }
+    raw_bind_netif(wifiPingPcb, sta);
+    ip_addr_t gateway;
+    ip_addr_set_ip4_u32(&gateway, wifiPingGateway);
+    raw_connect(wifiPingPcb, &gateway);
+    raw_recv(wifiPingPcb, wifiPingReceive, nullptr);
+    wifiPingNonce = esp_random();
+  }
+  const unsigned seq = wifiPingSeq++;
+  pbuf *p = pbuf_alloc(PBUF_IP, sizeof(GatewayEcho), PBUF_RAM);
+  const uint32_t sentAt = millis();
+  if (p) {
+    GatewayEcho echo{};
+    echo.header.type = ICMP_ECHO;
+    echo.header.id = (uint16_t)wifiPingNonce;
+    echo.header.seqno = htons(seq + 1);
+    echo.nonce = wifiPingNonce;
+    echo.sentAt = sentAt;
+    echo.header.chksum = inet_chksum(&echo, sizeof(echo));
+    memcpy(p->payload, &echo, sizeof(echo));
+    if (raw_send(wifiPingPcb, p) == ERR_OK) wifiPingPending |= 1u << seq;
+    pbuf_free(p);
+  }
+  // Anchor the next tick to this send. A delayed pass never sends a burst to catch up.
+  wifiPingNext = sentAt + (wifiPingSeq == kPingCount ? kPingTimeoutMs : kPingIntervalMs);
+  wifiPingState.store(WifiPingState::Active, std::memory_order_release);
+}
+
+__attribute__((noinline, optimize("Oz"))) static void wifiPingTick(uint32_t now) {
+  if (wifiPingState.load(std::memory_order_acquire) != WifiPingState::Active ||
+      (int32_t)(now - wifiPingNext) < 0) return;
+  wifiPingState.store(WifiPingState::Queued, std::memory_order_release);
+  if (tcpip_try_callback(wifiPingCancelled ? wifiPingClose : wifiPingSend, nullptr) != ERR_OK) {
+    wifiPingNext = now + 50;  // mailbox pressure
+    wifiPingState.store(WifiPingState::Active, std::memory_order_release);
+  }
+}
+
+static void wifiPingValue(int ms, bool sample = false) {
+  if (sample || ms != wifiPingLast) { wifiPingLast = ms; Mqtt::instance().gatewayPing(ms); }
+}
 
 static void bootTick();
 
@@ -647,6 +762,7 @@ static bool telnetCommand(const char *c, Print &out) {
 
 UM_GZIP_ASSET(settingsHtmlGz, "settings_html")
 UM_GZIP_ASSET(themeCssGz, "theme_css")
+UM_GZIP_ASSET(wifiSetupJsGz, "wifi_setup_js")
 UM_GZIP_ASSET(settingsJsGz, "settings_js")
 UM_GZIP_ASSET(authJsGz, "auth_js")
 extern const char manifestJson[] asm("_binary_manifest_webmanifest_start");
@@ -2443,55 +2559,109 @@ static bool startupHealthy() {
 
 static bool provisioningRestart = false;  // the pending restart is into or out of Wi-Fi setup
 
-// The setup portal came up because the saved network was gone at start (router still starting after a power cut, or a restart
-// while the Wi-Fi was down). The portal itself never tries that network again, so the clock stayed off the network until a power
-// cycle. Once a minute, while no phone is on the setup access point: look for the saved networks, and close the portal when one
-// that was missing is back (the restart out of the setup display then connects as usual). A network that was there all the time
-// does not close it (wrong password: the user needs the portal). A hidden network cannot be seen: it gets a connection attempt.
+// A configured clock in the automatic portal retries a saved network once a minute.
+// Keep the portal open until a connection works and leave the radio alone during setup.
 static void portalRetrySaved(bool portalNow) {
   static uint32_t nextAt = 0;
-  static bool scanning = false, wasMissing = false, trying = false;
-  if (!portalNow || !setupRefreshRestart || portalCloseAt || restartAt) { scanning = false; return; }
+  static uint8_t nextKnown = 0;
+  static bool scanning = false, trying = false;
+  if (!portalNow || !wifiRecoveryAutoPortal || portalCloseAt || restartAt) return;
   const uint32_t now = millis();
-  if (WiFi.softAPgetStationNum() > 0) {  // someone is doing the setup: leave the radio alone
-    if (trying) { WiFi.disconnect(false, false); trying = false; }
-    scanning = false;
+  if (WiFi.softAPgetStationNum() > 0) {
+    if (trying && WiFi.status() != WL_CONNECTED) WiFi.disconnect(false, false);
+    trying = scanning = false;
     nextAt = now + 60000;
     return;
   }
+  if (trying && WiFi.status() == WL_CONNECTED) { portalCloseAt = now; return; }
+  int found = -1;  // hidden networks get a connection attempt without scanning
   if (scanning) {
-    const int found = WiFi.scanComplete();
+    found = WiFi.scanComplete();
     if (found == WIFI_SCAN_RUNNING) return;
     scanning = false;
-    if (found < 0) return;
-    wifinets::List known;
-    wifinets::load(known);
-    wifi_config_t conf = {};
-    const bool haveConf = esp_wifi_get_config(WIFI_IF_STA, &conf) == ESP_OK && conf.sta.ssid[0];
-    bool seen = false;
-    for (int i = 0; i < found && !seen; i++) {
-      const String ssid = WiFi.SSID(i);
-      if (haveConf && ssid == (const char *)conf.sta.ssid) seen = true;
-      for (int k = 0; k < known.count && !seen; k++) seen = ssid == known.net[k].ssid;
+    if (found <= 0) return;
+  } else {
+    if ((int32_t)(now - nextAt) < 0 || WiFi.scanComplete() == WIFI_SCAN_RUNNING) return;
+    nextAt = now + 60000;
+    if (!hiddenWifiSaved()) { scanning = WiFi.scanNetworks(true) == WIFI_SCAN_RUNNING; return; }
+  }
+  wifinets::List known;
+  wifinets::load(known);
+  if (trying) WiFi.disconnect(false, false);
+  if (!known.count) { trying = WiFi.reconnect(); return; }  // saved in the SDK, NVS list unavailable
+  for (int k = 0; k < known.count; ++k) {
+    if (nextKnown >= known.count) nextKnown = 0;
+    const auto &net = known.net[nextKnown++];
+    bool seen = found < 0;
+    for (int i = 0; i < found && !seen; ++i) seen = WiFi.SSID(i) == net.ssid;
+    if (!seen) continue;
+    if (esp_wifi_set_storage(WIFI_STORAGE_RAM) == ESP_OK) {
+      WiFi.begin(net.ssid, net.pass);
+      esp_wifi_set_storage(WIFI_STORAGE_FLASH);
+      trying = true;
     }
-    if (!seen) { wasMissing = true; return; }
-    if (wasMissing) { consoleLog("[Portal] the saved network is back: closing the setup portal\n"); portalCloseAt = now; }
     return;
   }
-  if (nextAt && (int32_t)(now - nextAt) < 0) return;
-  nextAt = now + 60000;
-  wifi_config_t conf = {};
-  if (esp_wifi_get_config(WIFI_IF_STA, &conf) != ESP_OK || !conf.sta.ssid[0]) return;  // nothing saved: the first setup
-  if (hiddenWifiSaved()) {
-    if (WiFi.status() == WL_CONNECTED) { consoleLog("[Portal] the saved hidden network connected: closing the setup portal\n"); portalCloseAt = now; return; }
-    if (trying) WiFi.disconnect(false, false);  // end the last attempt before the next one
-    WiFi.begin();
-    trying = true;
-    return;
+}
+
+// One round per 30 s. Any current-gateway echo clears the outage, while three
+// consecutive rounds with a reply re-arm the one-shot restart.
+__attribute__((noinline, optimize("Oz"))) static void wifiRecoveryPoll(uint32_t now, bool setupPaused, bool restartBlocked) {
+  constexpr uint32_t kOfflineMs = 10 * 60 * 1000UL, kProbeMs = 30000;
+  static uint32_t offlineAt = 0, nextProbe = 0, seenEpoch = 0, seenGateway = 0;
+  static uint8_t good = 0;
+  static bool deadlineProbe = false;
+  const uint32_t epoch = wifiRecoveryEpoch.load(std::memory_order_relaxed);
+  const uint32_t address = WiFi.status() == WL_CONNECTED ? (uint32_t)WiFi.gatewayIP() : 0;
+  if (epoch != seenEpoch || address != seenGateway) {
+    seenEpoch = epoch; seenGateway = address; good = 0; nextProbe = now; wifiPingCancelled = true; wifiPingValue(-1);
   }
-  if (WiFi.scanComplete() == WIFI_SCAN_RUNNING) return;  // the portal page is scanning
-  WiFi.scanNetworks(true);
-  scanning = true;
+  WifiPingState state = wifiPingState.load(std::memory_order_acquire);
+  if (setupPaused) wifiPingCancelled = true;
+  if (state != WifiPingState::Idle && !wifiPingCancelled && wifiRecoveryEpoch.load(std::memory_order_relaxed) == epoch) {
+    const uint32_t repliedAt = wifiPingReplyAt.load(std::memory_order_relaxed);
+    if (repliedAt) { offlineAt = repliedAt; deadlineProbe = false; }
+  }
+  if (state == WifiPingState::Ready) {
+    const int reply = !wifiPingCancelled && wifiRecoveryEpoch.load(std::memory_order_relaxed) == epoch ? wifiPingReply : -1;
+    wifiPingState.store(WifiPingState::Idle, std::memory_order_release);
+    state = WifiPingState::Idle;
+    wifiPingValue(reply, true);
+    if (reply < 0) good = 0;
+    else if (good < 3 && ++good == 3 && wifiRecoveryRtc.restarted) {
+      wifiRecoveryRtc.restarted = false;
+      consoleLog("[WiFi] Recovery re-armed\n");
+    }
+  }
+  if (setupPaused || !wifiRecoveryConfigured) { offlineAt = 0; good = 0; nextProbe = now; deadlineProbe = false; wifiPingValue(-1); return; }
+  if (!address || (state != WifiPingState::Idle && now - wifiPingStarted >= kPingRoundLimitMs)) {
+    good = 0; wifiPingValue(-1);
+  }
+  if (!offlineAt) offlineAt = now ? now : 1;
+  const bool deadline = !wifiRecoveryRtc.restarted && !restartBlocked && !firmwareUpdating && (int32_t)(now - offlineAt) >= (int32_t)kOfflineMs;
+  if (deadline && state != WifiPingState::Idle) deadlineProbe = true;
+  if (address && state == WifiPingState::Idle &&
+      (deadline ? !deadlineProbe : (int32_t)(now - nextProbe) >= 0)) {
+    if (deadline) deadlineProbe = true;
+    nextProbe = now + kProbeMs;
+    wifiPingGateway = address; wifiPingEpoch = epoch; wifiPingStarted = wifiPingNext = now;
+    wifiPingReplyAt.store(0, std::memory_order_relaxed);
+    wifiPingCancelled = false;
+    wifiPingState.store(WifiPingState::Active, std::memory_order_release);
+  }
+  if (deadline) {
+    state = wifiPingState.load(std::memory_order_acquire);
+    if (state == WifiPingState::Ready) return;  // consume the last result on the next pass
+    if (state != WifiPingState::Idle) {
+      if (now - wifiPingStarted < kPingRoundLimitMs) return;
+      const uint32_t repliedAt = wifiPingReplyAt.load(std::memory_order_relaxed);
+      if (repliedAt && !wifiPingCancelled && (int32_t)(now - repliedAt) < (int32_t)kOfflineMs &&
+          wifiRecoveryEpoch.load(std::memory_order_relaxed) == epoch) return;
+    }
+    wifiRecoveryRtc.restarted = true;
+    consoleLog("[WiFi] Gateway timeout (route=%d); reboot\n", address != 0);
+    ESP.restart();
+  }
 }
 
 static void background() {
@@ -2509,7 +2679,10 @@ static void background() {
         (int)WiFi.status(), (unsigned)WiFi.channel(), (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
   }
   if (setupRefresh && !welcomeMode && !portalNow && !restartAt) { restartAt = millis() + 1000; provisioningRestart = true; consoleLog("[Portal] setup over: restarting out of the fast display\n"); }  // setup is over: restart out of the fast display (the face needs the memory and colour depth)
-  if (portalActive && !portalNow && WiFi.status() != WL_CONNECTED) WiFi.begin();
+  if (portalActive && !portalNow && WiFi.status() != WL_CONNECTED) {
+    if (wifiRecoveryAutoPortal) WiFi.reconnect();
+    else WiFi.begin();
+  }
   portalActive = portalNow;
   portalRetrySaved(portalNow);
   if (!settingsServerStarted && WiFi.status() == WL_CONNECTED && !wifi.getConfigPortalActive()) {
@@ -2524,7 +2697,7 @@ static void background() {
   uint32_t now = millis();
   if (WiFi.status() == WL_CONNECTED) { reconnectAt = 0; reconnectDelay = 5000; }
   else if (!portalActive && !firmwareUpdating && (int32_t)(now - reconnectAt) >= 0) {
-    if (!WiFi.SSID().isEmpty()) WiFi.reconnect();
+    if (wifiRecoveryConfigured) WiFi.reconnect();  // SSID() can be empty while disconnected
     reconnectAt = now + reconnectDelay;
     reconnectDelay = std::min<uint32_t>(reconnectDelay * 2, 60000);
   }
@@ -2652,6 +2825,16 @@ static void background() {
     return telnetCommand(c, out);
   }, UM_TELNET_COMMON_HELP UM_TELNET_HELP);
   if (mdnsDue) { loopstall::enter(loopstall::Stage::Network); mdnsDue = false; startMdns(); }
+  static uint32_t recoveryCheckAt = 0;
+  const uint32_t recoveryNow = millis();
+  if ((int32_t)(recoveryNow - recoveryCheckAt) >= 0) {
+    recoveryCheckAt = recoveryNow + 1000;
+    const bool setupPaused = welcomeMode || wifiRecoveryManual || (portalActive && (!wifiRecoveryAutoPortal || WiFi.softAPgetStationNum() > 0));
+    const bool updateBusy = firmwareUpdating || updateChecking || updateOnly || updateStatus.busy || updateStatus.ready || scheduledMode[0];
+    const bool restartBlocked = updateBusy || restartAt || FirmwareUpdate::pendingVerification();
+    wifiRecoveryPoll(recoveryNow, setupPaused, restartBlocked);
+  }
+  wifiPingTick(recoveryNow);
   if (restartAt && (int32_t)(millis() - restartAt) >= 0) {
     loopstall::pause();
     if (provisioningRestart) FirmwareUpdate::confirmForProvisioning(startupHealthy());
@@ -3027,6 +3210,8 @@ void setup() {
   telnet.setFilter([](IPAddress ip) { return accessAllowed(ip, Settings::getInstance()->accessScope); });
   if (FirmwareUpdate::takeScheduled(scheduledMode, sizeof(scheduledMode))) { firmwareUpdating = true; scheduledSince = millis(); bootWasScheduled = true; updateOnly = true; }  // keeps the feeds off until the update has run
   tidyNvs();
+  if (esp_reset_reason() == ESP_RST_POWERON || wifiRecoveryRtc.magic != kWifiRecoveryMagic)
+    wifiRecoveryRtc = {kWifiRecoveryMagic, false};
   loopstall::load();
   auto &s = *Settings::getInstance();
   s.load();
@@ -3144,6 +3329,7 @@ void setup() {
   WiFi.setSleep(false);  // as Clockwise does, before any mode change; the STA event handler below re-applies it
   // Modem power saving (the default) delays packets by up to a beacon interval; disable it on every (re)connect.
   WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t) {
+    wifiRecoveryEpoch.fetch_add(1, std::memory_order_relaxed);
     loopstall::wifiEvent(loopstall::Station::GotIp);
     WiFi.setSleep(false);
     wifi_ps_type_t ps; esp_wifi_get_ps(&ps);
@@ -3158,9 +3344,10 @@ void setup() {
       case ARDUINO_EVENT_WIFI_AP_STADISCONNECTED: consoleLog("[AP] phone left, %u station(s)\n", (unsigned)WiFi.softAPgetStationNum()); break;
       case ARDUINO_EVENT_WIFI_AP_STAIPASSIGNED: consoleLog("[AP] DHCP gave %s\n", IPAddress(info.wifi_ap_staipassigned.ip.addr).toString().c_str()); break;
       case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
+        wifiRecoveryEpoch.fetch_add(1, std::memory_order_relaxed);
         loopstall::wifiEvent(loopstall::Station::Disconnected, info.wifi_sta_disconnected.reason);
         consoleLog("[STA] disconnected, reason %u\n", (unsigned)info.wifi_sta_disconnected.reason); break;
-      case ARDUINO_EVENT_WIFI_STA_LOST_IP: loopstall::wifiEvent(loopstall::Station::LostIp); break;
+      case ARDUINO_EVENT_WIFI_STA_LOST_IP: wifiRecoveryEpoch.fetch_add(1, std::memory_order_relaxed); loopstall::wifiEvent(loopstall::Station::LostIp); break;
       case ARDUINO_EVENT_WIFI_STA_CONNECTED: consoleLog("[STA] connected on channel %u\n", (unsigned)info.wifi_sta_connected.channel); break;
       default: break;
     }
@@ -3174,21 +3361,7 @@ void setup() {
     if (first.begin("ultimatrix", false)) { if (!first.getBool("onboarded", false)) first.putBool("welcomePending", true); first.end(); }
     if (WiFi.status() == WL_CONNECTED) portalCloseAt = millis() + 10000;
   });
-  wifi.setCustomHeadElement(R"HTML(<link rel='stylesheet' href='/theme.css'>
-<script>function busy(t){if(document.getElementById('busy'))return;var d=document.createElement('div');d.id='busy';d.className='busy';d.innerHTML='<div><i class="spin"></i><p>'+t+'</p></div>';document.body.appendChild(d)}
-addEventListener('submit',function(e){if(/\/wifi$/.test(e.target.getAttribute('action')||''))busy('Scanning for networks…')});
-addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a');if(a&&/\/wifi$/.test(a.getAttribute('href')||''))busy('Scanning for networks…')});
-addEventListener('pageshow',function(){var b=document.getElementById('busy');if(b)b.remove()})</script>
-<script>addEventListener('DOMContentLoaded',function(){var h=document.getElementById('hidden'),s=document.getElementById('s');if(!h||!s)return;var l=document.querySelector('label[for=s]');
-function f(){s.style.display=h.checked?'':'none';if(l)l.style.display=h.checked?'':'none';if(!h.checked)s.value=''}h.addEventListener('change',f);f()})</script>
-<script>addEventListener('DOMContentLoaded',function(){document.querySelectorAll('.msg').forEach(function(m){
-if(!/Saving Credentials/.test(m.textContent))return;
-function link(u){return '<a href="'+u+'" target="_blank" rel="noopener">'+u+'</a> (<a href="#" data-copy="'+u+'">copy</a>)'}
-var intro=document.querySelector('.portal-intro');if(intro)intro.style.display='none';
-function show(ip){m.innerHTML='<b>Wi-Fi saved.</b><br>The clock will restart soon. Reconnect to your normal Wi-Fi, then open '+link('http://ultimatrix.local/')+(ip?' or '+link('http://'+ip+'/'):'')+'.'}
-show('');m.addEventListener('click',function(e){var u=e.target.getAttribute('data-copy');if(!u)return;e.preventDefault();var t=document.createElement('textarea');t.value=u;document.body.appendChild(t);t.select();try{if(document.execCommand('copy'))e.target.textContent='copied'}catch(_){}t.remove()});
-var attempts=0,timer=setInterval(function(){if(++attempts>30){clearInterval(timer);return}fetch('/setup-ip',{cache:'no-store'}).then(function(r){return r.text()}).then(function(ip){if(!/^\d+\.\d+\.\d+\.\d+$/.test(ip))return;show(ip);clearInterval(timer)}).catch(function(){})},1000)
-})})</script>)HTML");
+  wifi.setCustomHeadElement("<link rel='stylesheet' href='/theme.css'><script src='/wifi-setup.js'></script>");
   wifi.setCustomBodyHeader("<div class='portal-brand'><img class='brand-logo' src='/icon-192.png' alt='' width='40' height='40'>Ultimatrix<span class='brand-dot'>.</span></div><h2 class='portal-title'>Wi-Fi <span>setup</span></h2><p class='portal-intro'>Select a network and enter its password.</p>");
   wifi.setCustomBodyFooter("<p class='portal-foot'>Your saved network is kept until you choose another one.<br>Ultimatrix · LED Matrix Clock</p>");
   const char *portalMenu[] = {"wifi", "info", "exit"};
@@ -3201,6 +3374,7 @@ var attempts=0,timer=setInterval(function(){if(++attempts>30){clearInterval(time
       if (connected && !portalIpServed) { portalIpServed = true; portalCloseAt = millis() + 10000; }
     });
     wifi.server->on("/theme.css", HTTP_GET, []() { sendGzip(*wifi.server, "text/css; charset=utf-8", themeCssGz, themeCssGzEnd); });
+    wifi.server->on("/wifi-setup.js", HTTP_GET, []() { sendGzip(*wifi.server, "application/javascript; charset=utf-8", wifiSetupJsGz, wifiSetupJsGzEnd); });
     wifi.server->on("/icon-192.png", HTTP_GET, []() {
       wifi.server->sendHeader("Cache-Control", "public, max-age=86400");
       wifi.server->send_P(200, "image/png", (const char *)icon_192Start, icon_192End - icon_192Start);
@@ -3214,7 +3388,7 @@ var attempts=0,timer=setInterval(function(){if(++attempts>30){clearInterval(time
     bootScreen.setAccessPoint(kApName, nullptr, address);
     WiFi.setSleep(false);  // no modem power saving while the setup AP is up
     portalActive = true;
-    if (!setupRefresh) {  // the portal came up late (saved network gone): restart into the fast display for the QR code
+    if (!setupRefresh && !wifiRecoveryAutoPortal) {  // do not add a setup restart to an automatic outage
       Preferences prefs;
       if (prefs.begin("ultimatrix", false)) { prefs.putBool("setupRefresh", true); prefs.end(); }
       consoleLog("[WiFi] Restarting into the fast display mode for the setup QR code\n");
@@ -3236,6 +3410,7 @@ var attempts=0,timer=setInterval(function(){if(++attempts>30){clearInterval(time
     Preferences prefs;
     if (prefs.begin("ultimatrix", false)) { prefs.putBool("wifiHidden", hidden); prefs.end(); }
     if (askPin && adminpin::validFormat(pinField.getValue()) && adminpin::set(pinField.getValue())) consoleLog("[WiFi] Admin PIN set during setup\n");
+    if (wifiRecoveryAutoPortal) { portalCloseAt = millis() + 10000; restartAt = portalCloseAt + 1000; provisioningRestart = true; }
   });
   wifi.setWaitCallback(bootTick);  // keep the connecting pulse going while a saved network is tried
   wifi.setConnectTimeout(10);  // seconds per attempt, as the core's own wait: without a timeout the wait does not call bootTick, so the pulse froze
@@ -3248,17 +3423,21 @@ var attempts=0,timer=setInterval(function(){if(++attempts>30){clearInterval(time
     if (forceSetup) setupPrefs.putBool("setupWifi", false);
     setupPrefs.end();
   }
+  wifiRecoveryManual = forceSetup;
   if (forceSetup || setupRefreshRestart) wifi.startConfigPortal(kApName);  // after the restart for the fast display, go straight to the portal
   else {
     seedKnownNetworks();
     wifinets::List known;
     wifinets::load(known);
+    wifi_config_t saved = {};
+    wifiRecoveryConfigured = known.count || (esp_wifi_get_config(WIFI_IF_STA, &saved) == ESP_OK && saved.sta.ssid[0]);
+    wifiRecoveryAutoPortal = wifiRecoveryConfigured;
     if (known.count > 1) {  // several known networks: the last one that worked, then the strongest of the others; none connects: the setup portal
       if (!connectKnownNetworks()) { consoleLog("[WiFi] No known network connected, opening the setup portal\n"); wifi.startConfigPortal(kApName); }
     } else
     // A network that is gone (not seen in a scan) goes to the setup portal at once; a hidden one cannot be seen, so it gets the retries
     if (!hiddenWifiSaved() && !savedNetworkVisible()) {
-      consoleLog("[WiFi] Saved network not seen in a scan, opening the setup portal\n");
+      consoleLog("[WiFi] Saved network missing; opening setup\n");
       wifi.startConfigPortal(kApName);
     } else wifi.autoConnect(kApName);
   }
@@ -3518,6 +3697,9 @@ void loop() {
   playsocket::service();   // the game controller socket is read on every pass, not only on frames
 #endif
   if ((int32_t)(now - nextFrame) >= 0) {
+#ifdef UM_HOME
+    bool homeUpdated = false;
+#endif
     loopstall::enter(loopstall::Stage::Render);
     uint8_t brightness = displayControl.update(*Settings::getInstance(), now, ultime::timeStatus() == timeSet,
         clockTime.getHour24() * 60 + clockTime.getMinute(), !bootDone || portalActive);
@@ -3674,6 +3856,9 @@ void loop() {
         { gamepad::poll(); if (gamepad::restartWanted() && !restartAt) restartAt = millis() + 800; int dir; if (gamepad::take(dir)) face->steer(dir); }
 #endif
         face->update();
+#ifdef UM_HOME
+        homeUpdated = true;
+#endif
       }
       nightShown = nightDrawn;
       if (!dlnaDrawn) dlna::hidden();
@@ -3694,6 +3879,8 @@ void loop() {
 #ifdef UM_FOOTBALL_ONLY
     // The goal animation paces itself (40 ms frames by wall time): poll fast so no frame is late or skipped
     nextFrame = millis() + (face && face->animating() ? 4 : layout::frameMs);
+#elif defined(UM_HOME)
+    nextFrame = millis() + (homeUpdated ? face->frameDelayMs() : layout::frameMs);
 #elif defined(UM_SCANNER)
     nextFrame = millis() + 20;
 #elif defined(UM_PONG) || defined(UM_INVADERS) || defined(UM_TETRIS)

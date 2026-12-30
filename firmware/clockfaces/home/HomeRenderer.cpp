@@ -55,16 +55,16 @@ const uint8_t kLetterWidth[26] = {4,4,4,4,4,4,4,4,3,4,4,4,5,4,4,4,4,4,4,3,4,4,5,
 // The Home, Energy, Devices and Status pages keep the earlier letters and digits; the 1 px TramDot ones are for the Now playing page and the alerts. Set per page by drawPage().
 bool legacyFont = false;
 
-int letterWidth(char c) {
-  if (const ThinGlyph *t = legacyFont ? nullptr : thinGlyph(c)) return t->w;
+int letterWidth(char c, bool legacy = legacyFont) {
+  if (const ThinGlyph *t = legacy ? nullptr : thinGlyph(c)) return t->w;
   c = toupper(c);
   if (c >= '0' && c <= '9') return kDigitWidth[c - '0'];
   return c >= 'A' && c <= 'Z' ? kLetterWidth[c - 'A'] : 3;
 }
 
-int homeWidth(const char *s) {
+int homeWidth(const char *s, bool legacy = legacyFont) {
   int n = 0;
-  for (; *s; ++s) n += letterWidth(*s) + 1;
+  for (; *s; ++s) n += letterWidth(*s, legacy) + 1;
   return n ? n - 1 : 0;
 }
 
@@ -374,7 +374,7 @@ void countText(MatrixPanel_I2S_DMA &d, const char *s, int x, int y, uint16_t col
   }
 }
 
-// A line wider than its window scrolls slowly (one pixel per 140 ms) from its start to its end and back, resting at both ends
+// A Device problems name scrolls from its start to its end and back, resting at both ends
 int pingPong(uint16_t tick, int overflow) {
   constexpr int kRest = 10;
   const int cycle = 2 * (kRest + overflow), at = (tick / 2) % cycle;
@@ -527,7 +527,7 @@ void header(MatrixPanel_I2S_DMA &d, const Frame &f, int mono = -1, int dy = kSho
   if (sliding && slideStation) { view = slide; view.x0 = 26; }  // the date or station goes with its page and passes behind the clock
   if (f.stationTop && f.station[0]) {  // the radio station in the date's place, cut to what fits right of the time
     const int width = homeWidth(f.station), color = mono >= 0 ? mono : tone(T_PASTEL);
-    const int room = stationRoom(f), left = 62 - room, x0 = width <= room ? 62 - width : left - pingPong(f.scrollTick, width - room);
+    const int room = stationRoom(f), left = 62 - room, x0 = width <= room ? 62 - width : left - f.stationOffset;
     int x = x0;
     for (const char *c = f.station; *c; ++c) {  // the home font, cut at the window's edges
       const int w = letterWidth(*c);
@@ -989,16 +989,14 @@ void statusScreen(MatrixPanel_I2S_DMA &d, const Frame &f) {
 const char *const kNote[] = {"...########", "...#......#", "...#......#", "...#......#", "...#......#", ".###....###", "####...####", ".##.....##."};
 
 // One line of the Now playing page: centred when it fits, else scrolling from its start to its end and back
-int lineWidth(const char *s) { return homeWidth(s); }
-
-void playingLine(MatrixPanel_I2S_DMA &d, const char *s, int y, uint16_t color, uint16_t tick) {
-  const int width = lineWidth(s);
+void playingLine(MatrixPanel_I2S_DMA &d, const char *s, int y, uint16_t color, uint16_t offset) {
+  const int width = homeWidth(s);
   if (width <= W - 2) {
     int x = (W - width) / 2;
     for (const char *c = s; *c; ++c) { homeGlyph(d, *c, x, y, color); x += letterWidth(*c) + 1; }
     return;
   }
-  int x = 1 - pingPong(tick, width - (W - 2));
+  int x = 1 - offset;
   for (const char *c = s; *c; ++c) {
     const int w = letterWidth(*c);
     if (x >= 0 && x + w <= W) homeGlyph(d, *c, x, y, color);
@@ -1006,13 +1004,14 @@ void playingLine(MatrixPanel_I2S_DMA &d, const char *s, int y, uint16_t color, u
   }
 }
 
-// Whether a line of the frame is too wide for the panel and so needs scrollTick to run
-bool needsScroll(const Frame &f) {
-  if (f.page != SCREEN_MEDIA && !f.stationTop) return false;
-  if (f.sourceIcon) return false;
-  if (f.stationOnly) return lineWidth(f.station) > W - 2;
-  if (lineWidth(f.title) > W - 2 || lineWidth(f.showStation ? f.station : f.artist) > W - 2) return true;
-  return f.stationTop && homeWidth(f.station) > stationRoom(f);
+// Each end holds for restSteps intervals, independent of how far this line travels.
+uint16_t mediaOffset(uint32_t step, uint32_t restSteps, int overflow) {
+  if (overflow <= 0) return 0;
+  const uint32_t half = restSteps + overflow - 1;
+  const uint32_t phase = step % (2 * half);
+  const uint32_t at = phase % half;
+  const uint32_t moved = at < restSteps ? 0 : at - restSteps + 1;
+  return phase < half ? moved : overflow - moved;
 }
 
 // A player with nothing to show but its source ("TV", "Line-in"): a picture for the usual ones, else the name in big Impact letters;
@@ -1083,10 +1082,10 @@ void mediaScreen(MatrixPanel_I2S_DMA &d, const Frame &f) {
       bitmap(d, kNote, (W - 11) / 2, 12, tone(T_DIM));
     }
     header(d, f);
-    if (f.stationOnly) playingLine(d, f.station, 21, tone(T_PASTEL), f.scrollTick);
+    if (f.stationOnly) playingLine(d, f.station, 21, tone(T_PASTEL), f.detailOffset);
     else {
-      playingLine(d, f.title, 15, tone(T_WHITE), f.scrollTick);
-      playingLine(d, f.showStation ? f.station : f.artist, 24, tone(T_MUTE), f.scrollTick);
+      playingLine(d, f.title, 15, tone(T_WHITE), f.titleOffset);
+      playingLine(d, f.showStation ? f.station : f.artist, 24, tone(T_MUTE), f.detailOffset);
     }
     if (f.progress)
       for (int x = 0; x < W; x++) put(d, x, layout::height - 1, x < f.progress - 1 ? tone(T_BLUE) : tone(T_DIM));
@@ -1109,9 +1108,11 @@ void mediaScreen(MatrixPanel_I2S_DMA &d, const Frame &f) {
     bitmap(d, kNote, (W - 11) / 2, 18, tone(T_DIM));
   }
   header(d, f);
-  if (f.stationOnly) playingLine(d, f.station, 57, tone(T_PASTEL), f.scrollTick);  // the glyphs start 2 rows above the y given
-  else playingLine(d, f.title, 48, tone(T_WHITE), f.scrollTick);
-  if (!f.stationOnly) playingLine(d, f.showStation ? f.station : f.artist, 57, tone(T_MUTE), f.scrollTick);
+  if (f.stationOnly) playingLine(d, f.station, 57, tone(T_PASTEL), f.detailOffset);  // the glyphs start 2 rows above the y given
+  else {
+    playingLine(d, f.title, 48, tone(T_WHITE), f.titleOffset);
+    playingLine(d, f.showStation ? f.station : f.artist, 57, tone(T_MUTE), f.detailOffset);
+  }
   if (f.progress) {  // thin line along the bottom edge
     for (int x = 0; x < W; x++) put(d, x, 63, x < f.progress - 1 ? tone(T_BLUE) : tone(T_DIM));
   }
@@ -1226,7 +1227,17 @@ void backdrop(MatrixPanel_I2S_DMA &d, const Frame &f) {
     for (int x = 0; x < kArt; x++) put(d, x, y, (f.art[(y + layout::imageTop) * kArt + x] >> 2) & 0x39E7);
 }
 
-bool scrolls(const Frame &f) { return needsScroll(f); }
+bool setMediaScroll(Frame &f, uint32_t step, uint32_t restSteps) {
+  if (f.sourceIcon) return false;
+  // Measure in the media font even while the preceding page is still on the display.
+  const int titleOverflow = f.stationOnly ? 0 : homeWidth(f.title, false) - (W - 2);
+  const int detailOverflow = homeWidth(f.stationOnly || f.showStation ? f.station : f.artist, false) - (W - 2);
+  const int stationOverflow = f.stationTop ? homeWidth(f.station, false) - stationRoom(f) : 0;
+  f.titleOffset = mediaOffset(step, restSteps, titleOverflow);
+  f.detailOffset = mediaOffset(step, restSteps, detailOverflow);
+  f.stationOffset = mediaOffset(step, restSteps, stationOverflow);
+  return titleOverflow > 0 || detailOverflow > 0 || stationOverflow > 0;
+}
 int deviceOverflow(const char *name) { return std::max(0, homeWidth(name) - (W - 6)); }
 
 void draw(MatrixPanel_I2S_DMA &d, const Frame &f) {

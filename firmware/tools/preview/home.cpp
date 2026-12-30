@@ -18,6 +18,7 @@
 
 static unsigned long virtualMs = 100000;
 unsigned long millis() { return virtualMs; }
+unsigned long micros() { return virtualMs * 1000UL; }
 void delay(unsigned long ms) { virtualMs += ms; }
 namespace ezt { time_t fakeNow = 0; }
 ConsoleStub Console;
@@ -32,6 +33,7 @@ static ha::Config gConfig;
 namespace ha {
 Config &config() { return gConfig; }
 bool hasIconEntity(int) { return true; }
+size_t iconEntityCopy(int index, char *out, size_t size) { return strlcpy(out, gConfig.icons[index].entity, size); }
 char (&weatherEntity())[kEntity] { static char entity[kEntity] = {}; return entity; }
 Slot &extraTile(int index) { static Slot slots[kHomeTiles - kTiles] = {{TILE_WEATHER, 1, 0, 0, 0, "", ""}, {TILE_NONE, 0, 0, 0, 0, "", ""}, {TILE_NONE, 0, 0, 0, 0, "", ""}}; return slots[index - kTiles]; }
 const Slot &tileSlot(const Config &c, int index) { return index < kTiles ? c.tiles[index] : extraTile(index); }
@@ -42,7 +44,7 @@ bool &exportGraph() { static bool on = false; return on; }
 bool &hideBareMedia() { static bool on = false; return on; }
 bool &lineInAsPhono() { static bool on = false; return on; }
 bool &thinClock() { static bool on = false; return on; }
-char (&pageOrder())[8] { static char order[8] = {}; return order; }
+char (&pageOrder())[8] { static char order[8] = "EHMD"; return order; }
 uint32_t gConfigVersion = 1;
 uint32_t version() { return gConfigVersion; }
 }  // namespace ha
@@ -392,8 +394,9 @@ int main(int argc, char **argv) {
   face.setup(&clockTime); feed(s); step(50);
   capture("Now playing: short title");
   gMedia.player[0] = gMedia.player[1]; gMediaVersion++; virtualMs += 1000; step(50); step(50);
-  capture("Now playing: long text, scrolling");
-  virtualMs += 3000; step(50);
+  capture("Now playing: long text at the start");
+  const unsigned long scrollUntil = virtualMs + 3000;
+  while (virtualMs < scrollUntil) step(std::min<unsigned long>(scrollUntil - virtualMs, face.frameDelayMs()));
   capture("Now playing: Kitchen, later in the scroll");
   gArtReady = true; gMedia.count = 1; gMediaVersion++;
   gConfig.pages = ha::PAGE_HOME | ha::PAGE_ART_BACKDROP; step(50); step(50);

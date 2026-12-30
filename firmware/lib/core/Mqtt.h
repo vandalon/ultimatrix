@@ -49,6 +49,7 @@ public:
   bool save(const Config &next);  // stores it and reconnects; the clock task only
   // Call every frame to request changes to the link, apply commands and stage publications.
   void poll(uint32_t now, bool online);
+  void gatewayPing(int ms) { _gatewayPing = ms; _gatewayPingDue = true; }  // -1 when no current reply
   void setBusy(bool busy) { _busy = busy; }   // a game is being played: the link and the commands stay up, the state and camera messages wait
   void status(char *out, size_t size) const;  // for the settings page
   bool drawPixels(MatrixPanel_I2S_DMA &display) { return _pixels.draw(display); }
@@ -114,6 +115,8 @@ private:
   void receiveBigNotice(esp_mqtt_event_handle_t event, bool first);
   bool _hasNotice = false;
   char _noticeText[notice::kPayloadMax] = "";
+  int _gatewayPing = -1;
+  bool _gatewayPingDue = true;
   bool _restart = false, _stateDue = true, _updateDue = true;
   uint32_t _screenAt = 0, _screenSignature = 0, _snapHash = 0;
   std::unique_ptr<uint8_t[]> _snap;  // the screen as RGB332 indices while a snapshot is cut into three passes

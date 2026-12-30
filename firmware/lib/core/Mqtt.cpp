@@ -69,7 +69,7 @@ enum EntityId : uint8_t {
 #ifdef UM_WLED_OVERLAY
   E_CANVAS,
 #endif
-  E_COUNT
+  E_GATEWAY_PING, E_COUNT
 };
 enum Flag : uint8_t { STATE = 1, COMMAND = 2, CONFIG = 4, DIAGNOSTIC = 8, CUSTOM = 16 };  // CUSTOM: its extra part brings its own state topic
 struct Entity { const char *component, *key, *name; uint8_t flags; const char *extra; };
@@ -121,6 +121,7 @@ const Entity kEntities[E_COUNT] = {
 #ifdef UM_WLED_OVERLAY
     {"select", "canvas", "Saved picture", COMMAND | CUSTOM, "\"stat_t\":\"~/canvas\",\"icon\":\"mdi:image\""},
 #endif
+    {"sensor", "gateway_ping", "Gateway ping", CUSTOM | DIAGNOSTIC, "\"stat_t\":\"~/gateway_ping\",\"unit_of_meas\":\"ms\",\"stat_cla\":\"measurement\",\"expire_after\":75,\"icon\":\"mdi:lan-connect\""},
 };
 
 // Appends formatted text to a buffer, stopping quietly when it is full
@@ -1007,6 +1008,7 @@ void Mqtt::poll(uint32_t now, bool online) {
       _pixelReport[0] = 0;
       _step = 1;
       _displayDue = true;
+      _gatewayPingDue = true;
       _screenSent = false;
       _snap.reset();
       _snapPhase = 0;
@@ -1031,6 +1033,14 @@ void Mqtt::poll(uint32_t now, bool online) {
   if (_displayDue) {
     char topic[48]; snprintf(topic, sizeof(topic), "%s/display", _base);
     if (publish(topic, _displayMode, true)) _displayDue = false;
+    return;
+  }
+  if (_gatewayPingDue) {
+    char topic[48], value[16];
+    snprintf(topic, sizeof(topic), "%s/gateway_ping", _base);
+    if (_gatewayPing < 0) strlcpy(value, "None", sizeof(value));
+    else snprintf(value, sizeof(value), "%d", _gatewayPing);
+    if (publish(topic, value, false)) _gatewayPingDue = false;  // never retain stale latency
     return;
   }
   if (_pixelReport[0] || _pixels.takeStatus(_pixelReport, sizeof(_pixelReport))) {

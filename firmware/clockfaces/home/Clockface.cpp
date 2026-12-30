@@ -144,6 +144,17 @@ void Clockface::setup(ClockTime *dateTime) {
   _alert = ALERT_NONE;
   _alertFlags = 0;
   memset(_openAlertAt, 0, sizeof(_openAlertAt));
+  if constexpr (layout::height >= 64) {
+    constexpr uint32_t kTargetStepUs = 60000, kRestUs = 1400000;
+    _mediaScrolling = false;
+    _mediaScrollAt = micros();
+    _mediaScrollStep = 0;
+    const int refreshHz = _display->calculated_refresh_rate;
+    _mediaRefreshUs = refreshHz > 0 ? 1000000u / refreshHz : 10000u;
+    const uint32_t refreshes = std::max<uint32_t>(1, (kTargetStepUs + _mediaRefreshUs / 2) / _mediaRefreshUs);
+    _mediaStepUs = refreshes * _mediaRefreshUs;
+    _mediaRestSteps = (kRestUs + _mediaStepUs / 2) / _mediaStepUs;
+  }
   feedTrimFn = [](void *) { ha::media::release(); };  // a picture (notice, DLNA) needs the heap: the 8 KB album cover goes back and is fetched again afterwards
   HaClient::instance().begin();
 }
@@ -693,11 +704,6 @@ void Clockface::fillMedia(Frame &frame, uint32_t now) {
     if (p.title[0] && p.artist[0]) frame.stationTop = 1;
     else frame.showStation = !p.artist[0] || (now / 4000) % 2;
   }
-  // A line wider than the panel scrolls; every new track, room or line starts from the left
-  char key[sizeof(_scrollKey)];
-  snprintf(key, sizeof(key), "%s%u", frame.stationOnly ? p.station : p.title, (unsigned)frame.showStation);
-  if (strcmp(key, _scrollKey)) { strlcpy(_scrollKey, key, sizeof(_scrollKey)); _scrollSince = now; }
-  if (home::scrolls(frame)) frame.scrollTick = 1 + (now - _scrollSince) / 70 % 60000;
   if (p.duration) {
     const uint32_t played = std::min<uint32_t>(p.duration, p.position + (now - p.at) / 1000);
     frame.progress = 1 + played * kArt / p.duration;
@@ -712,6 +718,34 @@ void Clockface::fillMedia(Frame &frame, uint32_t now) {
     frame.progress = 0;
     frame.sourceIcon = sourceIconFor(p.source);
   }
+}
+
+void Clockface::paceMediaScroll(Frame &frame) {
+  const uint32_t nowUs = micros();
+  const char *room = _media.count ? _media.player[0].room : "";
+  if (_drawn.page != SCREEN_MEDIA || _drawn.alert != ALERT_NONE ||
+      _drawn.showStation != frame.showStation || _drawn.thinClock != frame.thinClock ||
+      strcmp(_mediaRoom, room) || strcmp(_drawn.title, frame.title) ||
+      strcmp(_drawn.artist, frame.artist) || strcmp(_drawn.station, frame.station)) {
+    strlcpy(_mediaRoom, room, sizeof(_mediaRoom));
+    _mediaScrollAt = nowUs;
+    _mediaScrollStep = 0;
+  } else {
+    const uint32_t elapsed = nowUs - _mediaScrollAt;
+    if (elapsed >= _mediaStepUs) {
+      // Keep the cadence through small loop jitter. After a delayed frame, move one pixel and start a fresh interval.
+      _mediaScrollAt = elapsed - _mediaStepUs < _mediaRefreshUs / 2 ? _mediaScrollAt + _mediaStepUs : nowUs;
+      ++_mediaScrollStep;
+    }
+  }
+  _mediaScrolling = home::setMediaScroll(frame, _mediaScrollStep, _mediaRestSteps);
+}
+
+uint32_t Clockface::frameDelayMs() const {
+  if (!_mediaScrolling) return layout::frameMs;
+  const uint32_t elapsed = (uint32_t)micros() - _mediaScrollAt;
+  if (elapsed >= _mediaStepUs) return 1;
+  return std::min<uint32_t>(layout::frameMs, (_mediaStepUs - elapsed + 999u) / 1000u);
 }
 
 // The Device problems page lists every low or offline device, seven rows at a time: after a rest it scrolls a row at a time to the end of
@@ -853,6 +887,10 @@ void Clockface::update() {
       strlcpy(frame.line1, _line1, sizeof(frame.line1));
       strlcpy(frame.line2, _line2, sizeof(frame.line2));
     }
+  }
+  _mediaScrolling = false;
+  if constexpr (layout::height >= 64) {
+    if (frame.page == SCREEN_MEDIA && frame.alert == ALERT_NONE) paceMediaScroll(frame);
   }
   constexpr uint32_t kSlideMs = 450;
   if (!_sliding && _haveDrawn && canSlide(_drawn, frame)) { _slideFrom = _drawn; _slideStart = now; _sliding = true; }

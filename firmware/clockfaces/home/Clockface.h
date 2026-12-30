@@ -41,9 +41,12 @@ class Clockface: public IClockface {
 
     // Now playing: the players that are playing, the one on show and its album art (kept here so the display never waits for the fetch)
     ha::media::Snapshot _media{};
-    uint32_t _mediaSeen = 0, _scrollSince = 0;
+    uint32_t _mediaSeen = 0;
     bool _hideBare = false;  // the setting the snapshot in _media was filtered with
-    char _scrollKey[ha::media::kText + 4] = "";
+    bool _mediaScrolling = false;
+    char _mediaRoom[ha::media::kRoom] = "";
+    uint32_t _mediaRefreshUs = 0, _mediaStepUs = 0, _mediaRestSteps = 0;
+    uint32_t _mediaScrollAt = 0, _mediaScrollStep = 0;
 
     ha::devices::Snapshot _devices{};
     uint32_t _devicesSeen = 0, _devicesSince = 0;
@@ -72,6 +75,7 @@ class Clockface: public IClockface {
     void fillEnergy(home::Frame &frame) const;
     void fillStatus(home::Frame &frame) const;
     void fillMedia(home::Frame &frame, uint32_t now);
+    void paceMediaScroll(home::Frame &frame);
     void fillDevices(home::Frame &frame, uint32_t now) const;
     int deviceRows() const;
     uint32_t devicesScrollMs() const;
@@ -82,6 +86,7 @@ class Clockface: public IClockface {
     void setup(ClockTime *dateTime);
     void poll();
     void update();
+    uint32_t frameDelayMs() const;
     bool alertOverridesNight() const { return _alert != home::ALERT_NONE && (_alertFlags & ha::AF_NIGHT); }
     bool alertFullBrightness() const { return _alert != home::ALERT_NONE && (_alertFlags & ha::AF_BRIGHT); }
     void invalidate() { _haveDrawn = false; }

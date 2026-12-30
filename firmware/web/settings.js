@@ -26,10 +26,39 @@ function message(text, error = false) { clearTimeout(noticeTimer); notice.textCo
     try { const v = localStorage.getItem(keyOf(d)); if (v !== null) d.open = v === '1'; } catch (_) {}
     d.addEventListener('toggle', () => { try { localStorage.setItem(keyOf(d), d.open ? '1' : '0'); } catch (_) {} });
   }
-  const reveal = () => { const target = location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null; const d = target && target.querySelector(':scope>details'); if (d) d.open = true; };
-  window.addEventListener('hashchange', reveal);
-  document.addEventListener('click', event => { const link = event.target.closest('a[href^="#"]'); if (!link) return; const target = document.getElementById(link.getAttribute('href').slice(1)); const d = target && target.querySelector(':scope>details'); if (d) d.open = true; });
-  reveal();
+}
+const navLinks = document.querySelectorAll('.sidebar nav a[href^="#"]');
+let defaultSection = '#display';
+function sectionTarget(hash = location.hash) {
+  try { return document.getElementById(decodeURIComponent(hash.slice(1))); } catch (_) { return null; }
+}
+function openSection(target) {
+  const details = target?.querySelector(':scope>details');
+  if (details) details.open = true;
+}
+function markSection() {
+  const target = sectionTarget();
+  const hash = document.body.classList.contains('welcome-only') ? '#welcome'
+    : target?.getClientRects().length ? '#' + target.id : defaultSection;
+  for (const link of navLinks) link.classList.toggle('active', link.hash === hash);
+}
+function followSection() { openSection(sectionTarget()); markSection(); }
+window.addEventListener('hashchange', followSection);
+window.addEventListener('pageshow', markSection);
+document.addEventListener('click', event => openSection(sectionTarget(event.target.closest('a[href^="#"]')?.hash || '')));
+followSection();
+// A settings response may move the linked heading. Keep it in place if the reader is still there.
+function keepSection() {
+  const target = sectionTarget();
+  const before = target?.getBoundingClientRect();
+  return () => {
+    if (!target?.getClientRects().length) return;
+    if (!before.height) target.scrollIntoView();
+    else if (before.top >= 0 && before.top < innerHeight) {
+      const shift = target.getBoundingClientRect().top - before.top;
+      if (shift) window.scrollBy(0, shift);
+    }
+  };
 }
 const rangeNums = [];
 // The blue fill of a single slider follows its value (see theme.css); values set from script fire no event, so it is refreshed twice a second too
@@ -467,19 +496,12 @@ bdayList.addEventListener('change', event => {
 });
 bdayList.addEventListener('click', event => { if (event.target.classList.contains('x')) { event.target.closest('.bday').remove(); bdaySync(); field('birthdays').dispatchEvent(new Event('input', { bubbles: true })); } });
 bdayAdd.addEventListener('click', () => { const now = new Date(); bdayList.append(bdayRow({ month: now.getMonth() + 1, day: now.getDate(), name: '', year: '' })); bdayCount(); bdayList.lastChild.querySelector('.n').focus(); });
-// The sections are shown, hidden and filled after the settings arrive, so the browser's own jump to #network lands before the layout is final: jump once more when it is.
-let jumped = false;
-function jumpToHash() {
-  if (jumped || !location.hash) return;
-  jumped = true;
-  const target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
-  if (target && !target.hidden) requestAnimationFrame(() => target.scrollIntoView());
-}
 async function load() {
   try {
     const response = await fetch('/api/settings', { cache: 'no-store' });
     if (!response.ok) throw new Error('The clock could not load its settings. Reload this page to try again.');
     const data = await response.json();
+    const restoreSection = keepSection();
     panelRows = data.panelRows || 64;
     if (panelRows < 64) for (const o of [...field('rotation').options]) if (o.value === '1' || o.value === '3') o.remove();  // a 64x32 picture does not fit turned 90 degrees
     if (!window.wledStarted) { window.wledStarted = true; initWled(); }
@@ -488,13 +510,13 @@ async function load() {
     const racing = data.mode === 'F1' || data.mode === 'MotoGP', sporty = racing || data.mode === 'Football';
     const pacman = data.mode === 'Pac-Man'; plumber = data.mode === 'Mario' || data.mode === 'Luigi'; const arcade = pacman || plumber || data.mode === 'Invaders' || data.mode === 'Pong' || data.mode === 'Tetris';   // faces you can play from this page
     const homeFace = data.mode === 'Home'; document.querySelector('#homeassistant').hidden = !homeFace; document.querySelector('#nav-ha').hidden = !homeFace;
-    if (homeFace) { initHomeAssistant(); document.querySelector('.sidebar nav a.active')?.classList.remove('active'); document.querySelector('#nav-ha').classList.add('active'); }
+    if (homeFace) initHomeAssistant();
     section('[data-radar]', data.mode === 'Flight Radar'); section('[data-sports]', sporty || data.mode === 'Flight Radar' || data.mode === 'NBA' || data.mode === 'MLB' || data.mode === 'NFL' || data.mode === 'Words' || data.mode === 'Mario' || data.mode === 'Luigi' || data.mode === 'Binary' || data.mode === 'Beat Time' || arcade); section('[data-sportfields]', sporty || data.mode === 'NBA' || data.mode === 'MLB' || data.mode === 'NFL'); section('[data-clockanim]', sporty); section('[data-word]', data.mode === 'Words'); section('[data-mario]', data.mode === 'Mario' || data.mode === 'Luigi'); section('[data-pacman]', arcade); section('[data-binary]', data.mode === 'Binary'); section('[data-beat]', data.mode === 'Beat Time');
     section('[data-football]', data.mode === 'Football'); section('[data-f1]', racing); section('[data-nba]', data.mode === 'NBA'); section('[data-mlb]', data.mode === 'MLB'); section('[data-nfl]', data.mode === 'NFL');
     if (data.mode === 'NBA') choices('#nba-teams', 'nbaTeams', NBA_TEAMS, data.settings.nbaTeams);
     if (data.mode === 'MLB') { choices('#mlb-teams', 'mlbTeams', MLB_TEAMS, data.settings.mlbTeams); for (const name of ['mlbHours', 'mlbMinutes']) field(name).replaceChildren(...['Pastel green', 'Pastel pink', 'Pastel blue', 'Lemon', 'Peach', 'Pastel purple', 'Red', 'Orange', 'Cyan', 'White'].map((label, i) => new Option(label, i + 1))); }
     if (data.mode === 'NFL') { choices('#nfl-teams', 'nflTeams', NFL_TEAMS, data.settings.nflTeams); for (const name of ['nflHours', 'nflMinutes']) field(name).replaceChildren(...['Pastel green', 'Pastel pink', 'Pastel blue', 'Lemon', 'Peach', 'Pastel purple', 'Red', 'Orange', 'Cyan', 'White'].map((label, i) => new Option(label, i + 1))); }
-    if (sporty || data.mode === 'Flight Radar' || data.mode === 'NBA' || data.mode === 'MLB' || data.mode === 'NFL' || data.mode === 'Words' || data.mode === 'Mario' || data.mode === 'Luigi' || data.mode === 'Binary' || data.mode === 'Beat Time' || arcade) { document.querySelector('.sidebar nav a.active')?.classList.remove('active'); document.querySelector('.sidebar nav a[href="#mode"]').classList.add('active'); }
+    defaultSection = homeFace ? '#homeassistant' : document.getElementById('mode').hidden ? '#display' : '#mode';
     if (data.mode === 'Binary') for (const name of ['binHours', 'binMinutes', 'binSeconds', 'binDay', 'binMonth']) field(name).replaceChildren(...['Default', 'Pastel green', 'Pastel pink', 'Pastel blue', 'Lemon', 'Peach', 'Pastel purple', 'Red', 'Orange', 'Cyan', 'White'].map((label, value) => new Option(label, value)));
     invaders = data.mode === 'Invaders'; pongSlide = data.mode === 'Pong'; tetris = data.mode === 'Tetris'; for (const b of document.querySelectorAll('#ctrl-computer, #pad [data-dir="-1"]')) b.textContent = plumber ? 'Computer' : 'Show Time';   // the plumbers hand the game back to the computer player
     document.querySelector('#play').hidden = !arcade || (pacman && data.panelRows < 64);   // Pac-Man has no game on a 32-row panel
@@ -544,25 +566,33 @@ async function load() {
     { const link = document.querySelector('#welcome-ip'); const url = data.network.ip ? 'http://' + data.network.ip + '/' : ''; if (link) { link.textContent = url || '—'; link.href = url || '#'; } }
     sensorState = data;
     document.querySelector('#time-status').textContent = data.timeSynced ? 'Time is synced automatically' : 'Waiting for the first time sync';
+    markSection(); restoreSection();
     if (sporty || data.mode === 'Words') {
       const catalogResponse = await fetch('/api/catalog');
       if (!catalogResponse.ok) throw new Error('The selection list could not load. Reload this page before saving.');
       const catalog = await catalogResponse.json();
+      const restoreCatalogSection = keepSection();
       if (data.mode === 'Football') {
         choices('#leagues', 'fbLeagues', catalog.map(([value, , label, group]) => ({ value, label, group })), data.settings.fbLeagues);
-        const teamResponse = await fetch('/api/teams');
-        if (!teamResponse.ok) throw new Error('The team list could not load. Reload this page before saving.');
-        teamCatalog = await teamResponse.json(); favourites = parseTeams(data.settings.fbTeams); renderTeams();
       }
       else if (data.mode === 'Words') {
         const select = field('wordLanguage');
         select.replaceChildren(...catalog.map(entry => new Option(entry.label, entry.value)));
         select.value = data.settings.wordLanguage;
       } else choices('#drivers', 'f1Drivers', catalog, data.settings.f1Drivers);
+      restoreCatalogSection();
+      if (data.mode === 'Football') {
+        const teamResponse = await fetch('/api/teams');
+        if (!teamResponse.ok) throw new Error('The team list could not load. Reload this page before saving.');
+        teamCatalog = await teamResponse.json();
+        const restoreTeamsSection = keepSection();
+        favourites = parseTeams(data.settings.fbTeams); renderTeams(); restoreTeamsSection();
+      }
     }
+    const finishSection = keepSection();
     controls.disabled = false; save.disabled = false; savedSwap = field('swapBlueGreen').checked; ownNight = data.mode === 'Mario' || data.mode === 'Luigi'; brightness(); sensor(); timezoneMode(); locationMode(data); countLeagues(); initial = payload(false).toString(); dirty();
     if (sessionStorage.getItem('ultimatrix-saved')) { sessionStorage.removeItem('ultimatrix-saved'); message('Settings saved. Your clock is ready.'); }
-    jumpToHash();
+    finishSection();
   } catch (error) { message(error.message, true); document.querySelector('#save-status').textContent = 'Settings could not load'; saveBar.hidden = false; }
 }
 form.addEventListener('input', event => { brightness(event); sensor(event); timezoneMode(); locationMode(); if (!/^(text|search|url)$/.test(event.target.type)) dirty(); });  // typed text saves on change (blur)
@@ -666,7 +696,6 @@ document.querySelector('#wifi-confirm').addEventListener('click', async () => {
   try { const response = await fetch('/api/wifi/setup', { method: 'POST' }); const result = await response.json(); if (!response.ok) throw new Error(result.message); dialog.close(); busy = true; controls.disabled = true; save.disabled = true; message('Your clock is restarting into Wi-Fi setup. Join the Ultimatrix network and open 192.168.4.1, or scan the QR code on the clock.'); }
   catch (error) { dialog.close(); message(error.message || 'Could not open Wi-Fi setup. Try again.', true); button.disabled = false; }
 });
-document.querySelectorAll('.sidebar nav a').forEach(link => link.addEventListener('click', () => { if (link.hash === '#birthdays') document.querySelector('#birthdays details').open = true; document.querySelector('.sidebar nav a.active')?.classList.remove('active'); link.classList.add('active'); }));
 load();
 
 let updatePolling = false, currentFace = '';
@@ -753,7 +782,7 @@ document.querySelector('#faces').addEventListener('click', event => {
 });
 refreshFirmware();
 
-function hideWelcome() { document.querySelector('#welcome')?.remove(); document.querySelector('.sidebar nav a[href="#welcome"]')?.remove(); }
+function hideWelcome() { document.querySelector('#welcome')?.remove(); document.querySelector('.sidebar nav a[href="#welcome"]')?.remove(); markSection(); }
 document.querySelector('#welcome-dismiss')?.addEventListener('click', async () => {
   try { const response = await fetch('/api/welcome/dismiss', { method: 'POST' }); if (response.ok) hideWelcome(); } catch (_) {}
 });
@@ -981,6 +1010,7 @@ async function initHomeAssistant() {
   for (const type of ['input', 'change']) card.addEventListener(type, event => event.stopPropagation());
   card.addEventListener('keydown', event => { if (event.key === 'Enter' && event.target.tagName === 'INPUT') event.preventDefault(); });
   const state = await (await fetch('/api/ha', {cache: 'no-store'})).json();
+  const restoreSection = keepSection();
   const body = document.querySelector('#ha-body');
   haList = haEl('datalist', {id: 'ha-suggest'}); body.append(haList);
   const host = haInput(state.host, 'homeassistant.local'), port = haEl('input', {type: 'number', min: 1, max: 65535, value: state.port});
@@ -1161,6 +1191,7 @@ async function initHomeAssistant() {
   });
   body.append(popups);
   body.insertBefore(energy, tiles);  // the Energy page is the main one: its entities come first
+  restoreSection();
 
   const status = document.querySelector('#ha-status'), result = document.querySelector('#ha-result'), button = document.querySelector('#ha-save');
   const showStatus = async () => { try { const s = await (await fetch('/api/ha', {cache: 'no-store'})).json(); status.textContent = 'Connection: ' + s.status + '.' + ((mediaBox.checked || backdropBox.checked) && s.art ? ' Album art: ' + s.art + '.' : ''); } catch (_) {} haTimer = setTimeout(showStatus, 4000); };

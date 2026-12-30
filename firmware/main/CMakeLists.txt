@@ -201,7 +201,7 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE
 
 # Serve the setup assets directly from flash rather than assembling a page on the heap. The text assets are gzip-compressed
 # at build time and sent with Content-Encoding: gzip (see lib/core/GzipAsset.h).
-set(web_assets settings.html theme.css settings.js auth.js)
+set(web_assets settings.html theme.css settings.js auth.js wifi-setup.js)
 if(ULTIMATRIX_WLED AND NOT ULTIMATRIX_MODE STREQUAL "bridge" AND NOT ULTIMATRIX_MODE STREQUAL "scanner")
     list(APPEND web_assets wled.html canvas.html)  # the light page the WLED app opens, and the pixel editor
 endif()

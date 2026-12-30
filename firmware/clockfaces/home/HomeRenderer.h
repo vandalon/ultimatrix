@@ -68,7 +68,8 @@ struct Frame {
   uint8_t sourceIcon;   // Now playing with nothing but the player's source to show: the icon for it (SourceIcon), or SRC_TEXT for its name
   char source[16];      // that source's name
   uint8_t stationTop;   // 1: the station name takes the date's place at the top right (a title and an artist are both known)
-  uint16_t artVersion, scrollTick;  // scrollTick counts 70 ms steps while a line is wider than the panel, else stays 0
+  uint16_t artVersion, scrollTick;  // scrollTick is the Device problems name scroll
+  uint16_t titleOffset, detailOffset, stationOffset;  // leftward pixels for the media title, second line and station header
   uint8_t progress;  // 0 when unknown, else 1 + pixels of the 64 played
   const uint16_t *art;
   uint8_t backdrop;  // 1: the art is the dimmed background of this page (not the Now playing page itself)
@@ -81,7 +82,7 @@ struct Frame {
 
 uint16_t tone(uint8_t tone);
 int deviceOverflow(const char *name);  // pixels of a Device problems name that stick out of its room (0: it fits)
-bool scrolls(const Frame &frame);  // a line of the frame is wider than its room: scrollTick has to run
+bool setMediaScroll(Frame &frame, uint32_t step, uint32_t restSteps);  // set the offsets and report whether any line scrolls
 void draw(MatrixPanel_I2S_DMA &display, const Frame &frame);
 // Pages slide in from the right: progress 0..1000 (already eased); canSlide says whether two frames are two pages of the carousel
 bool canSlide(const Frame &from, const Frame &to);
