@@ -1,0 +1,9 @@
+{
+  "name": "Ultimatrix mario (64x32 panel)",
+  "version": "v0.11.0-mario",
+  "new_install_prompt_erase": true,
+  "builds": [
+    { "chipFamily": "ESP32", "parts": [ { "path": "ultimatrix-mario-r32-bootloader.bin", "offset": 4096 }, { "path": "ultimatrix-mario-r32-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-mario-r32-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-mario-r32.bin", "offset": 65536 } ] },
+    { "chipFamily": "ESP32-S3", "parts": [ { "path": "ultimatrix-mario-s3-r32-bootloader.bin", "offset": 0 }, { "path": "ultimatrix-mario-s3-r32-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-mario-s3-r32-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-mario-s3-r32.bin", "offset": 65536 } ] }
+  ]
+}

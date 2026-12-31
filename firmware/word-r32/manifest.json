@@ -1,0 +1,9 @@
+{
+  "name": "Ultimatrix word (64x32 panel)",
+  "version": "v0.11.0-word",
+  "new_install_prompt_erase": true,
+  "builds": [
+    { "chipFamily": "ESP32", "parts": [ { "path": "ultimatrix-word-r32-bootloader.bin", "offset": 4096 }, { "path": "ultimatrix-word-r32-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-word-r32-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-word-r32.bin", "offset": 65536 } ] },
+    { "chipFamily": "ESP32-S3", "parts": [ { "path": "ultimatrix-word-s3-r32-bootloader.bin", "offset": 0 }, { "path": "ultimatrix-word-s3-r32-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-word-s3-r32-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-word-s3-r32.bin", "offset": 65536 } ] }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "name": "Ultimatrix nba",
+  "version": "v0.11.0-nba",
+  "new_install_prompt_erase": true,
+  "builds": [
+    { "chipFamily": "ESP32", "parts": [ { "path": "ultimatrix-nba-bootloader.bin", "offset": 4096 }, { "path": "ultimatrix-nba-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-nba-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-nba.bin", "offset": 65536 } ] },
+    { "chipFamily": "ESP32-S3", "parts": [ { "path": "ultimatrix-nba-s3-bootloader.bin", "offset": 0 }, { "path": "ultimatrix-nba-s3-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-nba-s3-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-nba-s3.bin", "offset": 65536 } ] }
+  ]
+}

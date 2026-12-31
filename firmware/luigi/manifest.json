@@ -1,0 +1,9 @@
+{
+  "name": "Ultimatrix luigi",
+  "version": "v0.11.0-luigi",
+  "new_install_prompt_erase": true,
+  "builds": [
+    { "chipFamily": "ESP32", "parts": [ { "path": "ultimatrix-luigi-bootloader.bin", "offset": 4096 }, { "path": "ultimatrix-luigi-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-luigi-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-luigi.bin", "offset": 65536 } ] },
+    { "chipFamily": "ESP32-S3", "parts": [ { "path": "ultimatrix-luigi-s3-bootloader.bin", "offset": 0 }, { "path": "ultimatrix-luigi-s3-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-luigi-s3-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-luigi-s3.bin", "offset": 65536 } ] }
+  ]
+}

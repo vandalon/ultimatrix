@@ -1,0 +1,9 @@
+{
+  "name": "Ultimatrix radar (64x32 panel)",
+  "version": "v0.11.0-radar",
+  "new_install_prompt_erase": true,
+  "builds": [
+    { "chipFamily": "ESP32", "parts": [ { "path": "ultimatrix-radar-r32-bootloader.bin", "offset": 4096 }, { "path": "ultimatrix-radar-r32-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-radar-r32-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-radar-r32.bin", "offset": 65536 } ] },
+    { "chipFamily": "ESP32-S3", "parts": [ { "path": "ultimatrix-radar-s3-r32-bootloader.bin", "offset": 0 }, { "path": "ultimatrix-radar-s3-r32-partitions.bin", "offset": 32768 }, { "path": "ultimatrix-radar-s3-r32-otadata.bin", "offset": 57344 }, { "path": "ultimatrix-radar-s3-r32.bin", "offset": 65536 } ] }
+  ]
+}
