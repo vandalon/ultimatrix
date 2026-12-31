@@ -609,11 +609,61 @@ void iconSpan(uint8_t icon, const char *condition, int &first, int &last) {
   }
 }
 
-void tileValue(MatrixPanel_I2S_DMA &d, const char *text, int x, int y, uint16_t color) {
-  if (textWidth(text) <= 18) block(d, text, x, y, color);
-  else if (homeWidth(text) <= 18) homeText(d, text, x, y + 2, color);
-  else homeText(d, "-", x, y + 2, color);  // never spill into the adjacent tile or silently truncate a unit
+constexpr int kTileValueWidth = 18;
+
+int powerWidth(const char *text, const char *end) {
+  int width = 0;
+  for (; text != end; ++text) width += *text == '.' ? 2 : 4;
+  return width - 1;
 }
+
+void powerText(MatrixPanel_I2S_DMA &d, const char *text, const char *end, int x, int y, uint16_t color) {
+  for (; text != end; ++text) {
+    if (*text == '.') {
+      put(d, x, y + 4, color);
+      x += 2;
+    } else {
+      const char glyph[] = {*text, 0};
+      miniText(d, glyph, x, y, color);
+      x += 4;
+    }
+  }
+}
+
+struct TileValue {
+  const char *text, *end = nullptr, *unit = nullptr;
+  int width;
+  enum { BLOCK, HOME, COMPACT_POWER } font = BLOCK;
+
+  TileValue(const char *reading, uint8_t icon) : text(reading), width(textWidth(text)) {
+    if (width <= kTileValueWidth) return;
+    font = HOME;
+    width = homeWidth(text);
+    if (width <= kTileValueWidth) return;
+    if (icon == TI_BOLT) {
+      end = text + strlen(text);
+      width = powerWidth(text, end);
+      if (width > kTileValueWidth) {
+        // Keep the precision and the full unit on two lines when they cannot share one.
+        unit = text + strcspn(text, "KW");
+        if (unit != end) width = std::max(powerWidth(text, unit), powerWidth(unit, end));
+      }
+      if (width <= kTileValueWidth) { font = COMPACT_POWER; return; }
+    }
+    text = "-";  // no spill into the adjacent tile or partial unit
+    width = homeWidth(text);
+  }
+
+  void draw(MatrixPanel_I2S_DMA &d, int x, int y, uint16_t color) const {
+    if (font == BLOCK) block(d, text, x, y, color);
+    else if (font == HOME) homeText(d, text, x, y + 2, color);
+    else if (!unit) powerText(d, text, end, x, y + 2, color);
+    else {
+      powerText(d, text, unit, x + (width - powerWidth(text, unit)) / 2, y - 2, color);
+      powerText(d, unit, end, x + (width - powerWidth(unit, end)) / 2, y + 4, color);
+    }
+  }
+};
 
 // 32 rows: the header, then up to four tiles in two rows; with state icons lit they take the second row and two tiles remain
 void homeScreenShort(MatrixPanel_I2S_DMA &d, const Frame &f) {
@@ -632,19 +682,15 @@ void homeScreenShort(MatrixPanel_I2S_DMA &d, const Frame &f) {
     const int i = shown[k], row = k / perRow, inRow = k % perRow, y = top + row * 11;
     const bool alone = perRow == 1 || (row == rows - 1 && n % 2 == 1);
     const bool mirrored = !alone && inRow;
-    const int x = alone ? (64 - (13 + textWidth(f.tileText[i]))) / 2 : mirrored ? 53 : 0;
+    const TileValue value(f.tileText[i], f.tileIcon[i]);
+    const int width = f.tileIcon[i] == TI_BOLT ? value.width : textWidth(f.tileText[i]);
+    const int x = alone ? (64 - (13 + width)) / 2 : mirrored ? 53 : 0;
     int first, last, shift = 0;
     iconSpan(f.tileIcon[i], f.weather[i], first, last);
     if (!alone) shift = (10 - (first + last)) / 2;
     if (f.tileIcon[i] == TI_WEATHER) weatherIcon(d, f.weather[i], x + shift, y - 1);
     else tileIcon(d, f.tileIcon[i], x + shift, y, tone(T_MUTE));
-    int valueX = x + 13;
-    if (mirrored) {
-      const char *text = f.tileText[i];
-      const int width = textWidth(text) <= 18 ? textWidth(text) : homeWidth(text) <= 18 ? homeWidth(text) : homeWidth("-");
-      valueX = x - 2 - width;
-    }
-    tileValue(d, f.tileText[i], valueX, y + 2, tone(T_WHITE));
+    value.draw(d, mirrored ? x - 2 - value.width : x + 13, y + 2, tone(T_WHITE));
   }
   // each state icon with its count beside it, up to four in a row: every one as wide as its icon and count, the room that is left shared between them
   char counts[4][4];
@@ -685,19 +731,15 @@ void homeScreen(MatrixPanel_I2S_DMA &d, const Frame &f) {
     const int i = shown[k], row = k / perRow, inRow = k % perRow, y = top + row * (11 + gap);
     const bool alone = perRow == 1 || (row == rows - 1 && n % 2 == 1);
     const bool mirrored = !alone && inRow;  // the right column is the left one mirrored: the value, then the icon at the right edge
-    const int x = alone ? (64 - (13 + textWidth(f.tileText[i]))) / 2 : mirrored ? 53 : 0;
+    const TileValue value(f.tileText[i], f.tileIcon[i]);
+    const int width = f.tileIcon[i] == TI_BOLT ? value.width : textWidth(f.tileText[i]);
+    const int x = alone ? (64 - (13 + width)) / 2 : mirrored ? 53 : 0;
     int first, last, shift = 0;
     iconSpan(f.tileIcon[i], f.weather[i], first, last);
     if (!alone) shift = (10 - (first + last)) / 2;  // centred in its 11 columns
     if (f.tileIcon[i] == TI_WEATHER) weatherIcon(d, f.weather[i], x + shift, y - 1);
     else tileIcon(d, f.tileIcon[i], x + shift, y, tone(T_MUTE));  // one muted colour for the icons, white values: the colour is kept for what needs attention
-    int valueX = x + 13;
-    if (mirrored) {  // ends 2 columns before the icon, as the left value starts 2 columns after its icon
-      const char *text = f.tileText[i];
-      const int width = textWidth(text) <= 18 ? textWidth(text) : homeWidth(text) <= 18 ? homeWidth(text) : homeWidth("-");
-      valueX = x - 2 - width;
-    }
-    tileValue(d, f.tileText[i], valueX, y + 2, tone(T_WHITE));
+    value.draw(d, mirrored ? x - 2 - value.width : x + 13, y + 2, tone(T_WHITE));
   }
   box(d, 0, 46, 64, 1, kDivider);
   // The state icons are all 9 px wide: equal gaps between them and to the edges, however many are shown
