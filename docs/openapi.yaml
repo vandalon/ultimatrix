@@ -651,7 +651,8 @@ paths:
         `thin`, `weeks`, `order`, `pageSecs`, `export`, `gridImportPositive`, `batteryDischargePositive`,
         `weather`, `doorbell`, `doorbellFlags`, `washerEntity`, `washerFlags`, and the tile, icon, energy and
         media-player entity fields the page sends. For a Power tile (`tileNType=3`), an empty `tileNEntity`
-        uses the configured house power reading or a complete live balance from the Energy dashboard.
+        uses the configured house power sensor, the Energy dashboard's whole-home power sensor, or a live balance.
+        The balance uses the first grid entry with a power sensor and requires valid live readings for all configured solar and battery sources.
         An explicit entity list takes priority. Invalid values answer `400`; a full settings storage `500`.
       requestBody:
         content:

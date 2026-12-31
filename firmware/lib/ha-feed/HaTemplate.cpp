@@ -238,7 +238,9 @@ static size_t renderTemplate(const Config &c, char *out, size_t capacity, const 
   for (int i = 0; i < kHomeTiles; i++) usePower |= autoPowerTile(tileSlot(c, i));
   const char *house = c.energy[E_USAGE];
   const bool houseSensor = housePower && house[0] && strcmp(house, "auto");
-  usePower &= houseSensor || (power && power->id[DashboardPower::GRID][0]);
+  const char *homeMeter = houseSensor ? house : power ? power->home : "";
+  const bool balance = !houseSensor && power && power->id[DashboardPower::GRID][0];
+  usePower &= *homeMeter || balance;
   if (usePower) {
     auto bind = [&](const char *name, const char *ids) {
       quoted(ids, expression, kExpression);
@@ -247,14 +249,16 @@ static size_t renderTemplate(const Config &c, char *out, size_t capacity, const 
       o.add("]) -%}");
     };
     o.add(kLivePower);
-    if (houseSensor) bind("house_power", house);
-    else {
+    if (*homeMeter) bind("house_power", homeMeter);
+    if (balance) {
       bind("grid_power", power->id[DashboardPower::GRID]);
       bind("solar_power", power->id[DashboardPower::SOLAR]);
       bind("battery_power", power->id[DashboardPower::BATTERY]);
       // HA's dashboard stat_rate is already signed: import and battery discharge are positive.
-      o.add("{%- set house_power = '-' if '-' in [grid_power,solar_power,battery_power] else "
-            "([0, (grid_power|float) + ([0,solar_power|float]|max) + (battery_power|float)]|max)|round(3) -%}");
+      o.add("{%- set house_power = ");
+      if (*homeMeter) o.add("house_power if house_power != '-' else ");
+      o.add("('-' if '-' in [grid_power,solar_power,battery_power] else "
+            "([0, (grid_power|float) + ([0,solar_power|float]|max) + (battery_power|float)]|max)|round(3)) -%}");
     }
   }
   for (int i = 0; i < kHomeTiles; i++) {
@@ -482,12 +486,24 @@ bool parseEnergyPrefs(const char *json, char (&ids)[E_COUNT][kEntity], char (&gr
     if (contains(p, end, "\"type\":\"grid\"")) { power = E_GRID; energy = E_GRID_KWH; }
     else if (contains(p, end, "\"type\":\"solar\"")) { power = E_SOLAR; energy = E_SOLAR_KWH; }
     else if (contains(p, end, "\"type\":\"battery\"")) { power = E_BATTERY; energy = E_BATTERY_KWH; }
+    else if (homePower && contains(p, end, "\"type\":\"home\"")) {
+      char id[kEntity];
+      if (dashboardRate(p, end, id)) {
+        strlcpy(homePower->home, id, kEntity); any = true;
+      }
+    }
     if (power >= 0) {
       char id[kEntity];
       if (stringValue(p, end, "stat_rate", id, sizeof(id)) && !ids[power][0]) { strlcpy(ids[power], id, kEntity); any = true; }
       if (completePower) {
-        const int channel = power == E_GRID ? DashboardPower::GRID : power == E_SOLAR ? DashboardPower::SOLAR : DashboardPower::BATTERY;
-        completePower = dashboardRate(p, end, id) && addDashboardRate(*homePower, channel, id);
+        if (power == E_GRID) {
+          // Take the first net meter with live power. Tariff records may only have a kWh meter.
+          if (!homePower->id[DashboardPower::GRID][0] && dashboardRate(p, end, id))
+            completePower = addDashboardRate(*homePower, DashboardPower::GRID, id);
+        } else {
+          const int channel = power == E_SOLAR ? DashboardPower::SOLAR : DashboardPower::BATTERY;
+          completePower = dashboardRate(p, end, id) && addDashboardRate(*homePower, channel, id);
+        }
       }
       // A grid or a solar source can have several meters (two tariffs, two inverters): all of them are added up
       auto collect = [&](const char *name, char *into) {
@@ -521,8 +537,8 @@ bool parseEnergyPrefs(const char *json, char (&ids)[E_COUNT][kEntity], char (&gr
     }
     p = end;
   }
-  // Grid import alone is not a house power measurement. Do not mix live data with
-  // a partial balance or with the cumulative kWh meters.
+  // The balance needs live net grid power and at least one solar or battery source.
+  // Never use cumulative meters or omit a configured solar or battery source.
   if (homePower && (!completePower || !(homePower->id[DashboardPower::SOLAR][0] || homePower->id[DashboardPower::BATTERY][0])))
     homePower->id[DashboardPower::GRID][0] = 0;
   return any;

@@ -34,6 +34,7 @@ struct Snapshot {
 struct DashboardPower {
   enum { GRID, SOLAR, BATTERY, COUNT };
   char id[COUNT][kEntity] = {};
+  char home[kEntity] = "";  // the dashboard's optional whole-home power meter
 };
 
 // Writes the template for the saved settings; returns its length, or 0 when it does not fit.
