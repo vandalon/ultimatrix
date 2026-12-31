@@ -797,11 +797,11 @@ document.querySelector('#welcome-start-button')?.addEventListener('click', async
 });
 
 // Home Assistant (Home face): its own card and save button, outside the autosaving form so the token is only sent when typed
-const HA_TILES = ['Temperature', 'Humidity', 'People home', 'Power', 'Custom number', 'CO₂ (ppm)', 'Rain', 'EV charge (%)', 'Energy price', 'Outdoor humidity', 'Weather', 'Off'], HA_TILE_AUTO = [true, true, true, false, false, false, false, false, true, true, true, false];
+const HA_TILES = ['Temperature', 'Humidity', 'People home', 'Power', 'Custom number', 'CO₂ (ppm)', 'Rain', 'EV charge (%)', 'Energy price', 'Outdoor humidity', 'Weather', 'Off'], HA_TILE_AUTO = [true, true, true, true, false, false, false, false, true, true, true, false];
 const HA_ICONS = ['Door', 'Window', 'Garage door', 'Washer', 'Dryer', 'Lights', 'Unlocked locks', 'Charger', 'Off', 'Occupied rooms', 'Low batteries', 'Offline devices', 'Water leaks', 'Blinds open', 'Media playing', 'Heating'], HA_ICON_AUTO = [true, true, true, false, false, true, true, true, false, true, true, true, true, true, true, true];
 const HA_TILE_KIND = ['temperature', 'humidity', 'person', 'power', 'sensor', 'co2', 'rain', 'battery', 'price', 'humidity', 'weather', 'any'], HA_ICON_KIND = ['door', 'window', 'garage', 'any', 'any', 'light', 'lock', 'any', 'any', 'presence', 'battery_status', 'any', 'leak', 'blinds', 'media', 'climate'];
 // What Auto detects for each type, shown as grey tags while the entity field is empty
-const HA_TILE_DETECT = {0: 'temperature', 1: 'humidity', 2: 'person', 9: 'weather', 10: 'weather'}, HA_TILE_NOTE = {8: 'The tariff of the Energy dashboard’s grid source'};
+const HA_TILE_DETECT = {0: 'temperature', 1: 'humidity', 2: 'person', 9: 'weather', 10: 'weather'}, HA_TILE_NOTE = {3: 'House power now', 8: 'The tariff of the Energy dashboard’s grid source'};
 const HA_ICON_DETECT = {0: 'door', 1: 'window', 2: 'garage', 5: 'light', 6: 'lock', 7: 'charging', 9: 'presence', 10: 'battery_status', 12: 'leak', 13: 'blinds', 14: 'media', 15: 'climate'}, HA_ICON_NOTE = {11: 'Every device Home Assistant reports as unavailable'};
 const HA_CAR = /car|ev_|_ev|tesla|vehicle|charger|wallbox/;
 const HA_ENERGY_KIND = ['power', 'power', 'power', 'battery', 'power', 'energy', 'energy', 'energy', 'energy'];
@@ -1106,7 +1106,7 @@ async function initHomeAssistant() {
           let filled = 0;
           answer.entities.forEach((id, index) => { const had = energyInputs[index].value.trim(); if (id && (!had || (id !== had && id.split(',').length > had.split(',').length && had.split(',').every(one => id.split(',').includes(one))))) { energyInputs[index].value = id; filled++; } });  // empty fields, or a field that holds only some of the detected meters
           if (filled) card.dispatchEvent(new Event('change'));
-          detectNote.textContent = filled ? 'Filled ' + filled + ' from the Energy dashboard. Check them, add the rest, then save. Clear a field and press the button to refill it.' : 'Nothing new to fill: the Energy dashboard sensors are already entered.';
+          detectNote.textContent = filled ? 'Filled ' + filled + ' from the Energy dashboard. Changes save automatically. Clear a field and press the button to refill it.' : 'Nothing new to fill: the Energy dashboard sensors are already entered.';
         } else detectNote.textContent = answer.note || 'Home Assistant did not answer.';
         detectButton.disabled = false; return;
       }

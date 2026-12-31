@@ -25,6 +25,14 @@ const char kMacros[] =
     "{%- macro num(e) -%}{%- set v = states(e) -%}{%- if is_number(v) -%}{{ v|float|round(2) }}{%- else -%}-{%- endif -%}{%- endmacro -%}"
     "{%- macro grp(l) -%}{{ l|count }}/{{ (((now() - (l|map(attribute='last_changed')|min)).total_seconds() / 60)|int) if l else 0 }}{%- endmacro -%}";
 
+// All configured readings must be valid instantaneous power. An absent source contributes zero.
+const char kLivePower[] =
+    "{%- macro live_kw(l) -%}{%- set t = namespace(s=0,ok=true) -%}{%- for e in l -%}"
+    "{%- set v = states(e) -%}{%- set u = state_attr(e,'unit_of_measurement') -%}"
+    "{%- if is_number(v) and u in ['W','kW'] -%}{%- set t.s = t.s + v|float * (0.001 if u=='W' else 1) -%}"
+    "{%- else -%}{%- set t.ok = false -%}{%- endif -%}{%- endfor -%}"
+    "{{ t.s|round(3) if t.ok else '-' }}{%- endmacro -%}";
+
 const char kAverages[] =
     "{%- set ns = namespace(t=0,n=0,h=0,m=0) -%}"
     "{%- for s in states.sensor if s.attributes.device_class == 'temperature' and is_number(s.state) -%}"
@@ -191,7 +199,7 @@ bool tileExpression(const Slot &slot, char *out, size_t size) {
 
 }  // namespace
 
-size_t buildTemplate(const Config &c, char *out, size_t capacity) {
+static size_t renderTemplate(const Config &c, char *out, size_t capacity, const DashboardPower *power, bool housePower) {
   Out o{out, capacity};
   if (capacity) *out = 0;
   o.add(kMacros);
@@ -226,6 +234,29 @@ size_t buildTemplate(const Config &c, char *out, size_t capacity) {
   std::unique_ptr<char[]> scratch(new (std::nothrow) char[kIconScratch]), entity(new (std::nothrow) char[kIconEntity]);
   if (!expressionBuf || !listBuf || !scratch || !entity) return 0;
   char *expression = expressionBuf.get();
+  bool usePower = false;
+  for (int i = 0; i < kHomeTiles; i++) usePower |= autoPowerTile(tileSlot(c, i));
+  const char *house = c.energy[E_USAGE];
+  const bool houseSensor = housePower && house[0] && strcmp(house, "auto");
+  usePower &= houseSensor || (power && power->id[DashboardPower::GRID][0]);
+  if (usePower) {
+    auto bind = [&](const char *name, const char *ids) {
+      quoted(ids, expression, kExpression);
+      o.add("{%- set "); o.add(name); o.add(" = live_kw([");
+      if (*ids) { o.add("'"); o.add(expression); o.add("'"); }
+      o.add("]) -%}");
+    };
+    o.add(kLivePower);
+    if (houseSensor) bind("house_power", house);
+    else {
+      bind("grid_power", power->id[DashboardPower::GRID]);
+      bind("solar_power", power->id[DashboardPower::SOLAR]);
+      bind("battery_power", power->id[DashboardPower::BATTERY]);
+      // HA's dashboard stat_rate is already signed: import and battery discharge are positive.
+      o.add("{%- set house_power = '-' if '-' in [grid_power,solar_power,battery_power] else "
+            "([0, (grid_power|float) + ([0,solar_power|float]|max) + (battery_power|float)]|max)|round(3) -%}");
+    }
+  }
   for (int i = 0; i < kHomeTiles; i++) {
     const Slot &tile = tileSlot(c, i);
     if (tile.type == TILE_WEATHER || tile.type == TILE_OUTDOOR_HUMIDITY) {
@@ -240,7 +271,8 @@ size_t buildTemplate(const Config &c, char *out, size_t capacity) {
         snprintf(expression, kExpression, "state_attr(w%d,'%s') if w%d and is_number(state_attr(w%d,'%s')) else '-'", i, attr, i, i, attr);
       }
       o.field(expression);
-    } else if (tile.type != TILE_NONE && tileExpression(tile, expression, kExpression)) o.field(expression);
+    } else if (usePower && autoPowerTile(tile)) o.field("house_power");
+    else if (tile.type != TILE_NONE && tileExpression(tile, expression, kExpression)) o.field(expression);
     else o.add(";-");
   }
   char *list = listBuf.get();
@@ -291,6 +323,12 @@ size_t buildTemplate(const Config &c, char *out, size_t capacity) {
     } else o.add(";-");
   }
   return o.full ? 0 : capacity - o.left;
+}
+
+size_t buildTemplate(const Config &c, char *out, size_t capacity, const DashboardPower *power) {
+  const size_t size = renderTemplate(c, out, capacity, power, true);
+  // A full template should not take the other tiles and readings down with the automatic Power tile.
+  return size ? size : renderTemplate(c, out, capacity, nullptr, false);
 }
 
 bool parseResult(const char *text, size_t length, Snapshot &out) {
@@ -386,17 +424,55 @@ bool contains(const char *from, const char *to, const char *text) {
   return false;
 }
 
+// Read only the dashboard's resolved stat_rate. power_config holds the original sensor
+// choices, which can still need sign inversion or combination.
+bool dashboardRate(const char *p, const char *end, char (&id)[kEntity]) {
+  static const char key[] = "\"stat_rate\":\"";
+  for (++p; p < end; ++p) {
+    if (*p == '{' || *p == '[') { p = blockEnd(p); if (!p) return false; }
+    else if (*p == '"') {
+      if (end - p >= (int)sizeof(key) && !strncmp(p, key, sizeof(key) - 1)) {
+        const char *value = p + sizeof(key) - 1;
+        const char *last = stringEnd(value - 1);
+        if (!last || last == value || last - value >= kEntity) return false;
+        memcpy(id, value, last - value);
+        id[last - value] = 0;
+        return validEntity(id);
+      }
+      p = stringEnd(p);
+      if (!p) return false;
+    }
+  }
+  return false;
+}
+
+bool addDashboardRate(DashboardPower &out, int channel, const char *id) {
+  for (int i = 0; i < DashboardPower::COUNT; ++i) {
+    char seen[kEntity];
+    for (const char *at = out.id[i]; nextListed(at, seen, sizeof(seen));)
+      if (!strcmp(seen, id)) return i == channel;  // the same meter in two roles would give a false total
+  }
+  char *list = out.id[channel];
+  const size_t used = strlen(list), len = strlen(id);
+  if (used + (used != 0) + len >= kEntity) return false;
+  if (used) list[used] = ',';
+  memcpy(list + used + (used != 0), id, len + 1);
+  return true;
+}
+
 }  // namespace
 
 const char *autoPriceEntity() { return autoPrice[0] >= '0' && autoPrice[0] <= '9' ? "" : autoPrice; }
 void setAutoPrice(const char *price) { strlcpy(autoPrice, price ? price : "", sizeof(autoPrice)); }
 
-bool parseEnergyPrefs(const char *json, char (&ids)[E_COUNT][kEntity], char (&gridTo)[kEntity], char *price) {
+bool parseEnergyPrefs(const char *json, char (&ids)[E_COUNT][kEntity], char (&gridTo)[kEntity], char *price, DashboardPower *homePower) {
+  if (homePower) *homePower = {};
   const char *sources = strstr(json, "\"energy_sources\"");
   if (!sources) return false;
   const char *p = strchr(sources, '[');
   if (!p) return false;
   const char *arrayEnd = blockEnd(p);
+  bool completePower = homePower && arrayEnd;
   bool any = false;
   for (++p; *p && (!arrayEnd || p < arrayEnd); ++p) {
     if (*p != '{') continue;
@@ -409,6 +485,10 @@ bool parseEnergyPrefs(const char *json, char (&ids)[E_COUNT][kEntity], char (&gr
     if (power >= 0) {
       char id[kEntity];
       if (stringValue(p, end, "stat_rate", id, sizeof(id)) && !ids[power][0]) { strlcpy(ids[power], id, kEntity); any = true; }
+      if (completePower) {
+        const int channel = power == E_GRID ? DashboardPower::GRID : power == E_SOLAR ? DashboardPower::SOLAR : DashboardPower::BATTERY;
+        completePower = dashboardRate(p, end, id) && addDashboardRate(*homePower, channel, id);
+      }
       // A grid or a solar source can have several meters (two tariffs, two inverters): all of them are added up
       auto collect = [&](const char *name, char *into) {
         char key[40];
@@ -441,6 +521,10 @@ bool parseEnergyPrefs(const char *json, char (&ids)[E_COUNT][kEntity], char (&gr
     }
     p = end;
   }
+  // Grid import alone is not a house power measurement. Do not mix live data with
+  // a partial balance or with the cumulative kWh meters.
+  if (homePower && (!completePower || !(homePower->id[DashboardPower::SOLAR][0] || homePower->id[DashboardPower::BATTERY][0])))
+    homePower->id[DashboardPower::GRID][0] = 0;
   return any;
 }
 

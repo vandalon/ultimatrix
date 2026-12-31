@@ -650,7 +650,9 @@ paths:
         Known form fields: `host`, `port`, `tls`, `token` (write-only), `clearToken`, `pages`, `phono`, `noinfo`, `coverFirst` (1: a radio station shows the song's album art when there is one, the station logo otherwise; 0, the default: the station logo first. With `coverFirst=1` and online art enabled in `pages` (bit 32), the clock searches by artist and title before using the radio player picture),
         `thin`, `weeks`, `order`, `pageSecs`, `export`, `gridImportPositive`, `batteryDischargePositive`,
         `weather`, `doorbell`, `doorbellFlags`, `washerEntity`, `washerFlags`, and the tile, icon, energy and
-        media-player entity fields the page sends. Invalid values answer `400`; a full settings storage `500`.
+        media-player entity fields the page sends. For a Power tile (`tileNType=3`), an empty `tileNEntity`
+        uses the configured house power reading or a complete live balance from the Energy dashboard.
+        An explicit entity list takes priority. Invalid values answer `400`; a full settings storage `500`.
       requestBody:
         content:
           application/x-www-form-urlencoded:

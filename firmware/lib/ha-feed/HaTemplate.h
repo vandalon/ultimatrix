@@ -30,14 +30,20 @@ struct Snapshot {
   uint32_t hourStart = 0;     // that hour as UTC seconds / 3600
 };
 
-// Writes the template for the saved settings; returns its length, or 0 when it does not fit
-size_t buildTemplate(const Config &config, char *out, size_t capacity);
+// Live sources for the automatic Power tile. An empty grid means the dashboard balance is incomplete.
+struct DashboardPower {
+  enum { GRID, SOLAR, BATTERY, COUNT };
+  char id[COUNT][kEntity] = {};
+};
+
+// Writes the template for the saved settings; returns its length, or 0 when it does not fit.
+size_t buildTemplate(const Config &config, char *out, size_t capacity, const DashboardPower *power = nullptr);
 // Reads a rendered result; false when it is not one of ours
 bool parseResult(const char *text, size_t length, Snapshot &out);
 // The sensors of Home Assistant's own Energy dashboard (the answer to energy/get_prefs) into energy[] slots; true when any was found
 // gridTo gets the meters of what the grid receives (production tariffs), comma separated
 // price (optional) gets the grid's tariff: an entity ID, or the fixed number the dashboard was given
-bool parseEnergyPrefs(const char *json, char (&ids)[E_COUNT][kEntity], char (&gridTo)[kEntity], char *price = nullptr);
+bool parseEnergyPrefs(const char *json, char (&ids)[E_COUNT][kEntity], char (&gridTo)[kEntity], char *price = nullptr, DashboardPower *power = nullptr);
 // The Energy dashboard's tariff for price tiles on Auto (empty: none found)
 void setAutoPrice(const char *price);
 const char *autoPriceEntity();  // the same, only when it is an entity (not a fixed number); else ""

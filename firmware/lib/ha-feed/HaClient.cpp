@@ -427,7 +427,11 @@ bool HaClient::session(uint32_t version) {
   bool resolving = false;
   uint32_t templateId = 0, mediaId = 0, devicesId = 0, pricesId = 0;
   char gridTo[ha::kEntity] = "";  // meters to subtract from the grid's kWh
-  auto subscribe = [&]() -> bool {
+  const char *house = config->energy[ha::E_USAGE];
+  bool autoPowerWantsPrefs = false;
+  if (!house[0] || !strcmp(house, "auto"))
+    for (int i = 0; i < ha::kHomeTiles; ++i) autoPowerWantsPrefs |= ha::autoPowerTile(ha::tileSlot(*config, i));
+  auto subscribe = [&](const ha::DashboardPower *power = nullptr) -> bool {
     set(SUBSCRIBING, "Subscribing");
     {
       std::lock_guard<std::mutex> guard(_lock);
@@ -441,7 +445,7 @@ bool HaClient::session(uint32_t version) {
     char head[80];
     size_t at = snprintf(head, sizeof(head), "{\"id\":%u,\"type\":\"render_template\",\"report_errors\":true,\"template\":\"", (unsigned)templateId);
     memcpy(body.get(), head, at);
-    size_t built = ha::buildTemplate(*config, body.get() + at, kTemplateMax);
+    size_t built = ha::buildTemplate(*config, body.get() + at, kTemplateMax, power);
     if (!built) { set(FAILED, "Template too long"); return false; }
     at += built;
     memcpy(body.get() + at, "\"}", 3);
@@ -685,7 +689,7 @@ bool HaClient::session(uint32_t version) {
       break;
     } else if (typeIs(text, "auth_ok")) {
       // Energy fields set to "auto" are the sensors of the Energy dashboard: ask for them first, then subscribe
-      bool wantsAuto = false;
+      bool wantsAuto = autoPowerWantsPrefs;
       for (int i = 0; i < ha::E_COUNT; i++) wantsAuto |= !strcmp(config->energy[i], "auto");
       for (int i = 0; i < ha::kHomeTiles; i++) wantsAuto |= ha::tileSlot(*config, i).type == ha::TILE_PRICE && ha::tileSlot(*config, i).autoMode;
       if (wantsAuto) {
@@ -697,13 +701,14 @@ bool HaClient::session(uint32_t version) {
       } else if (!subscribe()) break;
     } else if (prefsId && (uint32_t)idOf(text) == prefsId) {  // energy/get_prefs
       EnergyPrefs found;
+      std::unique_ptr<ha::DashboardPower> power(resolving && autoPowerWantsPrefs ? new (std::nothrow) ha::DashboardPower : nullptr);
       if (strstr(text, "\"success\":false")) {
         found.state = EnergyPrefs::FAILED_ASKING;
         char reason[32];
         if (strstr(text, "unauthorized") || strstr(text, "admin")) strlcpy(found.note, "Needs a token of an administrator", sizeof(found.note));
         else if (stringAfter(text, "\"message\":\"", reason, sizeof(reason))) snprintf(found.note, sizeof(found.note), "Refused: %.30s", reason);
         else strlcpy(found.note, "Home Assistant refused", sizeof(found.note));
-      } else if (ha::parseEnergyPrefs(text, found.id, found.gridTo, found.price)) {
+      } else if (ha::parseEnergyPrefs(text, found.id, found.gridTo, found.price, power.get())) {
         found.state = EnergyPrefs::READY;
       } else {
         found.state = EnergyPrefs::FAILED_ASKING;
@@ -716,7 +721,7 @@ bool HaClient::session(uint32_t version) {
         if (found.state == EnergyPrefs::READY && !strcmp(config->energy[ha::E_GRID_KWH], "auto")) strlcpy(gridTo, found.gridTo, sizeof(gridTo));
         for (int i = 0; i < ha::E_COUNT; i++)
           if (!strcmp(config->energy[i], "auto")) strlcpy(config->energy[i], found.state == EnergyPrefs::READY ? found.id[i] : "", ha::kEntity);
-        if (!subscribe()) break;
+        if (!subscribe(power.get())) break;
       }
     } else if (hist && (uint32_t)idOf(text) >= histFirst && (uint32_t)idOf(text) < histFirst + (uint32_t)histCount) {  // hourly power means of one statistic
       HistorySlot &slot = hist->slot[(uint32_t)idOf(text) - histFirst];

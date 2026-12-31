@@ -27,7 +27,7 @@ void defaults(Config &c) {
 }
 
 bool autoAvailable(bool tile, uint8_t type) {
-  if (tile) return type == TILE_TEMP || type == TILE_HUMIDITY || type == TILE_PEOPLE || type == TILE_WEATHER || type == TILE_OUTDOOR_HUMIDITY || type == TILE_PRICE || type == TILE_EV;
+  if (tile) return type == TILE_TEMP || type == TILE_HUMIDITY || type == TILE_PEOPLE || type == TILE_POWER || type == TILE_WEATHER || type == TILE_OUTDOOR_HUMIDITY || type == TILE_PRICE || type == TILE_EV;
   return type == ICON_DOOR || type == ICON_WINDOW || type == ICON_GARAGE || type == ICON_LIGHTS || type == ICON_LOCK || type == ICON_PRESENCE || type == ICON_CHARGER || (type >= ICON_LOW_BATTERY && type <= ICON_HEATING);
 }
 

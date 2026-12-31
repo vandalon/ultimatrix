@@ -33,6 +33,8 @@ struct Slot {
   char entity[kEntity];
 };
 
+inline bool autoPowerTile(const Slot &slot) { return slot.type == TILE_POWER && !slot.entity[0]; }
+
 struct Config {
   char host[kHostMax + 1];  // name or address, without scheme
   uint16_t port;
